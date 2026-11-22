@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@solo-rpg/shared": "*",
+    "@tiptap/extension-highlight": "^3.32.0",
     "@tiptap/extension-image": "^3.32.0",
     "@tiptap/extension-table": "^3.32.0",
     "@tiptap/extensions": "^3.32.0",

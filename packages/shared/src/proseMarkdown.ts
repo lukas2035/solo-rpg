@@ -126,6 +126,10 @@ function applyMarks(text: string, marks: NonNullable<ProseNode['marks']>): strin
       case 'code':
         core = `\`${core}\``
         break
+      case 'highlight':
+        // Obsidian zvýraznění zobrazí; barvu markdown nenese
+        core = `==${core}==`
+        break
       case 'underline':
         core = `<u>${core}</u>`
         break

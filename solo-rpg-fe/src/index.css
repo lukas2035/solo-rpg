@@ -199,6 +199,15 @@ code {
   overflow-x: auto;
 }
 .prose-content pre code { background: none; padding: 0; }
+/* Zvýraznění: barvu nese inline styl; bez barvy (zkratka Ctrl+Shift+H, „==text==“) žlutá */
+.prose-content mark {
+  background-color: rgba(250, 204, 21, 0.5);
+  color: inherit;
+  border-radius: 0.2em;
+  padding: 0.05em 0.1em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
 .prose-content p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   color: var(--prose-muted);

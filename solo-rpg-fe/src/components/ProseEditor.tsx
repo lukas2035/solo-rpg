@@ -5,6 +5,7 @@ import Image from '@tiptap/extension-image'
 import { Placeholder } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
 import { TableKit } from '@tiptap/extension-table'
+import Highlight from '@tiptap/extension-highlight'
 import { importedTablesToNodes, type ImageRef, type ProseAiRequest, type ProseBackground, type ProseDoc, type ProseFont, type ProseFontPreset, type ProseImageLayout, type ProsePromptEntry } from '@solo-rpg/shared'
 import { assetUrl, useAssetVersion } from '../utils/api'
 import { proseBackgroundStyle, proseFontStyle } from '../utils/proseStyle'
@@ -290,6 +291,16 @@ function imageUrlFromTransfer(data: DataTransfer): string | null {
 
 const SPEAKER_SHORTCUTS_KEY = 'prose.speakerShortcuts'
 
+/** Barvy zvýrazňovače – poloprůhledné, aby text zůstal čitelný na světlém i tmavém pozadí stránky */
+const HIGHLIGHT_COLORS: { value: string; title: string }[] = [
+  { value: 'rgba(250, 204, 21, 0.5)', title: 'Žlutá' },
+  { value: 'rgba(74, 222, 128, 0.45)', title: 'Zelená' },
+  { value: 'rgba(96, 165, 250, 0.45)', title: 'Modrá' },
+  { value: 'rgba(244, 114, 182, 0.45)', title: 'Růžová' },
+  { value: 'rgba(251, 146, 60, 0.5)', title: 'Oranžová' },
+]
+const HIGHLIGHT_COLOR_KEY = 'prose.highlightColor'
+
 export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, placeholder, className, toolbarStart, speakers }: ProseEditorProps) {
   const version = useAssetVersion()
   const [status, setStatus] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved')
@@ -321,6 +332,30 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
   useEffect(() => { speakerShortcutsRef.current = speakerShortcuts }, [speakerShortcuts])
   /** Po zkratce AltGr+číslo: číslice (= která mrtvá klávesa) a dokdy čekat na znak k očištění */
   const altGrDeadRef = useRef<{ digit: string; until: number } | null>(null)
+  // Zvýrazňovač: naposledy použitá barva (localStorage) + otevřená paleta
+  const [highlightColor, setHighlightColor] = useState(() => {
+    const stored = localStorage.getItem(HIGHLIGHT_COLOR_KEY)
+    return HIGHLIGHT_COLORS.some(c => c.value === stored) ? stored! : HIGHLIGHT_COLORS[0].value
+  })
+  const [highlightOpen, setHighlightOpen] = useState(false)
+  const highlightRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!highlightOpen) return
+    const close = (e: MouseEvent) => { if (!highlightRef.current?.contains(e.target as Node)) setHighlightOpen(false) }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setHighlightOpen(false) }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [highlightOpen])
+  const pickHighlight = (color: string) => {
+    setHighlightColor(color)
+    localStorage.setItem(HIGHLIGHT_COLOR_KEY, color)
+    setHighlightOpen(false)
+    editorRef.current?.chain().focus().setHighlight({ color }).run()
+  }
   const toggleSpeakerShortcuts = () => {
     setSpeakerShortcuts(v => { localStorage.setItem(SPEAKER_SHORTCUTS_KEY, v ? 'off' : 'on'); return !v })
   }
@@ -365,6 +400,8 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
       ProseImage,
       // Tabulky (řádky, sloupce, záhlaví, změna šířky sloupců tažením); Tab v poslední buňce přidá řádek
       TableKit.configure({ table: { resizable: true, lastColumnResizable: false } }),
+      // Zvýraznění textu (barva v atributu `color`); v markdownu „==text==“
+      Highlight.configure({ multicolor: true }),
       Placeholder.configure({ placeholder: placeholder ?? 'Začni psát… „# “ pro nadpis, „- “ pro seznam, „> “ pro citaci' }),
       // Parsování markdownu z AI při vkládání (insertContentAt s contentType: 'markdown')
       Markdown,
@@ -667,6 +704,49 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
         <button type="button" title="Tučně (Ctrl+B)" onClick={() => editor?.chain().focus().toggleBold().run()} className={`${toolButton} font-bold ${active('bold')}`}>B</button>
         <button type="button" title="Kurzíva (Ctrl+I)" onClick={() => editor?.chain().focus().toggleItalic().run()} className={`${toolButton} italic ${active('italic')}`}>I</button>
         <button type="button" title="Přeškrtnuté (Ctrl+Shift+S)" onClick={() => editor?.chain().focus().toggleStrike().run()} className={`${toolButton} line-through ${active('strike')}`}>S</button>
+        <div ref={highlightRef} className="relative flex items-center">
+          <button
+            type="button"
+            title="Zvýraznit naposledy použitou barvou (Ctrl+Shift+H = žlutě)"
+            onClick={() => editor?.chain().focus().toggleHighlight({ color: highlightColor }).run()}
+            className={`${toolButton} rounded-r-none ${active('highlight')}`}
+          >
+            <span className="px-1 rounded-sm" style={{ backgroundColor: highlightColor }}>🖍</span>
+          </button>
+          <button
+            type="button"
+            title="Barva zvýraznění"
+            aria-expanded={highlightOpen}
+            onClick={() => setHighlightOpen(v => !v)}
+            className={`${toolButton} !px-1 !min-w-0 rounded-l-none text-xs ${highlightOpen ? 'bg-white/15' : ''}`}
+          >
+            ▾
+          </button>
+          {highlightOpen && (
+            <div className="absolute left-0 top-full mt-1 z-30 flex items-center gap-1 p-1.5 rounded-lg bg-neutral-900 border border-white/15 shadow-xl">
+              {HIGHLIGHT_COLORS.map(c => (
+                <button
+                  key={c.value}
+                  type="button"
+                  title={c.title}
+                  onClick={() => pickHighlight(c.value)}
+                  className={`w-6 h-6 rounded-md bg-white hover:scale-110 transition-transform ${c.value === highlightColor ? 'ring-2 ring-white' : 'ring-1 ring-white/30'}`}
+                >
+                  <span className="block w-full h-full rounded-md" style={{ backgroundColor: c.value }} />
+                </button>
+              ))}
+              <span className="w-px h-5 bg-white/20 mx-0.5" />
+              <button
+                type="button"
+                title="Zrušit zvýraznění"
+                onClick={() => { setHighlightOpen(false); editor?.chain().focus().unsetHighlight().run() }}
+                className={toolButton}
+              >
+                ✕
+              </button>
+            </div>
+          )}
+        </div>
         <span className="w-px h-5 bg-white/20 mx-1" />
         <button type="button" title="Odrážky" onClick={() => editor?.chain().focus().toggleBulletList().run()} className={`${toolButton} ${active('bulletList')}`}>•≡</button>
         <button type="button" title="Číslovaný seznam" onClick={() => editor?.chain().focus().toggleOrderedList().run()} className={`${toolButton} ${active('orderedList')}`}>1≡</button>
