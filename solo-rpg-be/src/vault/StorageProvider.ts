@@ -34,8 +34,8 @@ export interface StorageProvider {
   saveAsset(name: string, asset: AssetInput): Promise<string>
 
   /**
-   * Knihovna obrázků prózy (per kampaň): lokální assety druhu `illustration` / `texture` s počtem odkazů
-   * (obrázky v textech scén + pozadí scén). Vrácené pole je seřazené od nejnovějšího.
+   * Knihovna obrázků (per kampaň): lokální assety druhu `illustration` / `texture` / `scene` s počtem odkazů
+   * (obrázky v textech scén + pozadí prózy + obrázky scén). Vrácené pole je seřazené od nejnovějšího.
    */
   listProseImages(name: string): Promise<ProseImage[]>
   /** Nahradí obrázek novým souborem: uloží nový asset, přepíše všechny odkazy v kampani a starý asset smaže. Vrací nový ImageRef */

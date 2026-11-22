@@ -20,7 +20,7 @@ function formatSize(bytes: number): string {
 }
 
 /**
- * Knihovna obrázků prózy (per kampaň): zmenšeniny všech obrázků z textů a pozadí prózových scén.
+ * Knihovna obrázků kampaně: zmenšeniny všech obrázků z textů, pozadí prózy a pozadí hraných scén.
  * Umožňuje obrázek vybrat (vložení do textu / pozadí), nahradit jiným souborem (odkazy v kampani se přepíší)
  * nebo smazat – s varováním, kolikrát na něj kampaň odkazuje (odkazy se smažou spolu s ním).
  */
@@ -62,7 +62,7 @@ export default function ProseImageLibraryModal({ game, title, onSelect, onChange
 
   const handleDelete = async (image: ProseImage) => {
     const warning = image.usage > 0
-      ? `Na obrázek „${image.name}“ odkazuje text kampaně ${image.usage}× (obrázky v textu a pozadí scén). Smazáním se všechny tyto odkazy odstraní.\n\nOpravdu smazat?`
+      ? `Na obrázek „${image.name}“ odkazuje kampaň ${image.usage}× (obrázky v textu a pozadí scén). Smazáním se všechny tyto odkazy odstraní.\n\nOpravdu smazat?`
       : `Opravdu smazat obrázek „${image.name}“ z knihovny?`
     if (!window.confirm(warning)) return
     setBusy(image.path)
@@ -92,8 +92,8 @@ export default function ProseImageLibraryModal({ game, title, onSelect, onChange
           <button type="button" onClick={onClose} className="ml-auto px-3 h-8 rounded-md border border-white/15 hover:bg-white/10 text-sm">Zavřít</button>
         </div>
         <p className="text-sm text-[var(--text)] opacity-80">
-          Všechny obrázky prózy v této kampani – ilustrace v textech i pozadí scén. Nahrazení přepíše obrázek všude, kde se používá;
-          smazání odstraní i odkazy na něj z textů.
+          Všechny obrázky této kampaně – ilustrace v textech i pozadí scén (próza i hra). Nahrazení přepíše obrázek všude, kde se používá;
+          smazání odstraní i odkazy na něj z textů a scén.
         </p>
         {error && <div className="text-sm text-red-300">{error}</div>}
 
@@ -126,7 +126,7 @@ export default function ProseImageLibraryModal({ game, title, onSelect, onChange
                       <div className="flex items-center gap-2 opacity-60">
                         <span>{formatSize(img.size)}</span>
                         <span className={img.usage === 0 ? 'text-amber-300' : ''} title="Kolikrát na obrázek odkazuje text nebo pozadí scény">
-                          {img.usage === 0 ? 'nepoužitý' : `${img.usage}× v textu`}
+                          {img.usage === 0 ? 'nepoužitý' : `${img.usage}× použitý`}
                         </span>
                       </div>
                       <div className="flex gap-1 mt-1">

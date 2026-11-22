@@ -388,17 +388,19 @@ export class PostgresProvider implements StorageProvider {
     return rows[0] ? `${ASSET_PATH_PREFIX}${assetId}${rows[0].ext}` : null
   }
 
-  // ---------- knihovna obrázků prózy ----------
+  // ---------- knihovna obrázků kampaně (próza + pozadí scén) ----------
 
-  /** Druhy assetů, které tvoří knihovnu obrázků prózy */
-  private static readonly PROSE_ASSET_KINDS = ['illustration', 'texture'] as const
+  /** Druhy assetů, které tvoří knihovnu obrázků: ilustrace v textu, pozadí stránky prózy a obrázky (pozadí) scén */
+  private static readonly PROSE_ASSET_KINDS = ['illustration', 'texture', 'scene'] as const
 
-  /** Odkazy na obrázky z textů všech scén hry + pozadí scén (včetně duplicit) – pro počítání použití */
-  private async proseReferences(exec: Executor, snap: Snapshot): Promise<string[]> {
+  /** Odkazy na obrázky z textů všech scén hry + pozadí prózy + obrázky scén (včetně duplicit) – pro počítání použití */
+  private async proseReferences(exec: Executor, snap: Snapshot, paths: ReadonlyMap<string, string>): Promise<string[]> {
     const docs = await exec.select({ doc: sceneDocuments.doc }).from(sceneDocuments).where(eq(sceneDocuments.gameId, snap.game.id))
     const refs = docs.flatMap(d => proseImageRefs(d.doc as ProseDoc))
     for (const scene of snap.list('scene')) {
       if (scene.fields.proseBackground.image) refs.push(scene.fields.proseBackground.image)
+      const image = scene.row.imageAssetId ? paths.get(scene.row.imageAssetId) : undefined
+      if (image) refs.push(image)
     }
     return refs
   }
@@ -411,7 +413,8 @@ export class PostgresProvider implements StorageProvider {
       .where(and(eq(assets.gameId, snap.game.id), inArray(assets.kind, [...PostgresProvider.PROSE_ASSET_KINDS])))
       .orderBy(desc(assets.createdAt))
     const usage = new Map<string, number>()
-    for (const ref of await this.proseReferences(this.db, snap)) usage.set(ref, (usage.get(ref) ?? 0) + 1)
+    const paths = await this.assetPaths(this.db, snap.game.id)
+    for (const ref of await this.proseReferences(this.db, snap, paths)) usage.set(ref, (usage.get(ref) ?? 0) + 1)
     return rows.map(r => {
       const path = `${ASSET_PATH_PREFIX}${r.id}${r.ext}`
       return { path, name: r.originalName ?? `${r.id}${r.ext}`, size: r.size, createdAt: ms(r.createdAt), usage: usage.get(path) ?? 0 }
@@ -420,9 +423,9 @@ export class PostgresProvider implements StorageProvider {
 
   /**
    * Přepíše odkazy na obrázky v celé hře podle `map` (starý ImageRef → nový; null = odstranit): uzly v dokumentech
-   * prózy i pozadí scén. Vrací počet zasažených odkazů.
+   * prózy, pozadí prózy i obrázky scén. Vrací počet zasažených odkazů.
    */
-  private async remapProseReferences(tx: Tx, snap: Snapshot, map: ReadonlyMap<string, string | null>): Promise<number> {
+  private async remapProseReferences(tx: Tx, snap: Snapshot, paths: ReadonlyMap<string, string>, map: ReadonlyMap<string, string | null>): Promise<number> {
     let changed = 0
     const now = new Date()
     const docs = await tx.select({ sceneId: sceneDocuments.sceneId, doc: sceneDocuments.doc }).from(sceneDocuments).where(eq(sceneDocuments.gameId, snap.game.id))
@@ -439,6 +442,15 @@ export class PostgresProvider implements StorageProvider {
       changed++
       await this.updateEntity(tx, scene.row.id, { fields: { ...scene.fields, proseBackground: { ...scene.fields.proseBackground, image: map.get(image) ?? null } } })
     }
+    // Obrázek scény (pozadí hrané scény) je ve sloupci `image_asset_id`
+    for (const scene of snap.list('scene')) {
+      const image = scene.row.imageAssetId ? paths.get(scene.row.imageAssetId) : undefined
+      if (!image || !map.has(image)) continue
+      changed++
+      const next = map.get(image) ?? null
+      const imageAssetId = next ? next.slice(ASSET_PATH_PREFIX.length).replace(/\.[a-z0-9]+$/i, '') : null
+      await this.updateEntity(tx, scene.row.id, { image: { imageAssetId, imageUrl: null } })
+    }
     return changed
   }
 
@@ -453,19 +465,19 @@ export class PostgresProvider implements StorageProvider {
   }
 
   async replaceProseImage(name: string, assetId: string, asset: AssetInput): Promise<string> {
-    return this.mutate(name, async (tx, snap) => {
+    return this.mutate(name, async (tx, snap, paths) => {
       const old = await this.requireProseAsset(tx, snap.game.id, assetId)
       const next = await this.insertAsset(tx, snap.game.id, asset)
-      await this.remapProseReferences(tx, snap, new Map([[`${ASSET_PATH_PREFIX}${old.id}${old.ext}`, next]]))
+      await this.remapProseReferences(tx, snap, paths, new Map([[`${ASSET_PATH_PREFIX}${old.id}${old.ext}`, next]]))
       await this.deleteAssetRow(tx, old.id, old.storageKey)
       return next
     })
   }
 
   async deleteProseImage(name: string, assetId: string): Promise<number> {
-    return this.mutate(name, async (tx, snap) => {
+    return this.mutate(name, async (tx, snap, paths) => {
       const old = await this.requireProseAsset(tx, snap.game.id, assetId)
-      const removed = await this.remapProseReferences(tx, snap, new Map([[`${ASSET_PATH_PREFIX}${old.id}${old.ext}`, null]]))
+      const removed = await this.remapProseReferences(tx, snap, paths, new Map([[`${ASSET_PATH_PREFIX}${old.id}${old.ext}`, null]]))
       await this.deleteAssetRow(tx, old.id, old.storageKey)
       return removed
     })

@@ -20,15 +20,20 @@ interface ProseBackgroundModalProps {
   onSave: (draft: ProseBackgroundDraft) => Promise<void>
   /** Po změně knihovny (nahrazení / smazání obrázku) – rodič znovu načte scény a text */
   onLibraryChanged?: () => void | Promise<void>
+  /** `play` = pozadí hrané scény: jen obrázek přes celou plochu (bez způsobu vykreslení a barvy podkladu) */
+  variant?: 'prose' | 'play'
+  /** Text potvrzovacího tlačítka (výchozí „Uložit pozadí“) */
+  saveLabel?: string
   onClose: () => void
 }
 
 /**
  * Dialog pozadí stránky prózy: obrázek (soubor, URL, nebo z knihovny kampaně), způsob vykreslení
  * (dlaždice v původní velikosti / originál / roztažení na šířku či výšku se zachováním poměru stran)
- * a barva podkladu. Náhled ukazuje výsledek v poměru stránky.
+ * a barva podkladu. Náhled ukazuje výsledek v poměru stránky. Ve variantě `play` (hraná scéna) se vybírá jen obrázek.
  */
-export default function ProseBackgroundModal({ game, value, onSave, onLibraryChanged, onClose }: ProseBackgroundModalProps) {
+export default function ProseBackgroundModal({ game, value, onSave, onLibraryChanged, variant = 'prose', saveLabel = 'Uložit pozadí', onClose }: ProseBackgroundModalProps) {
+  const play = variant === 'play'
   const version = useAssetVersion()
   const [image, setImage] = useState<ImageRef | File>(value.image)
   const [mode, setMode] = useState<ProseBackgroundMode>(value.mode)
@@ -48,7 +53,10 @@ export default function ProseBackgroundModal({ game, value, onSave, onLibraryCha
     return () => URL.revokeObjectURL(objectUrl)
   }, [image])
 
-  const previewUrl = image instanceof File ? filePreview : image ? assetUrl(game, image, version) : null
+  // Rozpracovaný obrázek z dialogu scény může být data: URL – ten se zobrazí přímo
+  const inlineImage = typeof image === 'string' && /^(data|blob):/i.test(image)
+  const previewUrl = image instanceof File ? filePreview : inlineImage ? image : image ? assetUrl(game, image, version) : null
+  const imageLabel = !image ? 'bez obrázku' : image instanceof File ? image.name : inlineImage ? 'nový obrázek' : image.split('/').pop()
 
   const applyUrl = () => {
     const trimmed = url.trim()
@@ -79,19 +87,23 @@ export default function ProseBackgroundModal({ game, value, onSave, onLibraryCha
         className="bg-[#111] border-2 border-cyan-500/60 rounded-xl p-6 w-[860px] max-w-full max-h-full overflow-y-auto flex flex-col gap-4"
         onClick={e => e.stopPropagation()}
       >
-        <h2 className="text-xl font-bold text-cyan-300">🖼 Pozadí stránky</h2>
+        <h2 className="text-xl font-bold text-cyan-300">🖼 {play ? 'Pozadí scény' : 'Pozadí stránky'}</h2>
         <p className="text-sm text-[var(--text)] opacity-80">
-          Pozadí je buď opakující se textura v původní velikosti, nebo velký obrázek roztažený na šířku či výšku stránky
-          (poměr stran se vždy zachová, přesah se ořízne). Pod obrázkem – a bez obrázku – se zobrazí barva podkladu.
+          {play
+            ? 'Obrázek na pozadí této scény – ze souboru, z URL, nebo z knihovny obrázků kampaně. Roztáhne se přes celou plochu; bez obrázku se použije pozadí hry.'
+            : 'Pozadí je buď opakující se textura v původní velikosti, nebo velký obrázek roztažený na šířku či výšku stránky (poměr stran se vždy zachová, přesah se ořízne). Pod obrázkem – a bez obrázku – se zobrazí barva podkladu.'}
         </p>
 
         <div className="flex flex-col sm:flex-row gap-5">
           {/* Náhled v poměru stránky */}
           <div className="sm:w-80 flex-shrink-0 flex flex-col gap-2">
             <div className="text-sm">Náhled</div>
-            <div className="w-full aspect-[3/4] rounded-lg border border-white/15 overflow-hidden" style={proseBackgroundStyle({ image: previewUrl ? 'x' : null, mode, color }, previewUrl)}>
+            <div
+              className={`w-full rounded-lg border border-white/15 overflow-hidden ${play ? 'aspect-video bg-[#222] bg-cover bg-center' : 'aspect-[3/4]'}`}
+              style={play ? (previewUrl ? { backgroundImage: `url('${previewUrl}')` } : undefined) : proseBackgroundStyle({ image: previewUrl ? 'x' : null, mode, color }, previewUrl)}
+            >
               <div className="h-full flex items-end justify-center p-3">
-                <span className="text-xs px-2 py-1 rounded bg-black/60 text-white/80">{image ? (image instanceof File ? image.name : image.split('/').pop()) : 'bez obrázku'}</span>
+                <span className="text-xs px-2 py-1 rounded bg-black/60 text-white/80">{imageLabel}</span>
               </div>
             </div>
           </div>
@@ -130,6 +142,7 @@ export default function ProseBackgroundModal({ game, value, onSave, onLibraryCha
             </div>
 
             {/* Režim */}
+            {!play && (
             <div className="flex flex-col gap-2">
               <div className="text-sm">Způsob vykreslení</div>
               <div className="grid grid-cols-2 gap-1.5">
@@ -150,8 +163,10 @@ export default function ProseBackgroundModal({ game, value, onSave, onLibraryCha
                 ))}
               </div>
             </div>
+            )}
 
             {/* Barva podkladu */}
+            {!play && (
             <div className="flex flex-col gap-2">
               <div className="text-sm">Barva podkladu</div>
               <ColorField
@@ -165,6 +180,7 @@ export default function ProseBackgroundModal({ game, value, onSave, onLibraryCha
                 ]}
               />
             </div>
+            )}
           </div>
         </div>
 
@@ -173,7 +189,7 @@ export default function ProseBackgroundModal({ game, value, onSave, onLibraryCha
         <div className="flex gap-2 justify-end">
           <button type="button" disabled={saving} onClick={onClose} className={button}>Zrušit</button>
           <button type="button" disabled={saving} onClick={() => void handleSave()} className={`${button} border-cyan-400 bg-cyan-700/50 text-cyan-50 font-semibold`}>
-            {saving ? 'Ukládám…' : 'Uložit pozadí'}
+            {saving ? 'Ukládám…' : saveLabel}
           </button>
         </div>
       </div>

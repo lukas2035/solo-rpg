@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Note, SceneMeta, SceneMode, StoryLocation } from '@solo-rpg/shared'
-import ImageDropField from './ImageDropField'
+import { DEFAULT_PROSE_BACKGROUND } from '@solo-rpg/shared'
+import ProseBackgroundModal, { type ProseBackgroundDraft } from './ProseBackgroundModal'
 import CharacterModal, { type CharacterFormValues } from './CharacterModal'
 import { inputClass, selectAll } from '../utils/forms'
 import { LOCATION_TYPE_ICONS } from '../utils/locations'
+import { assetUrl, useAssetVersion } from '../utils/api'
 
-/** Hodnoty formuláře; `image` = undefined → obrázek beze změny, null → odstranit, string → nový (data:/http URL) */
+/** Hodnoty formuláře; `image` = undefined → obrázek beze změny, null → odstranit, string → nový (data:/http URL, nebo odkaz z knihovny `assets/…`) */
 export interface SceneFormValues {
   title: string
   description: string
@@ -35,6 +37,10 @@ export interface SceneCharacterOption {
 }
 
 interface SceneModalProps {
+  /** Hra – pro knihovnu obrázků kampaně (výběr pozadí) */
+  game: string
+  /** Knihovna obrázků změnila odkazy (nahrazení / smazání) – rodič znovu načte scény */
+  onLibraryChanged?: () => void | Promise<void>
   /** Upravovaná scéna; null = vytvoření nové */
   scene: SceneMeta | null
   /** Všechny scény hry v pořadí – pro výběr pozice nové/přesouvané scény */
@@ -72,7 +78,7 @@ interface SceneModalProps {
 }
 
 /** Dialog pro vytvoření a úpravu scény (název, pozice, obrázek = pozadí scény, markdown popis, shrnutí děje, přítomné postavy) */
-export default function SceneModal({ scene, scenes, image, defaultMode = 'play', defaultTitle = '', defaultCharacters = [], defaultLocation = null, allCharacters, allLocations = [], allNotes = [], defaultNotes = [], required = false, onSubmit, onCreateCharacter, onSummarize, onSuggestContextScenes, onDelete, onClose }: SceneModalProps) {
+export default function SceneModal({ game, onLibraryChanged, scene, scenes, image, defaultMode = 'play', defaultTitle = '', defaultCharacters = [], defaultLocation = null, allCharacters, allLocations = [], allNotes = [], defaultNotes = [], required = false, onSubmit, onCreateCharacter, onSummarize, onSuggestContextScenes, onDelete, onClose }: SceneModalProps) {
   const isEdit = scene !== null
   const sorted = [...scenes].sort((a, b) => a.order - b.order)
   // Pozice podle indexu v seřazeném seznamu (soubory ve vaultu mohou mít mezery v číslování)
@@ -94,8 +100,13 @@ export default function SceneModal({ scene, scenes, image, defaultMode = 'play',
   const notesSelected = sortedNotes.filter(n => notes.includes(n.title))
   const notesAvailable = sortedNotes.filter(n => !notes.includes(n.title))
   const [creatingCharacter, setCreatingCharacter] = useState(false)
-  const [editImage, setEditImage] = useState<string | null>(image)
+  // Nový obrázek platí až po změně (`imageChanged`); do té doby se ukazuje aktuální obrázek scény z props
+  const [editImage, setEditImage] = useState<string | null>(null)
   const [imageChanged, setImageChanged] = useState(false)
+  const [backgroundOpen, setBackgroundOpen] = useState(false)
+  const assetVersion = useAssetVersion()
+  // Odkaz z knihovny (`assets/…`) se na URL překládá až pro náhled
+  const imagePreview = !imageChanged ? image : editImage && !/^(https?:|data:|blob:)/i.test(editImage) ? assetUrl(game, editImage, assetVersion) : editImage
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const titleRef = useRef<HTMLInputElement | null>(null)
@@ -103,12 +114,12 @@ export default function SceneModal({ scene, scenes, image, defaultMode = 'play',
   const close = () => { if (!required) onClose() }
 
   useEffect(() => {
-    // Při otevřeném vnořeném dialogu postavy Esc zavírá jen ten
-    if (required || creatingCharacter) return
+    // Při otevřeném vnořeném dialogu (postava, pozadí scény) Esc zavírá jen ten
+    if (required || creatingCharacter || backgroundOpen) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, required, creatingCharacter])
+  }, [onClose, required, creatingCharacter, backgroundOpen])
 
   const handleCreateCharacter = async (values: CharacterFormValues) => {
     if (!onCreateCharacter) return
@@ -119,6 +130,19 @@ export default function SceneModal({ scene, scenes, image, defaultMode = 'play',
   const handleImageChange = (next: string | null) => {
     setEditImage(next)
     setImageChanged(true)
+  }
+
+  /** Výběr z dialogu pozadí (stejný jako 🖼 u hrané scény): obrázek se jen připraví, uloží se až se scénou */
+  const applyBackground = async (draft: ProseBackgroundDraft) => {
+    if (draft.image === (imageChanged ? editImage : (scene?.image ?? null))) return
+    if (!(draft.image instanceof File)) { handleImageChange(draft.image); return }
+    const file = draft.image
+    handleImageChange(await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result as string)
+      reader.onerror = () => reject(new Error('Obrázek se nepodařilo načíst.'))
+      reader.readAsDataURL(file)
+    }))
   }
 
   const toggleCharacter = (name: string) =>
@@ -297,13 +321,26 @@ export default function SceneModal({ scene, scenes, image, defaultMode = 'play',
             </label>
           </div>
 
-          <div className="flex flex-col gap-3 sm:w-56">
-            <ImageDropField
-              label="Obrázek scény (pozadí)"
-              value={editImage}
-              onChange={handleImageChange}
-              removeLabel="Odebrat obrázek"
-            />
+          <div className="flex flex-col gap-1 sm:w-56 text-left text-sm text-[var(--text)]">
+            <span className="flex items-center gap-2">
+              Obrázek scény (pozadí)
+              <button
+                type="button"
+                onClick={() => setBackgroundOpen(true)}
+                title="Pozadí scény: obrázek ze souboru, z URL nebo z knihovny obrázků kampaně"
+                className="text-lg leading-none cursor-pointer hover:scale-110 transition-transform"
+              >
+                🖼
+              </button>
+            </span>
+            {/* Jen náhled – obrázek se mění přes dialog pozadí (🖼) */}
+            <div className="flex-1 min-h-40 flex items-center justify-center rounded-lg border-2 border-[var(--accent)]/30 p-3">
+              {imagePreview ? (
+                <img src={imagePreview} alt="Obrázek scény" className="max-h-40 rounded-md object-contain" draggable={false} />
+              ) : (
+                <span className="text-xs opacity-60">bez obrázku</span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -515,6 +552,20 @@ export default function SceneModal({ scene, scenes, image, defaultMode = 'play',
           </div>
         </div>
       </form>
+
+      {backgroundOpen && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <ProseBackgroundModal
+            variant="play"
+            game={game}
+            value={{ ...DEFAULT_PROSE_BACKGROUND, image: imageChanged ? editImage : (scene?.image ?? null) }}
+            saveLabel="Použít"
+            onSave={applyBackground}
+            onLibraryChanged={onLibraryChanged}
+            onClose={() => setBackgroundOpen(false)}
+          />
+        </div>
+      )}
 
       {/* Vnořený dialog nové postavy – vykreslen za formulářem, takže leží nad ním */}
       {creatingCharacter && (

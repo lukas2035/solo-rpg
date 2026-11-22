@@ -1,7 +1,7 @@
 import { useParams, useNavigate } from 'react-router-dom'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AiReview, AiSuggestion, BriefPatch, Character, CharacterInput, DirectorState, Faction, FactionInput, FactionStance, GameSettings, GameSetup, ImageRef, LocationInput, LocationStatus, LoreEntry, LoreInput, LoreKnowledge, LoreTruth, Narrator, NarratorInput, Note, ProseAiRequest, ProseBackground, ProseDoc, ProseFont, ProseFontPreset, ProsePromptEntry, PulseOverride, Quest, QuestInput, QuestProposal, QuestStatus, RollOutcome, RulesSystem, SceneInput, SceneMeta, StoryEntry as ApiStoryEntry, StoryLocation, StoryThread, ThreadInput, ThreadStatus } from '@solo-rpg/shared'
-import { OPEN_THREAD_STATUSES, locationPath } from '@solo-rpg/shared'
+import { DEFAULT_PROSE_BACKGROUND, OPEN_THREAD_STATUSES, locationPath } from '@solo-rpg/shared'
 import CharacterBar from '../components/CharacterBar'
 import StoryPanel from '../components/StoryPanel'
 import InputArea from '../components/InputArea'
@@ -27,7 +27,7 @@ import SessionOverrunDialog from '../components/SessionOverrunDialog'
 import { useSessionTimer } from '../hooks/useSessionTimer'
 import CharacterModal, { type CharacterFormValues } from '../components/CharacterModal'
 import SceneModal, { type SceneFormValues } from '../components/SceneModal'
-import type { ProseBackgroundDraft } from '../components/ProseBackgroundModal'
+import ProseBackgroundModal, { type ProseBackgroundDraft } from '../components/ProseBackgroundModal'
 import SceneBar from '../components/SceneBar'
 import { needsSummary } from '../utils/scenes'
 import ThreadsPanel from '../components/ThreadsPanel'
@@ -236,6 +236,17 @@ export default function StoryEditor() {
       ? await api.storeImage(gameName, 'texture', draft.image, currentScene.title)
       : draft.image
     await handleProseAppearance({ proseBackground: { image, mode: draft.mode, color: draft.color } })
+  }
+  /** Pozadí hrané scény (= obrázek scény): nový soubor / URL se nahraje do knihovny (druh `scene`), odkaz z knihovny se použije rovnou */
+  const [sceneBackgroundOpen, setSceneBackgroundOpen] = useState(false)
+  const handleSceneBackgroundChange = async (draft: ProseBackgroundDraft) => {
+    if (!currentScene) throw new Error('Není vybraná scéna.')
+    if (draft.image === currentScene.image) return
+    const image = draft.image instanceof File || (typeof draft.image === 'string' && /^https?:/i.test(draft.image))
+      ? await api.storeImage(gameName, 'scene', draft.image, currentScene.title)
+      : draft.image
+    const saved = await api.updateScene(gameName, currentScene.id, { title: currentScene.title, image })
+    setScenes(prev => prev.map(s => (s.id === saved.id ? saved : s)))
   }
   const handleProseFontPresets = async (presets: ProseFontPreset[]) => {
     const next: GameSettings = { ...currentSettings, proseFonts: presets }
@@ -1889,6 +1900,7 @@ export default function StoryEditor() {
             briefPending={!!directorState?.brief}
             darkBackground={darkBackground}
             onDarkBackgroundChange={currentScene ? value => void handleDarkBackgroundChange(value) : undefined}
+            onOpenBackground={currentScene ? () => setSceneBackgroundOpen(true) : undefined}
           />
           </>
           )}
@@ -2207,6 +2219,8 @@ export default function StoryEditor() {
       {sceneModal && (
         <SceneModal
           key={sceneModal.mode === 'edit' ? sceneModal.id : 'new'}
+          game={gameName}
+          onLibraryChanged={handleProseLibraryChanged}
           scene={editingScene}
           scenes={scenes}
           image={editingScene ? assetUrl(gameName, editingScene.image, assetVersion) : null}
@@ -2225,6 +2239,16 @@ export default function StoryEditor() {
           onSuggestContextScenes={editingScene ? () => api.suggestContextScenes(gameName, editingScene.id).then(r => r.scenes) : undefined}
           onDelete={editingScene ? () => deleteScene(editingScene.id) : undefined}
           onClose={() => setSceneModal(null)}
+        />
+      )}
+      {sceneBackgroundOpen && currentScene && (
+        <ProseBackgroundModal
+          variant="play"
+          game={gameName}
+          value={{ ...DEFAULT_PROSE_BACKGROUND, image: currentScene.image }}
+          onSave={handleSceneBackgroundChange}
+          onLibraryChanged={handleProseLibraryChanged}
+          onClose={() => setSceneBackgroundOpen(false)}
         />
       )}
     </div>

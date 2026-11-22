@@ -19,6 +19,8 @@ interface InputAreaProps {
   /** Ztmavené pozadí aktuální scény (false = původní jas obrázku) */
   darkBackground?: boolean
   onDarkBackgroundChange?: (value: boolean) => void
+  /** Otevře dialog pozadí scény (obrázek ze souboru / URL / knihovny); bez handleru se tlačítko skryje */
+  onOpenBackground?: () => void
   /** Jméno aktuálního vypravěče; null = hra vypravěče nemá a text vypravěče nelze zadávat */
   narratorName: string | null
   /** Otevře vytvoření prvního vypravěče (tlačítko „Zadat vypravěče“) */
@@ -36,7 +38,7 @@ interface InputAreaProps {
   briefPending?: boolean
 }
 
-export default function InputArea({ characters, showShortcutNumbers, onAddEntry, darkBackground = false, onDarkBackgroundChange, narratorName, onCreateNarrator, onGenerateAi, onPromptAi, aiBusy = false, onToggleDirector, directorOpen = false, briefPending = false }: InputAreaProps) {
+export default function InputArea({ characters, showShortcutNumbers, onAddEntry, darkBackground = false, onDarkBackgroundChange, onOpenBackground, narratorName, onCreateNarrator, onGenerateAi, onPromptAi, aiBusy = false, onToggleDirector, directorOpen = false, briefPending = false }: InputAreaProps) {
   const [text, setText] = useState('')
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null)
   const [quoteMode, setQuoteMode] = useState(false)
@@ -251,6 +253,16 @@ export default function InputArea({ characters, showShortcutNumbers, onAddEntry,
         )}
 
         <div className="ml-auto flex items-center gap-3 flex-shrink-0">
+          {onOpenBackground && (
+            <button
+              type="button"
+              onClick={onOpenBackground}
+              title="Pozadí scény: obrázek ze souboru, z URL nebo z knihovny obrázků kampaně"
+              className="text-sm cursor-pointer hover:scale-110 transition-transform"
+            >
+              🖼
+            </button>
+          )}
           <label
             title="Ztmavit obrázek na pozadí (platí pro tuto scénu, nová scéna ho převezme)"
             className={`flex items-center gap-1 text-[#aa3bff] ${onDarkBackgroundChange ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'}`}

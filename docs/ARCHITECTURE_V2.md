@@ -130,8 +130,9 @@ scene_documents ( scene_id PK, game_id, doc jsonb, updated_at )  -- próza: text
   překládají až ve FE. Vzhled prózy je per scéna: `proseBackground` (obrázek kind `texture` + režim `repeat`/`repeat-x`/`repeat-y`/
   `original`/`fit-width`/`fit-height` + barva podkladu) a `proseFont` (web-safe rodina, velikost, barva, volitelný stín);
   nová scéna ho dědí od předchozí (starší `proseTexture`/`proseTextColor` převádí migrace fields v10). Pojmenované fonty kampaně
-  jsou v `games.prose_fonts` (`GameSettings.proseFonts`). Knihovna obrázků prózy je per kampaň nad `assets` kind `illustration`/`texture`:
-  `GET/PUT/DELETE /api/games/:game/prose-images[/:asset]` (nahrazení přemapuje odkazy ve scénách i dokumentech, smazání je odstraní);
+  jsou v `games.prose_fonts` (`GameSettings.proseFonts`).   Knihovna obrázků je per kampaň nad `assets` kind `illustration`/`texture`/`scene`
+    (ilustrace v textu, pozadí stránky prózy, obrázky = pozadí hraných scén):
+    `GET/PUT/DELETE /api/games/:game/prose-images[/:asset]` (nahrazení přemapuje odkazy ve scénách i dokumentech, smazání je odstraní);
   v Obsidian vaultu není knihovna podporována. Do Obsidian vaultu se próza exportuje jednosměrně jako markdown (`vault/proseMarkdown.ts`).
   API: `GET/PUT /api/games/:game/scenes/:scene/prose`.
   AI v editoru: `POST …/prose/ai` (`ai/proseAi.ts`) ve dvou režimech. `continue` (prompt `prompts/prose-prompt.md`) dostane

@@ -186,6 +186,28 @@ describe('postavy a scény', () => {
 
     await storage.deleteScene(G, scene.id)
   })
+
+  it('knihovna obrázků: obrázek scény se počítá do použití, nahrazení ho přemapuje a smazání odebere', async () => {
+    const a = await storage.createScene(G, { title: 'Pozadí A' })
+    const b = await storage.createScene(G, { title: 'Pozadí B' })
+    const image = await storage.saveAsset(G, { kind: 'scene', ownerName: 'Pozadí A', filename: 'bg.png', mimeType: 'image/png', data: Buffer.from('bg') })
+    for (const s of [a, b]) expect((await storage.updateScene(G, s.id, { title: s.title, image })).image).toBe(image)
+    expect((await storage.listProseImages(G)).find(i => i.path === image)?.usage).toBe(2)
+
+    const assetId = (path: string) => path.replace(/^assets\//, '').replace(/\.[a-z0-9]+$/i, '')
+    const replaced = await storage.replaceProseImage(G, assetId(image), { kind: 'illustration', filename: 'bg2.png', mimeType: 'image/png', data: Buffer.from('bg2') })
+    expect(replaced).not.toBe(image)
+    let scenes = (await storage.listScenes(G)).filter(s => s.id === a.id || s.id === b.id)
+    expect(scenes.map(s => s.image)).toEqual([replaced, replaced])
+    const library = await storage.listProseImages(G)
+    expect(library.find(i => i.path === replaced)?.usage).toBe(2)
+    expect(library.some(i => i.path === image)).toBe(false)
+
+    expect(await storage.deleteProseImage(G, assetId(replaced))).toBe(2)
+    scenes = (await storage.listScenes(G)).filter(s => s.id === a.id || s.id === b.id)
+    expect(scenes.map(s => s.image)).toEqual([null, null])
+    for (const s of [a, b]) await storage.deleteScene(G, s.id)
+  })
 })
 
 describe('vypravěči a setup', () => {

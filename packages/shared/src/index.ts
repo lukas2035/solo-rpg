@@ -161,8 +161,8 @@ export const ProseFontPresetSchema = ProseFontSchema.extend({
 export type ProseFontPreset = z.infer<typeof ProseFontPresetSchema>
 
 /**
- * Položka knihovny obrázků prózy (`GET …/prose-images`) – lokální asset druhu `illustration` nebo `texture`.
- * `usage` = kolikrát na něj kampaň odkazuje (obrázky v textech všech scén + pozadí scén).
+ * Položka knihovny obrázků (`GET …/prose-images`) – lokální asset druhu `illustration`, `texture` nebo `scene`.
+ * `usage` = kolikrát na něj kampaň odkazuje (obrázky v textech všech scén + pozadí prózy + obrázky scén).
  */
 export const ProseImageSchema = z.object({
   /** ImageRef (`assets/<id><ext>`) – stejný řetězec jako `src` obrázku v textu / `proseBackground.image` */
