@@ -387,19 +387,21 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
         if (!match) return false
         const digit = match[1]
         const name = latest.current.speakers?.[parseInt(digit)]
-        if (!name) return false
+        // Numpad pod AltGr mrtvou klávesu nedává
+        const deadKey = altGr && event.code.startsWith('Digit')
+        // AltGr+číslo se ignoruje i bez mluvčího pod daným číslem – jinak by mrtvá klávesa prošla do textu
+        if (!name && !deadKey) return false
         event.preventDefault()
+        altGrDeadRef.current = deadKey ? { digit, until: Date.now() + ALTGR_CLEANUP_WINDOW_MS } : null
         const ed = editorRef.current
-        if (!ed) return true
+        if (!ed || !name) return true
         const { $from, empty } = view.state.selection
         // Na prázdném řádku se nový odstavec nepřidává – jméno se vloží rovnou do něj
         const inEmptyBlock = empty && $from.parent.isTextblock && $from.parent.textContent.trim() === ''
-        const chain = ed.chain().focus()
-        if (inEmptyBlock) chain.setParagraph()
-        else chain.splitBlock().setParagraph()
-        chain.unsetAllMarks().insertContent({ type: 'text', text: `${name}: ` }).run()
-        // Numpad pod AltGr mrtvou klávesu nedává
-        altGrDeadRef.current = altGr && event.code.startsWith('Digit') ? { digit, until: Date.now() + ALTGR_CLEANUP_WINDOW_MS } : null
+        // Rozdělení odstavce musí být samostatná transakce: setParagraph (clearNodes) po splitBlock ve stejném
+        // řetězci mapuje pozice dvakrát a na konci dokumentu spadne („Position out of range“)
+        if (!inEmptyBlock) ed.chain().focus().splitBlock().run()
+        ed.chain().focus().setParagraph().unsetAllMarks().insertContent({ type: 'text', text: `${name}: ` }).run()
         return true
       },
       // První znak po zkratce AltGr+číslo zbavit diakritiky mrtvé klávesy („ˇ“ → nic, „č“ → „c“, „ˇč“ → „č“)

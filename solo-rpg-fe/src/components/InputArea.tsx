@@ -92,12 +92,15 @@ export default function InputArea({ characters, showShortcutNumbers, onAddEntry,
       const digit = match[1]
 
       const character = digit === '0' ? null : characters[parseInt(digit) - 1]
-      if (digit === '0' ? !hasNarrator : !character) return
+      const hasTarget = digit === '0' ? hasNarrator : !!character
+      // Numpad pod AltGr mrtvou klávesu nedává
+      const deadKey = altGr && e.code.startsWith('Digit')
+      // AltGr+číslo se ignoruje i bez mluvčího pod daným číslem – jinak by mrtvá klávesa prošla do textu
+      if (!hasTarget && !deadKey) return
       e.preventDefault()
       suppressNextInputRef.current = true
-      // Numpad pod AltGr mrtvou klávesu nedává
-      altGrDeadRef.current = altGr && e.code.startsWith('Digit') ? { digit, until: Date.now() + ALTGR_CLEANUP_WINDOW_MS } : null
-      selectCharacter(character ? character.id : null)
+      altGrDeadRef.current = deadKey ? { digit, until: Date.now() + ALTGR_CLEANUP_WINDOW_MS } : null
+      if (hasTarget) selectCharacter(character ? character.id : null)
     }
 
     const clearSuppress = () => {
