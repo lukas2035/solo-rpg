@@ -102,7 +102,13 @@ export default function InputArea({ characters, showShortcutNumbers, onAddEntry,
       e.preventDefault()
       suppressNextInputRef.current = true
       altGrDeadRef.current = deadKey ? { digit, until: Date.now() + ALTGR_CLEANUP_WINDOW_MS } : null
-      if (hasTarget) selectCharacter(character ? character.id : null)
+      if (hasTarget) {
+        selectCharacter(character ? character.id : null)
+        // Focus do pole pro psaní – ne když uživatel právě píše v jiném poli (dialog, poznámky)
+        const active = document.activeElement
+        const typingElsewhere = active instanceof HTMLElement && active !== textareaRef.current && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName))
+        if (!typingElsewhere) textareaRef.current?.focus()
+      }
     }
 
     const clearSuppress = () => {
@@ -190,7 +196,7 @@ export default function InputArea({ characters, showShortcutNumbers, onAddEntry,
           <button
             key={char.id}
             type="button"
-            onClick={() => selectCharacter(char.id)}
+            onClick={() => { selectCharacter(char.id); textareaRef.current?.focus() }}
             title={char.ai ? `${char.name} – hraje AI` : char.name}
             className={tabClass(activeCharacterId === char.id)}
           >
@@ -200,7 +206,7 @@ export default function InputArea({ characters, showShortcutNumbers, onAddEntry,
         {hasNarrator ? (
           <button
             type="button"
-            onClick={() => selectCharacter(null)}
+            onClick={() => { selectCharacter(null); textareaRef.current?.focus() }}
             className={`ml-6 ${tabClass(activeCharacterId === null)}`}
           >
             {showShortcutNumbers ? `${narratorName} 0` : narratorName}

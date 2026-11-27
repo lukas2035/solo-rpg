@@ -26,7 +26,10 @@ import SessionModal from '../components/SessionModal'
 import SessionOverrunDialog from '../components/SessionOverrunDialog'
 import { useSessionTimer } from '../hooks/useSessionTimer'
 import CharacterModal, { type CharacterFormValues } from '../components/CharacterModal'
+import CharacterPickerModal from '../components/CharacterPickerModal'
+import type { CharacterOption } from '../utils/characterOptions'
 import SceneModal, { type SceneFormValues } from '../components/SceneModal'
+import SceneSummariesModal from '../components/SceneSummariesModal'
 import ProseBackgroundModal, { type ProseBackgroundDraft } from '../components/ProseBackgroundModal'
 import SceneBar from '../components/SceneBar'
 import { needsSummary } from '../utils/scenes'
@@ -56,6 +59,8 @@ interface DisplayCharacter {
   name: string
   nickname: string
   image: string | null
+  /** Odkaz na character sheet v externí aplikaci */
+  link: string | null
   /** Postavu v aktuální scéně hraje AI */
   ai?: boolean
 }
@@ -163,6 +168,8 @@ export default function StoryEditor() {
   /** Stopky herního sezení (persistované v localStorage, běží i se zavřeným dialogem) */
   const sessionTimer = useSessionTimer(gameName)
   const [characterModal, setCharacterModal] = useState<CharacterModalState | null>(null)
+  const [characterPickerOpen, setCharacterPickerOpen] = useState(false)
+  const [showSceneSummaries, setShowSceneSummaries] = useState(false)
   const [sceneModal, setSceneModal] = useState<SceneModalState | null>(null)
   const [threads, setThreads] = useState<StoryThread[]>([])
   const [sidePanel, setSidePanel] = useState<SidePanelTab | null>(null)
@@ -193,7 +200,7 @@ export default function StoryEditor() {
 
   const assetVersion = useAssetVersion()
   const toDisplay = useCallback(
-    (c: Character): DisplayCharacter => ({ id: c.id, name: c.name, nickname: c.nickname, image: assetUrl(gameName, c.image, assetVersion) }),
+    (c: Character): DisplayCharacter => ({ id: c.id, name: c.name,     nickname: c.nickname, image: assetUrl(gameName, c.image, assetVersion), link: c.link }),
     [gameName, assetVersion]
   )
   const currentScene = useMemo(() => scenes.find(s => s.id === currentSceneId) ?? null, [scenes, currentSceneId])
@@ -213,9 +220,16 @@ export default function StoryEditor() {
     return () => { cancelled = true }
   }, [isProse, currentSceneId, gameName, proseDoc?.sceneId])
 
+  const proseDocRef = useRef(proseDoc)
+  useEffect(() => { proseDocRef.current = proseDoc })
   const handleProseSave = useCallback(async (sceneId: string, doc: ProseDoc) => {
+    const previous = proseDocRef.current?.sceneId === sceneId ? proseDocRef.current.doc : undefined
     await api.saveSceneProse(gameName, sceneId, doc)
     setProseDoc(prev => (prev?.sceneId === sceneId ? { sceneId, doc } : prev))
+    // BE při změně textu označí shrnutí za zastaralé (jako u záznamů hrané scény) – promítnout bez dalšího načítání
+    if (JSON.stringify(previous) === JSON.stringify(doc)) return
+    const entryCount = proseToPlainMarkdown(doc).trim() ? 1 : 0
+    setScenes(prev => prev.map(s => (s.id === sceneId && (!s.summaryStale || s.entryCount !== entryCount) ? { ...s, summaryStale: true, entryCount } : s)))
   }, [gameName])
 
   const handleProseUploadImage = useCallback(
@@ -344,9 +358,13 @@ export default function StoryEditor() {
     () => (narratorModal?.mode === 'edit' ? narrators.find(n => n.id === narratorModal.id) ?? null : null),
     [narratorModal, narrators]
   )
+  const toCharacterOption = useCallback(
+    (c: Character): CharacterOption => ({ name: c.name, firstName: c.firstName, lastName: c.lastName, nickname: c.nickname, image: assetUrl(gameName, c.image, assetVersion), sceneAddedAt: c.sceneAddedAt ?? null }),
+    [gameName, assetVersion]
+  )
   const sceneCharacterOptions = useMemo(
-    () => characters.filter(c => !isEphemeral(c)).map(c => ({ name: c.name, nickname: c.nickname, image: assetUrl(gameName, c.image, assetVersion) })),
-    [characters, gameName, assetVersion]
+    () => characters.filter(c => !isEphemeral(c)).map(toCharacterOption),
+    [characters, toCharacterOption]
   )
   const editingThread = useMemo(
     () => (threadModal?.mode === 'edit' ? threads.find(t => t.id === threadModal.id) ?? null : null),
@@ -473,7 +491,7 @@ export default function StoryEditor() {
         const speaker = e.characterName
         character = updated.find(c => c.name === speaker) ?? updated.find(c => c.nickname === speaker) ?? null
         if (!character) {
-          character = { id: `tmp-${speaker}`, name: speaker, firstName: speaker, lastName: '', nickname: speaker, image: null, notes: '' }
+          character = { id: `tmp-${speaker}`, name: speaker, firstName: speaker, lastName: '', nickname: speaker, image: null, link: null, sceneAddedAt: null, notes: '' }
           updated.push(character)
         }
       } else if (e.narratorName) {
@@ -576,7 +594,31 @@ export default function StoryEditor() {
     return saving
   }
 
-  const handleAddCharacter = () => setCharacterModal({ mode: 'create' })
+  // „+“ v pásu postav: výběr postav aktuální scény (odtud jde vytvořit i nová); bez scény rovnou nová postava
+  const handleAddCharacter = () => {
+    if (currentScene) setCharacterPickerOpen(true)
+    else setCharacterModal({ mode: 'create' })
+  }
+
+  /** BE při přidání postavy do scény zapíše čas přidání (historie naposledy použitých) – promítnout do stavu bez načítání */
+  const markAddedToScene = (names: readonly string[]) => {
+    if (names.length === 0) return
+    const now = Date.now()
+    setCharacters(prev => prev.map(c => (names.includes(c.name) ? { ...c, sceneAddedAt: now } : c)))
+  }
+
+  /** Potvrzení výběru postav z dialogu u pásu postav: nastaví postavy aktuální scény */
+  const handleCharacterPickerConfirm = async (names: string[]) => {
+    const scene = currentScene
+    if (!scene) return
+    const saved = await api.updateScene(gameName, scene.id, {
+      title: scene.title,
+      characters: names,
+      aiCharacters: scene.aiCharacters.filter(n => names.includes(n)),
+    })
+    setScenes(prev => prev.map(s => (s.id === saved.id ? saved : s)))
+    markAddedToScene(saved.characters.filter(n => !scene.characters.includes(n)))
+  }
 
   const editingCharacter = useMemo(
     () => (characterModal?.mode === 'edit' ? characters.find(c => c.id === characterModal.id) ?? null : null),
@@ -597,6 +639,7 @@ export default function StoryEditor() {
     if (!scene || scene.characters.includes(name)) return
     const saved = await api.updateScene(gameName, scene.id, { title: scene.title, characters: [...scene.characters, name] })
     setScenes(prev => prev.map(s => (s.id === saved.id ? saved : s)))
+    markAddedToScene([name])
   }
 
   /** Odebere postavu jen z aktuální scény – postava, její repliky i vše ostatní ve hře zůstávají */
@@ -616,7 +659,7 @@ export default function StoryEditor() {
   const handleCharacterSubmit = async (values: CharacterFormValues) => {
     const editing = editingCharacter
     const persisted = editing !== null && !isEphemeral(editing)
-    const base: CharacterInput = { firstName: values.firstName, lastName: values.lastName, nickname: values.nickname, notes: values.notes }
+    const base: CharacterInput = { firstName: values.firstName, lastName: values.lastName, nickname: values.nickname, notes: values.notes, link: values.link }
 
     // Nejdřív postava (kontrola duplicitního jména), teprve pak portrét pod jejím celým jménem
     let saved = persisted
@@ -661,14 +704,14 @@ export default function StoryEditor() {
 
   /** Nová postava z dialogu scény – do scény ji přidá checklist při submitu, ne aktuální scéna */
   const createCharacterFromSceneModal = async (values: CharacterFormValues) => {
-    const base: CharacterInput = { firstName: values.firstName, lastName: values.lastName, nickname: values.nickname, notes: values.notes }
+    const base: CharacterInput = { firstName: values.firstName, lastName: values.lastName, nickname: values.nickname, notes: values.notes, link: values.link }
     let saved = await api.createCharacter(gameName, base)
     if (values.image) {
       const ref = await api.storeImage(gameName, 'portrait', values.image, saved.name)
       saved = await api.updateCharacter(gameName, saved.id, { ...base, image: ref })
     }
     setCharacters(prev => [...prev, saved])
-    return { name: saved.name, nickname: saved.nickname, image: assetUrl(gameName, saved.image) }
+    return toCharacterOption(saved)
   }
 
   const deleteCharacter = async (characterId: string) => {
@@ -1346,6 +1389,7 @@ export default function StoryEditor() {
 
     // Vložení/přesun přečísluje i ostatní scény → načíst aktuální seznam z BE
     setScenes(await api.listScenes(gameName))
+    markAddedToScene(editing ? saved.characters.filter(n => !editing.characters.includes(n)) : saved.characters)
     if (editing) {
       // BE přepsal odkaz na scénu i v nitích
       if (editing.title !== saved.title) {
@@ -1741,6 +1785,7 @@ export default function StoryEditor() {
         onSelect={handleSelectScene}
         onCreate={handleCreateScene}
         onEdit={(id) => setSceneModal({ mode: 'edit', id })}
+        onShowSummaries={() => setShowSceneSummaries(true)}
         onFillSummaries={fillMissingSummaries}
         summaryProgress={bulkSummary}
         showAiPrompts={currentScene?.ai || hasAiPrompts ? showAiPrompts : undefined}
@@ -2114,6 +2159,17 @@ export default function StoryEditor() {
           onClose={() => setCharacterModal(null)}
         />
       )}
+      {/* Výběr postav aktuální scény („+“ v pásu postav) */}
+      {characterPickerOpen && currentScene && (
+        <CharacterPickerModal
+          title={`Postavy ve scéně „${currentScene.title}“`}
+          allCharacters={sceneCharacterOptions}
+          selected={currentScene.characters}
+          onConfirm={handleCharacterPickerConfirm}
+          onCreateCharacter={createCharacterFromSceneModal}
+          onClose={() => setCharacterPickerOpen(false)}
+        />
+      )}
       {/* Vytvoření / úprava dějové nitě */}
       {threadModal && (
         <ThreadModal
@@ -2213,6 +2269,17 @@ export default function StoryEditor() {
           onSubmit={handleLoreSubmit}
           onDelete={editingLore ? () => deleteLore(editingLore.id) : undefined}
           onClose={() => setLoreModal(null)}
+        />
+      )}
+      {/* Přehled shrnutí všech scén (📚 v pásu scén); úprava scény se otevře nad ním */}
+      {showSceneSummaries && (
+        <SceneSummariesModal
+          scenes={scenes}
+          currentSceneId={currentSceneId}
+          onOpenScene={handleSelectScene}
+          onEditScene={(id) => setSceneModal({ mode: 'edit', id })}
+          suspended={sceneModal !== null}
+          onClose={() => setShowSceneSummaries(false)}
         />
       )}
       {/* Vytvoření / úprava scény; bez scén je dialog povinný */}

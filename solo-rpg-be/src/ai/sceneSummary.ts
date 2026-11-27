@@ -7,6 +7,7 @@ import type { StorageProvider } from '../vault/StorageProvider.js'
 import { NotFoundError } from '../vault/StorageProvider.js'
 import { AiError, PROVIDER_LABEL, chatCompletion, requireApiKey, type ChatMessage } from './provider.js'
 import { formatTranscript, storyEntries } from './scenePrompt.js'
+import { proseDocToMarkdown } from '../vault/proseMarkdown.js'
 import { buildRulesSection } from './rulesPrompt.js'
 
 /** Zástupný vypravěč pro přepis, když hra žádného nemá (záznamy vypravěče se pak označí obecně) */
@@ -25,7 +26,13 @@ export async function summarizeScene(storage: StorageProvider, config: Config, g
   if (!scene) throw new NotFoundError(`Scéna „${sceneId}“ neexistuje.`)
 
   const entries = (await storage.getSceneEntries(gameName, sceneId)) ?? []
-  if (storyEntries(entries).length === 0) throw new AiError(400, 'Scéna zatím nemá žádné záznamy – není co shrnout.')
+  // Próza: místo přepisu replik se shrnuje souvislý text editoru (bez obrázků)
+  const isProse = scene.mode === 'prose'
+  const proseDoc = isProse ? await storage.getSceneDocument(gameName, sceneId) : null
+  const proseText = proseDoc ? proseDocToMarkdown(proseDoc, () => null).trim() : ''
+  if (isProse ? !proseText : storyEntries(entries).length === 0) {
+    throw new AiError(400, isProse ? 'Scéna zatím nemá žádný text – není co shrnout.' : 'Scéna zatím nemá žádné záznamy – není co shrnout.')
+  }
 
   let prompt: string
   try {
@@ -47,7 +54,7 @@ export async function summarizeScene(storage: StorageProvider, config: Config, g
   }
   if (scene.summary.trim()) sections.push(`## Dosavadní shrnutí (nahraď novým, aktualizovaným)\n${scene.summary.trim()}`)
   sections.push(formatExistingQuests(detail.quests))
-  sections.push(`## Přepis scény\n${formatTranscript(entries, characters, narrator)}`)
+  sections.push(isProse ? `## Text scény (próza)\n${proseText}` : `## Přepis scény\n${formatTranscript(entries, characters, narrator)}`)
   sections.push('## Úkol\nShrň děj této scény podle pokynů a na konec přidej JSON blok s novými questy (nebo prázdným seznamem).')
 
   const messages: ChatMessage[] = [

@@ -25,10 +25,17 @@ export const CharacterSchema = z.object({
   /** Zobrazované jméno (v pásu postav, u replik) */
   nickname: z.string().min(1),
   image: ImageRefSchema,
+  /** Odkaz na character sheet postavy v externí aplikaci (D&D Beyond, Ghouls…); null = žádný */
+  link: z.string().nullable(),
+  /** Čas (ms) posledního přidání postavy do scény (i převzetím do nové scény); null = nikdy. Řadí nabídku „naposledy použitých“ postav. */
+  sceneAddedAt: z.number().nullable(),
   /** Volný markdown – tělo souboru postavy */
   notes: z.string(),
 })
 export type Character = z.infer<typeof CharacterSchema>
+
+/** Odkaz postavy: jen http(s) adresa (žádné `javascript:` apod.) */
+export const CharacterLinkSchema = z.string().trim().max(2000).regex(/^https?:\/\/\S+$/i, 'Odkaz musí být adresa začínající http:// nebo https://.')
 
 /** Vstup pro vytvoření/úpravu postavy */
 export const CharacterInputSchema = z.object({
@@ -36,6 +43,8 @@ export const CharacterInputSchema = z.object({
   lastName: z.string().trim().max(100),
   nickname: z.string().trim().min(1).max(100),
   image: ImageRefSchema.optional(),
+  /** undefined = beze změny, null = odebrat */
+  link: CharacterLinkSchema.nullable().optional(),
   notes: z.string().optional(),
 })
 export type CharacterInput = z.infer<typeof CharacterInputSchema>
@@ -358,7 +367,7 @@ export const SceneMetaSchema = z.object({
   summary: z.string(),
   /** Shrnutí je zastaralé – od jeho posledního uložení se změnily záznamy nebo popis scény (frontmatter `summaryStale`) */
   summaryStale: z.boolean(),
-  /** Počet záznamů (replik) ve scéně – FE podle něj pozná, že scéna má co shrnout */
+  /** Počet záznamů (replik) ve scéně; u prózy 1, když má dokument text – FE podle něj pozná, že scéna má co shrnout */
   entryCount: z.number().int().nonnegative(),
   /**
    * Názvy jiných scén, jejichž shrnutí dostane AI vypravěč jako kontext (frontmatter `contextScenes` jako wikilinky).

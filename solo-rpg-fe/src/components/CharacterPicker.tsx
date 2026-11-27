@@ -1,0 +1,126 @@
+import { useState } from 'react'
+import CharacterModal, { type CharacterFormValues } from './CharacterModal'
+import CharacterPickerModal from './CharacterPickerModal'
+import NestedDialog from './NestedDialog'
+import { byRecentlyAdded, type CharacterOption } from '../utils/characterOptions'
+
+interface CharacterPickerProps {
+  /** Popisek nad výběrem (např. „Postavy ve scéně“) */
+  label: React.ReactNode
+  /** Všechny postavy hry v pořadí kampaně */
+  allCharacters: CharacterOption[]
+  /** Celá jména vybraných postav */
+  selected: string[]
+  onChange: (names: string[]) => void
+  /** Vytvoří novou postavu hry; ta se rovnou přidá do výběru */
+  onCreateCharacter?: (values: CharacterFormValues) => Promise<CharacterOption>
+  /** Kolik postav nabídnout: vybrané se zobrazí vždy všechny, zbytek do tohoto počtu doplní naposledy použité */
+  suggestionLimit?: number
+}
+
+/**
+ * Stručný výběr postav: zobrazí všechny vybrané postavy a do `suggestionLimit` doplní tipy – postavy naposledy přidané
+ * do scény. Ostatní postavy hry se vybírají v dialogu (hledání, řazení), nová postava vzniká tlačítkem vpravo.
+ */
+export default function CharacterPicker({ label, allCharacters, selected, onChange, onCreateCharacter, suggestionLimit = 6 }: CharacterPickerProps) {
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [creating, setCreating] = useState(false)
+  // Jména už jednou zobrazená zůstávají na svém místě i po odškrtnutí (dlaždice neskáčou a nemizí pod rukou)
+  const [seen, setSeen] = useState<string[]>([])
+
+  const exists = (name: string) => allCharacters.some(c => c.name === name)
+  const names = [...seen.filter(exists)]
+  for (const name of selected) if (exists(name) && !names.includes(name)) names.push(name)
+  for (const c of byRecentlyAdded(allCharacters)) {
+    if (names.length >= suggestionLimit) break
+    if (!names.includes(c.name)) names.push(c.name)
+  }
+  // Úprava stavu při renderu (místo efektu): zapamatovat si nově zobrazená jména
+  if (seen.join('\n') !== names.join('\n')) setSeen(names)
+
+  const shown = names.map(name => allCharacters.find(c => c.name === name)).filter((c): c is CharacterOption => !!c)
+  const selectedCount = selected.filter(exists).length
+  const hiddenCount = allCharacters.length - shown.length
+
+  const toggle = (name: string) => onChange(selected.includes(name) ? selected.filter(n => n !== name) : [...selected, name])
+
+  const handleCreate = async (values: CharacterFormValues) => {
+    if (!onCreateCharacter) return
+    const created = await onCreateCharacter(values)
+    if (!selected.includes(created.name)) onChange([...selected, created.name])
+  }
+
+  const buttonClass = 'px-2 py-1 rounded-md border border-dashed border-[var(--accent)]/70 text-xs text-[var(--accent)] hover:border-solid hover:bg-black/40 transition-all whitespace-nowrap'
+
+  return (
+    <fieldset className="flex flex-col gap-2 text-left text-sm text-[var(--text)]">
+      <legend className="mb-1 flex items-center gap-2 w-full">
+        <span>
+          {label} <span className="opacity-60">({selectedCount} z {allCharacters.length})</span>
+        </span>
+        <button
+          type="button"
+          onClick={() => setDialogOpen(true)}
+          title="Otevřít výběr ze všech postav hry – hledání podle jména a řazení"
+          className={`ml-auto ${buttonClass}`}
+        >
+          🔍 Vybrat postavy…
+        </button>
+        {onCreateCharacter && (
+          <button type="button" onClick={() => setCreating(true)} title="Vytvořit novou postavu a přidat ji do výběru" className={buttonClass}>
+            ＋ Nová postava
+          </button>
+        )}
+      </legend>
+      {allCharacters.length === 0 ? (
+        <p className="opacity-60 text-xs">Hra zatím nemá žádné postavy{onCreateCharacter ? ' – vytvoř první tlačítkem „Nová postava“.' : '.'}</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto pr-1">
+            {shown.map(c => {
+              const checked = selected.includes(c.name)
+              return (
+                <label
+                  key={c.name}
+                  title={checked ? `Odebrat ${c.name}` : `Přidat ${c.name}`}
+                  className={`flex items-center gap-2 px-2 py-1.5 rounded-lg border cursor-pointer select-none transition-colors ${
+                    checked ? 'border-[var(--accent)] bg-[var(--accent)]/15' : 'border-[var(--accent)]/30 opacity-70 hover:opacity-100'
+                  }`}
+                >
+                  <input type="checkbox" checked={checked} onChange={() => toggle(c.name)} className="accent-[var(--accent)]" />
+                  <span className="w-8 h-8 rounded overflow-hidden bg-gray-800 flex-shrink-0 flex items-center justify-center text-xs">
+                    {c.image ? <img src={c.image} alt="" className="w-full h-full object-cover object-top" /> : c.nickname.slice(0, 1)}
+                  </span>
+                  <span className="flex flex-col min-w-0">
+                    <span className="font-semibold truncate">{c.nickname}</span>
+                    {c.name !== c.nickname && <span className="text-xs opacity-60 truncate">{c.name}</span>}
+                  </span>
+                </label>
+              )
+            })}
+          </div>
+          {hiddenCount > 0 && (
+            <p className="text-xs opacity-60">
+              Zobrazeny jsou vybrané a naposledy použité postavy – dalších {hiddenCount} najdeš přes „Vybrat postavy“.
+            </p>
+          )}
+        </>
+      )}
+
+      {dialogOpen && (
+        <CharacterPickerModal
+          allCharacters={allCharacters}
+          selected={selected}
+          onConfirm={onChange}
+          onCreateCharacter={onCreateCharacter}
+          onClose={() => setDialogOpen(false)}
+        />
+      )}
+      {creating && (
+        <NestedDialog onEscape={() => setCreating(false)}>
+          <CharacterModal character={null} image={null} onSubmit={handleCreate} onClose={() => setCreating(false)} />
+        </NestedDialog>
+      )}
+    </fieldset>
+  )
+}

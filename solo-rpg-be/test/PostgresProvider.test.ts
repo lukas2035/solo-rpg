@@ -61,6 +61,41 @@ describe('postavy a scény', () => {
     expect(removed.image).toBeNull()
   })
 
+  it('postava: odkaz – update s link undefined ho zachová, null odebere', async () => {
+    const c = await storage.createCharacter(G, { firstName: 'Linka', lastName: 'Odkazová', nickname: 'Linka', link: 'https://www.dndbeyond.com/characters/1' })
+    expect(c.link).toBe('https://www.dndbeyond.com/characters/1')
+    const kept = await storage.updateCharacter(G, c.id, { firstName: 'Linka', lastName: 'Odkazová', nickname: 'Linka' })
+    expect(kept.link).toBe('https://www.dndbeyond.com/characters/1')
+    const removed = await storage.updateCharacter(G, c.id, { firstName: 'Linka', lastName: 'Odkazová', nickname: 'Linka', link: null })
+    expect(removed.link).toBeNull()
+    await storage.deleteCharacter(G, c.id)
+  })
+
+  it('postava: čas přidání do scény – nová scéna a přidání ho nastaví, úprava postavy ani odebrání ne', async () => {
+    const stamp = async (id: string) => (await storage.getGame(G))!.setup.characters.find(c => c.id === id)!.sceneAddedAt
+    const a = await storage.createCharacter(G, { firstName: 'Historie', lastName: 'První', nickname: 'H1' })
+    const b = await storage.createCharacter(G, { firstName: 'Historie', lastName: 'Druhá', nickname: 'H2' })
+    expect(a.sceneAddedAt).toBeNull()
+    const scene = await storage.createScene(G, { title: 'Scéna historie postav', characters: [a.name] })
+    const first = await stamp(a.id)
+    expect(first).toBeTypeOf('number')
+    expect(await stamp(b.id)).toBeNull()
+    // Úprava postavy ani uložení scény beze změny postav čas nemění
+    await storage.updateCharacter(G, a.id, { firstName: 'Historie', lastName: 'První', nickname: 'H1x' })
+    await storage.updateScene(G, scene.id, { title: scene.title, characters: [a.name] })
+    expect(await stamp(a.id)).toBe(first)
+    // Přidání další postavy nastaví čas jen jí; odebrání čas nemění
+    await storage.updateScene(G, scene.id, { title: scene.title, characters: [a.name, b.name] })
+    const second = await stamp(b.id)
+    expect(second).toBeTypeOf('number')
+    expect(await stamp(a.id)).toBe(first)
+    await storage.updateScene(G, scene.id, { title: scene.title, characters: [] })
+    expect(await stamp(b.id)).toBe(second)
+    await storage.deleteScene(G, scene.id)
+    await storage.deleteCharacter(G, a.id)
+    await storage.deleteCharacter(G, b.id)
+  })
+
   it('asset: saveAsset vrací assets/<id><ext>, getAsset ho najde a obrázek lze přiřadit', async () => {
     const p = await storage.saveAsset(G, { kind: 'portrait', ownerName: 'Aria Nox', filename: 'aria.PNG', mimeType: 'image/png', data: Buffer.from('png-data') })
     expect(p).toMatch(/^assets\/ast_[a-z0-9]+\.png$/)
@@ -325,6 +360,10 @@ describe('export → import (round trip přes Obsidian vault)', () => {
         { type: 'image', attrs: { src: illustration, layout: 'left', alt: 'ilu' } },
       ],
     })
+    // Próza s textem se počítá jako „má co shrnout“ a změna textu označí shrnutí za zastaralé
+    const proseMeta = (await storage.getGame(G))!.scenes.find(s => s.id === prose.id)!
+    expect(proseMeta.entryCount).toBe(1)
+    expect(proseMeta.summaryStale).toBe(true)
     const exporter = new ObsidianExporter(storage, assetStore)
     const dir = await exporter.exportGame(G, vault)
     expect(dir).toBe(path.join(vault, G))

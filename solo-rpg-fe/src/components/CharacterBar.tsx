@@ -8,6 +8,8 @@ interface Character {
   /** Zobrazované jméno */
   nickname: string
   image: string | null
+  /** Odkaz na character sheet v externí aplikaci */
+  link?: string | null
   /** Postavu v aktuální scéně hraje AI */
   ai?: boolean
   /** Postava je v seznamu postav scény (lze ji ze scény odebrat); dočasní mluvčí ne */
@@ -193,6 +195,26 @@ export default function CharacterBar({
 
   const CHARACTER_HEIGHT = 112 // h-28 = 7rem = 112px
 
+  const isSheetLink = (link: string | null | undefined): link is string => !!link && /^https?:\/\//i.test(link)
+  const sheetLinks = [...new Set(characters.map(c => c.link).filter(isSheetLink))]
+
+  const handleOpenAllSheets = () => {
+    // Bez `noopener` ve features, aby šlo poznat tab zablokovaný prohlížečem (window.open pak vrací null)
+    let blocked = 0
+    for (const link of sheetLinks) {
+      const tab = window.open(link, '_blank')
+      if (tab) tab.opener = null
+      else blocked++
+    }
+    if (blocked > 0) {
+      window.alert(
+        `Prohlížeč zablokoval ${blocked} z ${sheetLinks.length} tabů.\n\n` +
+        'Povol této stránce vyskakovací okna: klikni na ikonku zablokovaného okna vpravo v adresním řádku ' +
+        'a zvol „Vždy povolit vyskakovací okna a přesměrování“. Pak klikni na tlačítko znovu.'
+      )
+    }
+  }
+
   return (
     <div className="relative bg-gradient-to-b from-black/80 to-black/40 border-b-2 border-[var(--accent)] px-4 py-4">
       <div className="flex gap-3 overflow-x-auto items-center w-full">
@@ -243,13 +265,13 @@ export default function CharacterBar({
                   🤖 AI
                 </span>
               )}
-              {/* Akce zobrazené při najetí myší: upravit / plovoucí portrét / odebrat ze scény */}
-              <div className="absolute top-1 right-1 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+              {/* Akce zobrazené při najetí myší: upravit / plovoucí portrét / odkaz na character sheet / odebrat ze scény */}
+              <div className="absolute top-1 left-1 right-1 ml-auto max-w-[5.75rem] flex flex-wrap justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none [&>*]:pointer-events-auto">
                 <button
                   type="button"
                   title="Upravit postavu"
                   onClick={(e) => { e.stopPropagation(); onCharacterClick(character.id) }}
-                  className="w-7 h-7 rounded-md border border-[var(--accent)]/70 bg-black/80 text-sm flex items-center justify-center hover:bg-black hover:border-[var(--accent)] transition-colors"
+                  className="w-[calc((100%-0.5rem)/3)] aspect-square rounded-md border border-[var(--accent)]/70 bg-black/80 text-sm flex items-center justify-center hover:bg-black hover:border-[var(--accent)] transition-colors"
                 >
                   ✏️
                 </button>
@@ -258,17 +280,29 @@ export default function CharacterBar({
                     type="button"
                     title="Otevřít portrét v plovoucím okně"
                     onClick={(e) => { e.stopPropagation(); onPortraitFloat(character.id) }}
-                    className="w-7 h-7 rounded-md border border-[var(--accent)]/70 bg-black/80 text-sm text-[var(--accent)] flex items-center justify-center hover:bg-black hover:border-[var(--accent)] transition-colors"
+                    className="w-[calc((100%-0.5rem)/3)] aspect-square rounded-md border border-[var(--accent)]/70 bg-black/80 text-sm text-[var(--accent)] flex items-center justify-center hover:bg-black hover:border-[var(--accent)] transition-colors"
                   >
                     🗗
                   </button>
+                )}
+                {isSheetLink(character.link) && (
+                  <a
+                    href={character.link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`Otevřít character sheet v novém tabu – Ctrl+klik nebo kolečko myši ho otevře na pozadí (${character.link})`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="w-[calc((100%-0.5rem)/3)] aspect-square rounded-md border border-[var(--accent)]/70 bg-black/80 text-sm flex items-center justify-center hover:bg-black hover:border-[var(--accent)] transition-colors"
+                  >
+                    🔗
+                  </a>
                 )}
                 {character.inScene && onCharacterRemoveFromScene && (
                   <button
                     type="button"
                     title="Odebrat ze scény (postava ve hře zůstává, její repliky také)"
                     onClick={(e) => { e.stopPropagation(); onCharacterRemoveFromScene(character.id) }}
-                    className="w-7 h-7 rounded-md border border-red-400/70 bg-black/80 text-sm text-red-300 font-bold flex items-center justify-center hover:bg-black hover:border-red-400 transition-colors"
+                    className="w-[calc((100%-0.5rem)/3)] aspect-square rounded-md border border-red-400/70 bg-black/80 text-sm text-red-300 font-bold flex items-center justify-center hover:bg-black hover:border-red-400 transition-colors"
                   >
                     ✕
                   </button>
@@ -283,7 +317,7 @@ export default function CharacterBar({
 
         <button
           onClick={onAddCharacter}
-          title="Nová postava (přidá se do aktuální scény)"
+          title="Přidat postavy do scény (výběr ze všech postav hry, nebo vytvoření nové)"
           className="flex-shrink-0 self-center w-10 h-10 rounded-lg border-2 border-dashed border-[var(--accent)] bg-black/50 flex items-center justify-center cursor-pointer hover:bg-black/80 hover:border-solid transition-all"
           type="button"
         >
@@ -506,6 +540,19 @@ export default function CharacterBar({
               }`}
             >
               🗒
+            </button>
+          )}
+          {sheetLinks.length > 1 && (
+            <button
+              type="button"
+              onClick={handleOpenAllSheets}
+              title={`Otevřít character sheety všech ${sheetLinks.length} postav scény v nových tabech (prohlížeč si napoprvé vyžádá povolení vyskakovacích oken)`}
+              className="relative w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
+            >
+              🔗
+              <span className="absolute top-0 right-0 min-w-[1rem] h-4 px-1 rounded-full bg-[var(--accent)] text-white text-[10px] font-bold flex items-center justify-center leading-none pointer-events-none">
+                {sheetLinks.length}
+              </span>
             </button>
           )}
         </div>

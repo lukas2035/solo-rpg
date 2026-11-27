@@ -559,6 +559,8 @@ export class ObsidianVaultProvider implements StorageProvider {
       lastName,
       nickname: stringOrNull(data.nickname) ?? (firstName || name),
       image: stringOrNull(data.portrait),
+      link: stringOrNull(data.link),
+      sceneAddedAt: typeof data.sceneAddedAt === 'number' ? data.sceneAddedAt : null,
       notes: body.replace(/^\n+/, '').trimEnd(),
     }
   }
@@ -599,6 +601,8 @@ export class ObsidianVaultProvider implements StorageProvider {
       lastName: character.lastName,
       nickname: character.nickname,
       portrait: character.image,
+      link: character.link,
+      sceneAddedAt: character.sceneAddedAt,
       order,
     }
     const body = character.notes.trim() ? `\n${character.notes.trimEnd()}\n` : ''
@@ -655,6 +659,8 @@ export class ObsidianVaultProvider implements StorageProvider {
       lastName: input.lastName.trim(),
       nickname: input.nickname.trim(),
       image: input.image ?? null,
+      link: input.link ?? null,
+      sceneAddedAt: null,
       notes: input.notes ?? '',
     }
     await this.writeCharacterFile(charDir, character, {}, order)
@@ -697,6 +703,8 @@ export class ObsidianVaultProvider implements StorageProvider {
       lastName: input.lastName.trim(),
       nickname: input.nickname.trim(),
       image,
+      link: input.link === undefined ? previous.link : input.link,
+      sceneAddedAt: previous.sceneAddedAt,
       notes: input.notes ?? previous.notes,
     }
     const order = typeof current.data.order === 'number' ? current.data.order : existing.indexOf(current)
@@ -1245,6 +1253,19 @@ export class ObsidianVaultProvider implements StorageProvider {
     return Math.min(Math.max(1, Math.trunc(requested)), max)
   }
 
+  /** Zapíše postavám čas přidání do scény (historie „naposledy použitých“ postav) */
+  private async markAddedToScene(dir: string, names: readonly string[]): Promise<void> {
+    if (names.length === 0) return
+    const charDir = await this.characterDir(dir)
+    const existing = await this.readCharacters(dir)
+    const now = Date.now()
+    for (const [index, file] of existing.entries()) {
+      if (!names.includes(file.character.name)) continue
+      const order = typeof file.data.order === 'number' ? file.data.order : index
+      await this.writeCharacterFile(charDir, { ...file.character, sceneAddedAt: now }, file.data, order)
+    }
+  }
+
   async createScene(name: string, input: SceneInput): Promise<SceneMeta> {
     const dir = await this.requireGameDir(name)
     const scenes = await this.readScenes(dir)
@@ -1299,6 +1320,8 @@ export class ObsidianVaultProvider implements StorageProvider {
     }
     const created: SceneFile = { fileName: this.sceneFileName(position, title), data: {}, body: '', entriesBody: '', meta }
     await this.writeSceneFile(dir, meta, '', {})
+    // Převzetí postav do nové scény se počítá jako jejich přidání
+    await this.markAddedToScene(dir, characters)
     // Následující scény posunout o jedna (a případné mezery v číslování srovnat)
     const ordered = [...scenes.slice(0, position - 1), created, ...scenes.slice(position - 1)]
     const renumbered = await this.renumberScenes(dir, ordered)
@@ -1364,6 +1387,7 @@ export class ObsidianVaultProvider implements StorageProvider {
       updatedAt: Date.now(),
     }
     await this.writeSceneFile(dir, meta, current.entriesBody, current.data)
+    await this.markAddedToScene(dir, characters.filter(n => !previous.characters.includes(n)))
     if (title !== previous.title) await this.renameSceneInThreads(dir, previous.title, title)
 
     // Přesun na jinou pozici: přeskládat seřazený seznam a přečíslovat (i ostatní scény)
@@ -1418,7 +1442,7 @@ export class ObsidianVaultProvider implements StorageProvider {
     const dir = await this.requireGameDir(name)
     const scene = await this.findScene(dir, sceneId)
     if (!scene) throw new NotFoundError(`Scéna „${sceneId}“ neexistuje.`)
-    const meta: SceneMeta = { ...scene.meta, updatedAt: Date.now() }
+    const meta: SceneMeta = { ...scene.meta, summaryStale: true, updatedAt: Date.now() }
     await this.writeSceneFile(dir, meta, proseDocToMarkdown(doc), scene.data)
     await this.touchGame(dir)
   }

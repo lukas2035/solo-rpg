@@ -285,7 +285,14 @@ export class PostgresProvider implements StorageProvider {
       .from(sceneEntries)
       .where(eq(sceneEntries.gameId, game.id))
       .groupBy(sceneEntries.sceneId)
-    return new Snapshot(game, rows, linkRows, new Map(counts.map(c => [c.sceneId, c.count])))
+    // Scény v režimu próza nemají záznamy – jako „má co shrnout“ se počítá dokument s textem
+    const proseDocs = await exec
+      .select({ sceneId: sceneDocuments.sceneId })
+      .from(sceneDocuments)
+      .where(and(eq(sceneDocuments.gameId, game.id), sql`${sceneDocuments.doc}::text like '%"text"%'`))
+    const entryCounts = new Map(counts.map(c => [c.sceneId, c.count]))
+    for (const { sceneId } of proseDocs) if (!entryCounts.has(sceneId)) entryCounts.set(sceneId, 1)
+    return new Snapshot(game, rows, linkRows, entryCounts)
   }
 
   private async snapshot(exec: Executor, name: string): Promise<Snapshot> {
@@ -493,6 +500,8 @@ export class PostgresProvider implements StorageProvider {
       lastName: e.fields.lastName,
       nickname: e.fields.nickname,
       image: imageRef(e.row, paths),
+      link: e.fields.link,
+      sceneAddedAt: e.fields.sceneAddedAt,
       notes: e.row.notes,
     }
   }
@@ -813,7 +822,7 @@ export class PostgresProvider implements StorageProvider {
       const sortOrder = snap.list('character').reduce((max, c) => Math.max(max, c.row.sortOrder), -1) + 1
       const id = await this.insertEntity(tx, snap.game.id, 'character', {
         name,
-        fields: { firstName: input.firstName.trim(), lastName: input.lastName.trim(), nickname: input.nickname.trim() },
+        fields: { firstName: input.firstName.trim(), lastName: input.lastName.trim(), nickname: input.nickname.trim(), link: input.link ?? null, sceneAddedAt: null },
         notes: input.notes ?? '',
         sortOrder,
         image: this.imageColumns(input.image ?? null, paths),
@@ -829,7 +838,13 @@ export class PostgresProvider implements StorageProvider {
       snap.assertNameFree('character', name, characterId)
       await this.updateEntity(tx, characterId, {
         name,
-        fields: { ...current.fields, firstName: input.firstName.trim(), lastName: input.lastName.trim(), nickname: input.nickname.trim() },
+        fields: {
+          ...current.fields,
+          firstName: input.firstName.trim(),
+          lastName: input.lastName.trim(),
+          nickname: input.nickname.trim(),
+          link: input.link === undefined ? current.fields.link : input.link,
+        },
         notes: input.notes ?? current.row.notes,
         image: this.imageColumns(input.image, paths, current.row),
       })
@@ -906,6 +921,15 @@ export class PostgresProvider implements StorageProvider {
     }
   }
 
+  /** Zapíše postavám čas přidání do scény (historie „naposledy použitých“ postav) */
+  private async markAddedToScene(tx: Tx, snap: Snapshot, characterIds: readonly string[]): Promise<void> {
+    const now = Date.now()
+    for (const id of characterIds) {
+      const character = snap.require('character', id)
+      await this.updateEntity(tx, id, { fields: { ...character.fields, sceneAddedAt: now } })
+    }
+  }
+
   async createScene(name: string, input: SceneInput): Promise<SceneMeta> {
     return this.mutate(name, async (tx, snap, paths) => {
       const scenes = snap.list('scene')
@@ -939,6 +963,8 @@ export class PostgresProvider implements StorageProvider {
         image: this.imageColumns(input.image ?? null, paths),
       })
       await this.setLinks(tx, snap.game.id, id, 'characters', characterIds)
+      // Převzetí postav do nové scény se počítá jako jejich přidání
+      await this.markAddedToScene(tx, snap, characterIds)
       await this.setLinks(tx, snap.game.id, id, 'aiCharacters', aiCharacterIds)
       await this.setLink(tx, snap.game.id, id, 'location', snap.resolveOne('location', input.location))
       await this.setLink(tx, snap.game.id, id, 'narrator', narratorId)
@@ -994,6 +1020,8 @@ export class PostgresProvider implements StorageProvider {
         image: this.imageColumns(input.image, paths, current.row),
       })
       await this.setLinks(tx, snap.game.id, sceneId, 'characters', characterIds)
+      const previousIds = new Set(snap.many(current, 'characters').map(c => c.row.id))
+      await this.markAddedToScene(tx, snap, characterIds.filter(id => !previousIds.has(id)))
       await this.setLinks(tx, snap.game.id, sceneId, 'aiCharacters', aiCharacterIds)
       if (input.location !== undefined) await this.setLink(tx, snap.game.id, sceneId, 'location', snap.resolveOne('location', input.location))
       if (input.narrator !== undefined) await this.setLink(tx, snap.game.id, sceneId, 'narrator', snap.requireOne('narrator', input.narrator))
@@ -1093,8 +1121,11 @@ export class PostgresProvider implements StorageProvider {
 
   async saveSceneDocument(name: string, sceneId: string, doc: ProseDoc): Promise<void> {
     await this.mutate(name, async (tx, snap) => {
-      snap.require('scene', sceneId)
+      const scene = snap.require('scene', sceneId)
+      const changed = JSON.stringify(await this.readDocument(sceneId)) !== JSON.stringify(doc)
       await this.writeDocument(tx, snap.game.id, sceneId, doc)
+      // Změna textu prózy dělá shrnutí zastaralým (stejně jako změna záznamů hrané scény)
+      if (changed && !scene.fields.summaryStale) await this.updateEntity(tx, sceneId, { fields: { ...scene.fields, summaryStale: true } })
     })
   }
 

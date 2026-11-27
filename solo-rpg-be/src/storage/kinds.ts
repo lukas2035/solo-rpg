@@ -42,7 +42,16 @@ import type { EntityKind } from './ids.js'
 
 const legacy = { _legacy: z.unknown().optional() }
 
-export const CharacterFields = z.object({ firstName: z.string(), lastName: z.string(), nickname: z.string(), ...legacy })
+export const CharacterFields = z.object({
+  firstName: z.string(),
+  lastName: z.string(),
+  nickname: z.string(),
+  /** Odkaz na character sheet v externí aplikaci */
+  link: z.string().nullable(),
+  /** Čas (ms) posledního přidání postavy do scény */
+  sceneAddedAt: z.number().nullable(),
+  ...legacy,
+})
 export const NarratorFields = z.object({ description: z.string(), aiPrompt: z.string(), ...legacy })
 export const SceneFields = z.object({
   description: z.string(),
@@ -156,7 +165,15 @@ export function legacyProsePrompts(raw: unknown): z.infer<typeof ProsePromptEntr
 
 /** Aktuální verze tvaru `fields` per kind a řetězec migrací `migrations[v]` převádí v → v+1 */
 export const KIND_VERSIONS: Record<EntityKind, { current: number; migrations: Record<number, Migration> }> = {
-  character: { current: 1, migrations: {} },
+  // v2: odkaz na character sheet postavy
+  // v3: čas posledního přidání do scény (historie „naposledy použitých“ postav)
+  character: {
+    current: 3,
+    migrations: {
+      1: old => ({ ...(old as object), link: null }),
+      2: old => ({ ...(old as object), sceneAddedAt: null }),
+    },
+  },
   narrator: { current: 1, migrations: {} },
   // v2: příznak zastaralého shrnutí; starší scény bez shrnutí FE pozná podle entryCount, takže výchozí false
   // v3: stav Directoru (brief + událost) u scény

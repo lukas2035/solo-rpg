@@ -125,7 +125,7 @@ export class VaultImporter {
     for (const [i, c] of detail.setup.characters.entries()) {
       await add('character', c.name, {
         name: c.name,
-        fields: { firstName: c.firstName, lastName: c.lastName, nickname: c.nickname },
+        fields: { firstName: c.firstName, lastName: c.lastName, nickname: c.nickname, link: c.link, sceneAddedAt: c.sceneAddedAt },
         notes: c.notes,
         sortOrder: i,
         image: await image(c.image, 'portrait'),

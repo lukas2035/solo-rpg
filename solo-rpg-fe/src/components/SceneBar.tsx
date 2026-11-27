@@ -8,6 +8,8 @@ interface SceneBarProps {
   onCreate: () => void
   /** Otevře úpravu aktuální scény (název, popis, obrázek, smazání) */
   onEdit: (sceneId: string) => void
+  /** Otevře přehled shrnutí všech scén */
+  onShowSummaries?: () => void
   /** Hromadně doplní AI shrnutí všem scénám, které ho nemají */
   onFillSummaries?: () => void
   /** Průběh hromadného doplňování (null = neběží) */
@@ -18,7 +20,7 @@ interface SceneBarProps {
 }
 
 /** Tenký pás pro přepínání scén (každá scéna = samostatný .md soubor ve vaultu) */
-export default function SceneBar({ scenes, currentSceneId, onSelect, onCreate, onEdit, onFillSummaries, summaryProgress = null, showAiPrompts, onShowAiPromptsChange }: SceneBarProps) {
+export default function SceneBar({ scenes, currentSceneId, onSelect, onCreate, onEdit, onShowSummaries, onFillSummaries, summaryProgress = null, showAiPrompts, onShowAiPromptsChange }: SceneBarProps) {
   const current = scenes.find(s => s.id === currentSceneId) ?? null
   const missingSummaries = scenes.filter(needsSummary).length
 
@@ -53,6 +55,16 @@ export default function SceneBar({ scenes, currentSceneId, onSelect, onCreate, o
           className="w-7 h-7 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center text-xs text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
         >
           ✏️
+        </button>
+      )}
+      {onShowSummaries && scenes.length > 0 && (
+        <button
+          type="button"
+          onClick={onShowSummaries}
+          title="Přehled shrnutí všech scén"
+          className="w-7 h-7 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center text-xs text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
+        >
+          📚
         </button>
       )}
       {onFillSummaries && (summaryProgress || missingSummaries > 0) && (

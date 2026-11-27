@@ -10,6 +10,21 @@ export interface CharacterFormValues {
   nickname: string
   notes: string
   image: string | null | undefined
+  /** Odkaz na character sheet (http/https); null = žádný */
+  link: string | null
+}
+
+/** Doplní chybějící protokol a ověří, že jde o http(s) adresu; prázdný vstup → null, neplatný → undefined */
+function normalizeLink(raw: string): string | null | undefined {
+  const value = raw.trim()
+  if (!value) return null
+  const withProtocol = /^[a-z][a-z\d+.-]*:/i.test(value) ? value : `https://${value}`
+  try {
+    const url = new URL(withProtocol)
+    return (url.protocol === 'http:' || url.protocol === 'https:') && !/\s/.test(withProtocol) ? withProtocol : undefined
+  } catch {
+    return undefined
+  }
 }
 
 interface CharacterModalProps {
@@ -31,6 +46,8 @@ export default function CharacterModal({ character, image, onSubmit, onDelete, o
   const [nickname, setNickname] = useState(character?.nickname ?? '')
   // Nickname sleduje křestní jméno, dokud ho uživatel ručně nepřepíše
   const [nicknameAuto, setNicknameAuto] = useState(!character || character.nickname === character.firstName)
+  const [link, setLink] = useState(character?.link ?? '')
+  const linkRef = useRef<HTMLInputElement | null>(null)
   const [notes, setNotes] = useState(character?.notes ?? '')
   const [editImage, setEditImage] = useState<string | null>(image)
   const [imageChanged, setImageChanged] = useState(false)
@@ -69,6 +86,12 @@ export default function CharacterModal({ character, image, onSubmit, onDelete, o
       firstNameRef.current?.focus()
       return
     }
+    const normalizedLink = normalizeLink(link)
+    if (normalizedLink === undefined) {
+      setError('Odkaz musí být platná webová adresa (http:// nebo https://).')
+      linkRef.current?.focus()
+      return
+    }
     setSaving(true)
     setError(null)
     try {
@@ -78,6 +101,7 @@ export default function CharacterModal({ character, image, onSubmit, onDelete, o
         nickname: nick,
         notes,
         image: imageChanged ? editImage : undefined,
+        link: normalizedLink,
       })
       onClose()
     } catch (err) {
@@ -152,6 +176,20 @@ export default function CharacterModal({ character, image, onSubmit, onDelete, o
                 onFocus={selectAll}
                 onChange={(e) => handleNicknameChange(e.target.value)}
                 onKeyDown={submitOnEnter}
+                className={inputClass}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">
+              Odkaz <span className="opacity-60">(character sheet – D&amp;D Beyond, Ghouls…)</span>
+              <input
+                ref={linkRef}
+                type="text"
+                inputMode="url"
+                value={link}
+                onFocus={selectAll}
+                onChange={(e) => setLink(e.target.value)}
+                onKeyDown={submitOnEnter}
+                placeholder="https://…"
                 className={inputClass}
               />
             </label>

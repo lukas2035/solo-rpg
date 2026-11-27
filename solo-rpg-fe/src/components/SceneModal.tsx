@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import type { Note, SceneMeta, SceneMode, StoryLocation } from '@solo-rpg/shared'
 import { DEFAULT_PROSE_BACKGROUND } from '@solo-rpg/shared'
 import ProseBackgroundModal, { type ProseBackgroundDraft } from './ProseBackgroundModal'
-import CharacterModal, { type CharacterFormValues } from './CharacterModal'
+import CharacterPicker from './CharacterPicker'
+import type { CharacterOption } from '../utils/characterOptions'
+import type { CharacterFormValues } from './CharacterModal'
 import { inputClass, selectAll } from '../utils/forms'
 import { LOCATION_TYPE_ICONS } from '../utils/locations'
 import { assetUrl, useAssetVersion } from '../utils/api'
@@ -28,13 +30,8 @@ export interface SceneFormValues {
   notes: string[]
 }
 
-/** Postava hry nabízená v checklistu */
-export interface SceneCharacterOption {
-  name: string
-  nickname: string
-  /** URL portrétu použitelná v <img> */
-  image: string | null
-}
+/** Postava hry nabízená ve výběru postav scény */
+export type SceneCharacterOption = CharacterOption
 
 interface SceneModalProps {
   /** Hra – pro knihovnu obrázků kampaně (výběr pozadí) */
@@ -67,7 +64,7 @@ interface SceneModalProps {
   required?: boolean
   /** Uloží scénu; při chybě (např. duplicitní název) vyhodí výjimku s hláškou pro uživatele */
   onSubmit: (values: SceneFormValues) => Promise<void>
-  /** Vytvoří novou postavu hry (z vnořeného dialogu postavy); vrátí ji pro checklist */
+  /** Vytvoří novou postavu hry (z výběru postav); vrátí ji pro výběr */
   onCreateCharacter?: (values: CharacterFormValues) => Promise<SceneCharacterOption>
   /** Nechá AI shrnout děj scény (jen u existující scény); vrací markdown shrnutí, které se vloží do pole */
   onSummarize?: () => Promise<string>
@@ -99,7 +96,6 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
   const sortedNotes = [...allNotes].sort((a, b) => a.title.localeCompare(b.title, 'cs'))
   const notesSelected = sortedNotes.filter(n => notes.includes(n.title))
   const notesAvailable = sortedNotes.filter(n => !notes.includes(n.title))
-  const [creatingCharacter, setCreatingCharacter] = useState(false)
   // Nový obrázek platí až po změně (`imageChanged`); do té doby se ukazuje aktuální obrázek scény z props
   const [editImage, setEditImage] = useState<string | null>(null)
   const [imageChanged, setImageChanged] = useState(false)
@@ -114,18 +110,12 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
   const close = () => { if (!required) onClose() }
 
   useEffect(() => {
-    // Při otevřeném vnořeném dialogu (postava, pozadí scény) Esc zavírá jen ten
-    if (required || creatingCharacter || backgroundOpen) return
+    // Při otevřeném dialogu pozadí scény Esc zavírá jen ten (dialogy výběru postav si Esc odchytí samy)
+    if (required || backgroundOpen) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, required, creatingCharacter, backgroundOpen])
-
-  const handleCreateCharacter = async (values: CharacterFormValues) => {
-    if (!onCreateCharacter) return
-    const created = await onCreateCharacter(values)
-    setSelected(prev => (prev.includes(created.name) ? prev : [...prev, created.name]))
-  }
+  }, [onClose, required, backgroundOpen])
 
   const handleImageChange = (next: string | null) => {
     setEditImage(next)
@@ -144,9 +134,6 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
       reader.readAsDataURL(file)
     }))
   }
-
-  const toggleCharacter = (name: string) =>
-    setSelected(prev => (prev.includes(name) ? prev.filter(n => n !== name) : [...prev, name]))
 
   const handleSummarize = async () => {
     if (!onSummarize || summarizing) return
@@ -259,7 +246,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
               <div className="flex gap-2">
                 {([
                   ['play', '🎲 Hra', 'Repliky postav, hody kostkou a AI vypravěč'],
-                  ['prose', '✍️ Próza', 'Textový editor – souvislý text s nadpisy a obrázky, bez postav'],
+                  ['prose', '✍️ Próza', 'Textový editor – souvislý text s nadpisy a obrázky, bez replik postav'],
                 ] as const).map(([value, label, hint]) => (
                   <label
                     key={value}
@@ -334,9 +321,9 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
               </button>
             </span>
             {/* Jen náhled – obrázek se mění přes dialog pozadí (🖼) */}
-            <div className="flex-1 min-h-40 flex items-center justify-center rounded-lg border-2 border-[var(--accent)]/30 p-3">
+            <div className="relative aspect-square w-full flex items-center justify-center rounded-lg border-2 border-[var(--accent)]/30">
               {imagePreview ? (
-                <img src={imagePreview} alt="Obrázek scény" className="max-h-40 rounded-md object-contain" draggable={false} />
+                <img src={imagePreview} alt="Obrázek scény" className="absolute inset-3 w-[calc(100%-1.5rem)] h-[calc(100%-1.5rem)] object-contain" draggable={false} />
               ) : (
                 <span className="text-xs opacity-60">bez obrázku</span>
               )}
@@ -381,52 +368,13 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
           />
         </label>
 
-        {!isProse && (
-        <fieldset className="flex flex-col gap-2 text-left text-sm text-[var(--text)]">
-          <legend className="mb-1 flex items-center gap-3 w-full">
-            <span>
-              Postavy ve scéně <span className="opacity-60">({selected.length} z {allCharacters.length})</span>
-            </span>
-            {onCreateCharacter && (
-              <button
-                type="button"
-                onClick={() => setCreatingCharacter(true)}
-                title="Vytvořit novou postavu a přidat ji do scény"
-                className="ml-auto px-2 py-1 rounded-md border border-dashed border-[var(--accent)]/70 text-xs text-[var(--accent)] hover:border-solid hover:bg-black/40 transition-all"
-              >
-                ＋ Nová postava
-              </button>
-            )}
-          </legend>
-          {allCharacters.length === 0 ? (
-            <p className="opacity-60 text-xs">Hra zatím nemá žádné postavy – vytvoř první tlačítkem „Nová postava“.</p>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto pr-1">
-              {allCharacters.map(c => {
-                const checked = selected.includes(c.name)
-                return (
-                  <label
-                    key={c.name}
-                    title={checked ? `Odebrat ${c.name} ze scény` : `Přidat ${c.name} do scény`}
-                    className={`flex items-center gap-2 px-2 py-1.5 rounded-lg border cursor-pointer select-none transition-colors ${
-                      checked ? 'border-[var(--accent)] bg-[var(--accent)]/15' : 'border-[var(--accent)]/30 opacity-70 hover:opacity-100'
-                    }`}
-                  >
-                    <input type="checkbox" checked={checked} onChange={() => toggleCharacter(c.name)} className="accent-[var(--accent)]" />
-                    <span className="w-8 h-8 rounded overflow-hidden bg-gray-800 flex-shrink-0 flex items-center justify-center text-xs">
-                      {c.image ? <img src={c.image} alt="" className="w-full h-full object-cover" /> : c.nickname.slice(0, 1)}
-                    </span>
-                    <span className="flex flex-col min-w-0">
-                      <span className="font-semibold truncate">{c.nickname}</span>
-                      {c.name !== c.nickname && <span className="text-xs opacity-60 truncate">{c.name}</span>}
-                    </span>
-                  </label>
-                )
-              })}
-            </div>
-          )}
-        </fieldset>
-        )}
+        <CharacterPicker
+          label="Postavy ve scéně"
+          allCharacters={allCharacters}
+          selected={selected}
+          onChange={setSelected}
+          onCreateCharacter={onCreateCharacter}
+        />
 
         {!isProse && otherScenes.length > 0 && (
           <fieldset className="flex flex-col gap-2 text-left text-sm text-[var(--text)]">
@@ -563,18 +511,6 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
             onSave={applyBackground}
             onLibraryChanged={onLibraryChanged}
             onClose={() => setBackgroundOpen(false)}
-          />
-        </div>
-      )}
-
-      {/* Vnořený dialog nové postavy – vykreslen za formulářem, takže leží nad ním */}
-      {creatingCharacter && (
-        <div onClick={(e) => e.stopPropagation()}>
-          <CharacterModal
-            character={null}
-            image={null}
-            onSubmit={handleCreateCharacter}
-            onClose={() => setCreatingCharacter(false)}
           />
         </div>
       )}
