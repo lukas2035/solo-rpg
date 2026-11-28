@@ -3,6 +3,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { sql } from 'drizzle-orm'
+import { defaultGameAiConfig } from '@solo-rpg/shared'
 import { openDatabase, type Database } from '../src/storage/db.js'
 import { FsAssetStore } from '../src/storage/AssetStore.js'
 import { PostgresProvider } from '../src/storage/PostgresProvider.js'
@@ -282,6 +283,27 @@ describe('postavy a scény', () => {
 })
 
 describe('vypravěči a setup', () => {
+  it('nastavení AI kampaně: bez uloženého nastavení výchozí dvě AI, uložení se zachová, neplatné vazby odmítne', async () => {
+    expect(await storage.getGameAi(G)).toEqual(defaultGameAiConfig())
+    const custom = defaultGameAiConfig()
+    custom.ais.push({ id: 'ai-test', name: 'Mistral na shrnutí', uncensored: false, provider: 'mistral', model: 'mistral-large-latest' })
+    custom.usage.summary = 'ai-test'
+    custom.correctionEnabled = true
+    expect(await storage.saveGameAi(G, custom)).toEqual(custom)
+    expect(await storage.getGameAi(G)).toEqual(custom)
+
+    // Smazání používané AI a duplicitní jméno neprojdou a uložené nastavení zůstane
+    await expect(storage.saveGameAi(G, { ...custom, ais: custom.ais.filter(a => a.id !== 'ai-test') })).rejects.toBeInstanceOf(ValidationError)
+    await expect(storage.saveGameAi(G, { ...custom, ais: [...custom.ais, { ...custom.ais[0], id: 'dup' }] })).rejects.toBeInstanceOf(ValidationError)
+    expect(await storage.getGameAi(G)).toEqual(custom)
+    await expect(storage.getGameAi('Neexistující hra')).rejects.toBeInstanceOf(NotFoundError)
+
+    // Poškozený záznam v DB = výchozí nastavení (stejně jako kampaň z doby před AI kampaně)
+    await database.db.execute(sql`UPDATE games SET ai_config = '{"ais": []}'::jsonb WHERE name = ${G}`)
+    expect(await storage.getGameAi(G)).toEqual(defaultGameAiConfig())
+    await database.db.execute(sql`UPDATE games SET ai_config = NULL WHERE name = ${G}`)
+  })
+
   it('vypravěč per scéna: neznámý = 404, dědí se do nové scény, smazání ho ze scén odebere; saveSetup řeší jen pozadí a pravidla', async () => {
     const n = await storage.createNarrator(G, { name: 'Vypravěč' })
     const scene = await storage.createScene(G, { title: 'S vypravěčem' })

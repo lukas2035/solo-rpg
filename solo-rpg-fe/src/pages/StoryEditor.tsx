@@ -16,7 +16,7 @@ import NarratorPickerModal from '../components/NarratorPickerModal'
 import NarratorModal, { type NarratorFormValues } from '../components/NarratorModal'
 import AiSceneModal, { type AiSceneSettings } from '../components/AiSceneModal'
 import AiPromptModal from '../components/AiPromptModal'
-import AiProvidersModal from '../components/AiProvidersModal'
+import AiSettingsModal from '../components/AiSettingsModal'
 import InteractiveBackdrop from '../components/InteractiveBackdrop'
 import AiSuggestionPanel from '../components/AiSuggestionPanel'
 import AiInlineReview from '../components/AiInlineReview'
@@ -2188,7 +2188,7 @@ export default function StoryEditor() {
       )}
 
       {/* Pravidla pod příběhem – uloží se hned (ne přes debounce autosave), aby zavření dialogu potvrdilo zápis */}
-      {showAiProvidersModal && <AiProvidersModal onClose={() => setShowAiProvidersModal(false)} />}
+      {showAiProvidersModal && <AiSettingsModal game={gameName} onClose={() => setShowAiProvidersModal(false)} />}
 
       {showRulesModal && (
         <RulesModal

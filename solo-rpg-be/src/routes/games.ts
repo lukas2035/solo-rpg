@@ -27,9 +27,10 @@ import {
   BriefRequestSchema,
   ProseDocSchema,
   ProseAiRequestSchema,
+  GameAiConfigSchema,
   isValidGameName,
 } from '@solo-rpg/shared'
-import type { SceneProse, NoteDoc, SessionDraftResponse, ProseAiResponse, AiSuggestion, AiSuggestionAcceptResponse, AiSuggestionState, DirectorState, NarrativeBrief, RulesPromptResponse, SceneContextSuggestionResponse } from '@solo-rpg/shared'
+import type { GameAiConfig, SceneProse, NoteDoc, SessionDraftResponse, ProseAiResponse, AiSuggestion, AiSuggestionAcceptResponse, AiSuggestionState, DirectorState, NarrativeBrief, RulesPromptResponse, SceneContextSuggestionResponse } from '@solo-rpg/shared'
 import { ConflictError, NotFoundError, ValidationError } from '../vault/StorageProvider.js'
 import type { VaultManager } from '../vault/VaultManager.js'
 import { backupGameFolder } from '../vault/backup.js'
@@ -636,6 +637,17 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
     const { draft } = z.object({ draft: SessionDraftSchema.nullable() }).parse(request.body)
     await vault.storage.saveSessionDraft(game, draft)
     return reply.code(204).send()
+  })
+
+  // Nastavení AI kampaně: seznam AI (provider + model) a jejich přiřazení k použitím
+  app.get('/api/games/:game/ai', async (request): Promise<GameAiConfig> => {
+    const { game } = GameParams.parse(request.params)
+    return vault.storage.getGameAi(game)
+  })
+
+  app.put('/api/games/:game/ai', async (request): Promise<GameAiConfig> => {
+    const { game } = GameParams.parse(request.params)
+    return vault.storage.saveGameAi(game, GameAiConfigSchema.parse(request.body))
   })
 
   app.put('/api/games/:game/sessions/:session', async (request) => {

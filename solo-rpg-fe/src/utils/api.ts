@@ -2,8 +2,8 @@ import type {
   AiModelInfo,
   AiProviderId,
   AiRequestsResponse,
-  AiSettings,
-  AiSettingsUpdate,
+  AiProviderInfo,
+  GameAiConfig,
   AiGenerateRequest,
   AiSuggestion,
   AiSuggestionAcceptRequest,
@@ -138,11 +138,13 @@ export const pickSaveFile = (options: { title?: string; fileName: string; initia
 
 export const getUiConfig = () => request<UiConfig>('GET', '/api/ui-config')
 
-// ---------- AI provideři (společné pro všechny hry) ----------
+// ---------- AI: provideři a historie (společné pro všechny hry), AI kampaně ----------
 
-export const getAiSettings = () => request<AiSettings>('GET', '/api/ai/settings')
-/** Uloží aktivního providera a modely; prázdný model = vrátit se k výchozímu */
-export const saveAiSettings = (update: AiSettingsUpdate) => request<AiSettings>('PUT', '/api/ai/settings', update)
+/** Provideři daní natvrdo v aplikaci (informativní – adresa API, stav klíče z `.env`) */
+export const getAiProviders = () => request<AiProviderInfo[]>('GET', '/api/ai/providers')
+/** Nastavení AI kampaně: seznam AI (provider + model) a jejich přiřazení k použitím */
+export const getGameAi = (game: string) => request<GameAiConfig>('GET', `${gamePath(game)}/ai`)
+export const saveGameAi = (game: string, config: GameAiConfig) => request<GameAiConfig>('PUT', `${gamePath(game)}/ai`, config)
 /** Katalog modelů providera (nápověda k výběru modelu) */
 export const listAiModels = (provider: AiProviderId) => request<AiModelInfo[]>('GET', `/api/ai/providers/${provider}/models`)
 /** Historie požadavků na AI od nejnovějšího (`before` = id, od kterého pokračovat ke starším) + souhrny spotřeby */

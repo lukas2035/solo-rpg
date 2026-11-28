@@ -1,0 +1,300 @@
+import { useEffect, useState } from 'react'
+import { AI_USAGES, usagesOfAi, type AiProviderInfo, type AiUsage, type GameAi, type GameAiConfig } from '@solo-rpg/shared'
+import * as api from '../utils/api'
+import { inputClass } from '../utils/forms'
+import AiEditModal from './AiEditModal'
+import AiRequestHistory from './AiRequestHistory'
+
+interface AiSettingsModalProps {
+  /** Kampaň, jejíž AI se nastavují */
+  game: string
+  onClose: () => void
+}
+
+type Tab = 'usage' | 'ais' | 'providers' | 'history'
+
+const TABS: readonly (readonly [Tab, string])[] = [
+  ['usage', '🎯 Použití'],
+  ['ais', '🤖 AI'],
+  ['providers', '🔌 Provideři'],
+  ['history', '📊 Historie a spotřeba'],
+]
+
+const USAGE_LABELS: Record<AiUsage, { label: string; hint: string }> = {
+  narrator: { label: '🎭 Vypravěč ve scénách typu hra', hint: 'Píše další text do hrané scény (tlačítka „AI pokračuje“ a „Zadat prompt“).' },
+  summary: { label: '📚 Shrnutí běžných scén', hint: 'Shrnuje děj scén bez obsahu pro dospělé a navrhuje nové questy.' },
+  'summary-adult': { label: '📚 Shrnutí scén s obsahem pro dospělé 🔞', hint: 'Shrnuje scény označené 🔞 (erotický a pornografický text) – i při hromadném doplňování shrnutí.' },
+  context: { label: '🧩 Výběr scén do kontextu', hint: 'Vybírá předchozí scény, jejichž shrnutí dostane vypravěč jako kontext.' },
+  prose: { label: '✍️ Próza', hint: 'Pokračování textu a přepis označeného úseku ve scénách typu próza.' },
+  correction: { label: '🩹 Korekce textů od AI', hint: 'Opravuje gramatiku, skloňování a neexistující slova v textu, který vygeneroval vypravěč nebo AI v próze.' },
+}
+
+/**
+ * Dialog „Nastavení AI“ kampaně. Záložky:
+ * - Použití: která AI se v kampani používá k čemu (vypravěč, shrnutí, výběr kontextu, próza, korekce + její zapnutí)
+ * - AI: seznam AI kampaně (jméno, provider + model, označení „necenzurovaná“) – vytvoření, úprava, smazání nepoužité
+ * - Provideři: informativní přehled providerů daných natvrdo v aplikaci
+ * - Historie a spotřeba: všechny požadavky na AI
+ * Každá změna se ukládá hned.
+ */
+export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps) {
+  const [tab, setTab] = useState<Tab>('usage')
+  const [config, setConfig] = useState<GameAiConfig | null>(null)
+  const [providers, setProviders] = useState<AiProviderInfo[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  /** Otevřený dialog AI: `new` = nová, jinak id upravované AI */
+  const [editing, setEditing] = useState<string | null>(null)
+
+  useEffect(() => {
+    // Při otevřeném dialogu AI si Esc odchytí ten
+    if (editing !== null) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose, editing])
+
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([api.getGameAi(game), api.getAiProviders()])
+      .then(([loadedConfig, loadedProviders]) => {
+        if (cancelled) return
+        setConfig(loadedConfig)
+        setProviders(loadedProviders)
+      })
+      .catch((err: unknown) => { if (!cancelled) setError(err instanceof Error ? err.message : 'Nastavení AI se nepodařilo načíst.') })
+    return () => { cancelled = true }
+  }, [game])
+
+  /** Uloží celé nastavení AI kampaně; při chybě vyhodí výjimku (a ukáže hlášku) a stav zůstane beze změny */
+  const persist = async (next: GameAiConfig) => {
+    setSaving(true)
+    setError(null)
+    try {
+      setConfig(await api.saveGameAi(game, next))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Uložení nastavení AI selhalo.')
+      throw err
+    } finally {
+      setSaving(false)
+    }
+  }
+  const persistQuietly = (next: GameAiConfig) => { persist(next).catch(() => { /* hláška je v `error` */ }) }
+
+  const providerLabel = (ai: GameAi) => providers.find(p => p.id === ai.provider)?.label ?? ai.provider
+  const hasKey = (ai: GameAi) => providers.find(p => p.id === ai.provider)?.hasApiKey ?? true
+
+  const saveAi = async (ai: GameAi) => {
+    if (!config) return
+    const exists = config.ais.some(a => a.id === ai.id)
+    await persist({ ...config, ais: exists ? config.ais.map(a => (a.id === ai.id ? ai : a)) : [...config.ais, ai] })
+  }
+
+  const deleteAi = (ai: GameAi) => {
+    if (!config) return
+    if (!window.confirm(`Opravdu smazat AI „${ai.name}“?`)) return
+    persistQuietly({ ...config, ais: config.ais.filter(a => a.id !== ai.id) })
+  }
+
+  const editingAi = editing && editing !== 'new' ? config?.ais.find(a => a.id === editing) ?? null : null
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={onClose}>
+      <div
+        className={`bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 max-w-full max-h-full overflow-y-auto flex flex-col gap-4 text-left text-sm text-[var(--text)] ${tab === 'history' ? 'w-[1100px]' : 'w-[820px]'}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-4 flex-wrap">
+          <h2 className="text-xl font-bold text-[var(--accent)]">🧠 Nastavení AI</h2>
+          <div className="flex gap-1 flex-wrap">
+            {TABS.map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setTab(value)}
+                className={`px-3 py-1 rounded-lg border cursor-pointer transition-colors ${
+                  tab === value ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]' : 'border-[var(--accent)]/30 opacity-70 hover:opacity-100'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {saving && <span className="text-xs opacity-60">ukládám…</span>}
+        </div>
+
+        {error && <p className="text-red-300">{error}</p>}
+        {tab !== 'history' && !config && !error && <p className="opacity-70">Načítám…</p>}
+
+        {/* ---------- Použití ---------- */}
+        {tab === 'usage' && config && (
+          <>
+            <p className="opacity-80">
+              Která AI se v kampani <strong>{game}</strong> používá k čemu. AI si vytváříš v záložce „AI“; změna se uloží hned
+              a platí od dalšího požadavku.
+            </p>
+            <div className="flex flex-col gap-2">
+              {AI_USAGES.map(usage => {
+                const assigned = config.ais.find(a => a.id === config.usage[usage])
+                const isCorrection = usage === 'correction'
+                const inactive = isCorrection && !config.correctionEnabled
+                return (
+                  <div key={usage} className="rounded-lg border border-[var(--accent)]/30 px-3 py-2 flex flex-col gap-2">
+                    <div className="flex items-center gap-3 flex-wrap">
+                      <div className="flex-1 min-w-[260px]">
+                        <div className="font-semibold text-[var(--accent)]">{USAGE_LABELS[usage].label}</div>
+                        <div className="text-xs opacity-70">{USAGE_LABELS[usage].hint}</div>
+                      </div>
+                      <select
+                        value={config.usage[usage]}
+                        disabled={saving}
+                        onChange={e => persistQuietly({ ...config, usage: { ...config.usage, [usage]: e.target.value } })}
+                        title="AI použitá pro toto použití"
+                        className={`${inputClass} w-[300px] max-w-full ${inactive ? 'opacity-60' : ''}`}
+                      >
+                        {config.ais.map(ai => (
+                          <option key={ai.id} value={ai.id}>{ai.uncensored ? '🔞 ' : ''}{ai.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    {isCorrection && (
+                      <label className="flex items-center gap-2 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={config.correctionEnabled}
+                          disabled={saving}
+                          onChange={e => persistQuietly({ ...config, correctionEnabled: e.target.checked })}
+                          className="w-4 h-4 accent-cyan-400 cursor-pointer"
+                        />
+                        <span>Korekci používat <span className="opacity-70">– každý text od vypravěče a AI v próze se před zobrazením pošle ještě korektorovi (druhý požadavek na AI)</span></span>
+                      </label>
+                    )}
+                    {assigned && (
+                      <div className="text-xs opacity-70">
+                        {providerLabel(assigned)} / <code>{assigned.model}</code>
+                        {!hasKey(assigned) && !inactive && <span className="text-amber-300"> – ⚠️ chybí API klíč providera, toto použití teď nepoběží</span>}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </>
+        )}
+
+        {/* ---------- AI ---------- */}
+        {tab === 'ais' && config && (
+          <>
+            <p className="opacity-80">
+              AI vytvořené pro kampaň <strong>{game}</strong>. Každá AI je pojmenovaná kombinace providera a modelu; k čemu se
+              která používá, nastavíš v záložce „Použití“. Smazat jde jen AI, která se nikde nepoužívá.
+            </p>
+            <div className="flex flex-col gap-2">
+              {config.ais.map(ai => {
+                const usedBy = usagesOfAi(config, ai.id)
+                const deletable = usedBy.length === 0 && config.ais.length > 1
+                return (
+                  <div key={ai.id} className="rounded-lg border border-[var(--accent)]/30 px-3 py-2 flex items-center gap-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-base text-[var(--accent)]">{ai.name}</span>
+                        <span
+                          className={`text-xs px-2 py-0.5 rounded-full ${ai.uncensored ? 'bg-rose-500/20 text-rose-200' : 'bg-white/10 opacity-80'}`}
+                          title={ai.uncensored ? 'Označená jako AI, která zvládne necenzurovaný obsah' : 'AI s restrikcemi – nehodí se pro generování explicitního obsahu'}
+                        >
+                          {ai.uncensored ? '🔞 necenzurovaná' : 's restrikcemi'}
+                        </span>
+                        {!hasKey(ai) && <span className="text-xs text-amber-300">⚠️ chybí API klíč</span>}
+                      </div>
+                      <div className="text-xs opacity-80 truncate">{providerLabel(ai)} / <code>{ai.model}</code></div>
+                      <div className="text-xs opacity-60">
+                        {usedBy.length > 0 ? `Používá se pro: ${usedBy.map(u => USAGE_LABELS[u].label).join(', ')}` : 'Nikde se nepoužívá'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setEditing(ai.id)}
+                      title="Upravit AI (jméno, provider, model)"
+                      className="w-8 h-8 rounded-md border border-[var(--accent)]/60 flex items-center justify-center cursor-pointer hover:border-[var(--accent)] hover:bg-white/5 transition-colors"
+                    >
+                      ✏️
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteAi(ai)}
+                      disabled={!deletable || saving}
+                      title={deletable ? 'Smazat AI' : usedBy.length > 0 ? 'AI se používá – nejdřív jí v záložce „Použití“ odeber všechna použití' : 'Kampaň musí mít aspoň jednu AI'}
+                      className="w-8 h-8 rounded-md border border-[var(--accent)]/60 flex items-center justify-center cursor-pointer hover:border-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                    >
+                      🗑️
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => setEditing('new')}
+              className="self-start px-4 py-2 rounded-lg border-2 border-dashed border-[var(--accent)]/60 text-[var(--accent)] font-semibold hover:border-solid hover:border-[var(--accent)] transition-all cursor-pointer"
+            >
+              + Vytvořit novou AI
+            </button>
+          </>
+        )}
+
+        {/* ---------- Provideři ---------- */}
+        {tab === 'providers' && config && (
+          <>
+            <p className="opacity-80">
+              Provideři, přes které aplikace umí AI volat. Jsou dané natvrdo v aplikaci a tady se nic nenastavuje – z providerů
+              si v záložce „AI“ skládáš vlastní AI. API klíče se zadávají v souboru <code>solo-rpg-be/.env</code> (změna se projeví po restartu serveru).
+            </p>
+            {providers.map(p => (
+              <section key={p.id} className="rounded-lg border border-[var(--accent)]/30 px-3 py-2 flex flex-col gap-2">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <span className="font-semibold text-base text-[var(--accent)]">{p.label}</span>
+                  <span className={`text-xs ${p.hasApiKey ? 'text-emerald-300' : 'text-amber-300'}`}>{p.hasApiKey ? '🔑 klíč nastaven' : '⚠️ chybí API klíč'}</span>
+                  <span className="text-xs opacity-60 ml-auto">
+                    {(() => {
+                      const used = config.ais.filter(a => a.provider === p.id).map(a => a.name)
+                      return used.length ? `Používají: ${used.join(', ')}` : 'V této kampani ho nepoužívá žádná AI'
+                    })()}
+                  </span>
+                </div>
+                <p className="opacity-80">{p.description}</p>
+                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs opacity-80">
+                  <dt>Adresa API</dt>
+                  <dd><code>{p.baseUrl}</code></dd>
+                  <dt>API klíč</dt>
+                  <dd><code>{p.apiKeyEnv}</code> v <code>solo-rpg-be/.env</code> – {p.hasApiKey ? 'vyplněný' : 'chybí'}</dd>
+                  <dt>Předvyplněný model</dt>
+                  <dd><code>{p.defaultModel}</code></dd>
+                  <dt>Katalog modelů</dt>
+                  <dd><a href={p.modelsUrl} target="_blank" rel="noreferrer" className="text-cyan-300 hover:underline">{p.modelsUrl}</a></dd>
+                </dl>
+              </section>
+            ))}
+          </>
+        )}
+
+        {tab === 'history' && <AiRequestHistory />}
+
+        <div className="flex justify-end">
+          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors">
+            Zavřít
+          </button>
+        </div>
+      </div>
+
+      {editing !== null && config && (
+        <AiEditModal
+          providers={providers}
+          ai={editingAi}
+          takenNames={config.ais.filter(a => a.id !== editingAi?.id).map(a => a.name)}
+          onSave={saveAi}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </div>
+  )
+}

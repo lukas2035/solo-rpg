@@ -4,7 +4,8 @@ import type { FastifyBaseLogger as Logger } from 'fastify'
 import type { Config } from '../config.js'
 import type { StorageProvider } from '../vault/StorageProvider.js'
 import { NotFoundError } from '../vault/StorageProvider.js'
-import { AiError, PROVIDER_LABEL, chatCompletion, requireApiKey, type ChatMessage } from './provider.js'
+import { describeAi, requireGameAi } from './gameAi.js'
+import { AiError, chatCompletion, type ChatMessage } from './provider.js'
 
 /**
  * Nechá model vybrat, které **předchozí** scény (podle pořadí) jsou relevantní pro zadanou scénu –
@@ -12,10 +13,9 @@ import { AiError, PROVIDER_LABEL, chatCompletion, requireApiKey, type ChatMessag
  * jako `contextScenes` a `contextBuilder` pak posílá vypravěči jen jejich shrnutí.
  */
 export async function suggestContextScenes(storage: StorageProvider, config: Config, gameName: string, sceneId: string, log?: Logger): Promise<SceneContextSuggestionResponse> {
-  const apiKey = requireApiKey(config)
-
   const detail = await storage.getGame(gameName)
   if (!detail) throw new NotFoundError(`Hra „${gameName}“ neexistuje.`)
+  const ai = requireGameAi(config, await storage.getGameAi(gameName), 'context')
   const scene = detail.scenes.find(s => s.id === sceneId)
   if (!scene) throw new NotFoundError(`Scéna „${sceneId}“ neexistuje.`)
 
@@ -53,11 +53,11 @@ export async function suggestContextScenes(storage: StorageProvider, config: Con
   ]
   if (config.ai.debug) {
     const dump = messages.map(m => `───── ${m.role.toUpperCase()} ─────\n${m.content}`).join('\n\n')
-    log?.info(`[AI výběr scén] provider=${PROVIDER_LABEL[config.ai.provider]} model=${config.ai.model} scéna="${scene.title}"\n${dump}`)
+    log?.info(`[AI výběr scén] ${describeAi(ai)} scéna="${scene.title}"\n${dump}`)
   }
-  const raw = await chatCompletion(config.ai.provider, messages, {
-    apiKey,
-    model: config.ai.model,
+  const raw = await chatCompletion(ai.provider, messages, {
+    apiKey: ai.apiKey,
+    model: ai.model,
     maxTokens: Math.min(config.ai.maxTokens, 500),
     temperature: 0,
     meta: { purpose: 'context', game: gameName, scene: scene.title },

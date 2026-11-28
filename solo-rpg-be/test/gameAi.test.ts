@@ -1,0 +1,124 @@
+import { describe, expect, it } from 'vitest'
+import { AI_USAGES, GameAiConfigSchema, defaultGameAiConfig, upgradeGameAiConfig, usagesOfAi, validateGameAiConfig, type GameAiConfig } from '@solo-rpg/shared'
+import type { Config } from '../src/config.js'
+import { missingKeyMessage, requireGameAi, resolveGameAi } from '../src/ai/gameAi.js'
+import { summaryUsage } from '../src/ai/sceneSummary.js'
+import { parseModelList } from '../src/ai/models.js'
+import { AiError } from '../src/ai/types.js'
+
+/** Klíč jen pro Venice – OpenRouter (výchozí korektor) ho nemá */
+const config = { ai: { providers: { openrouter: { apiKey: null }, mistral: { apiKey: null }, venice: { apiKey: 'venice-key' } } } } as unknown as Config
+
+describe('výchozí nastavení AI kampaně', () => {
+  it('čtyři použití na necenzurované AI (psaní a shrnutí 🔞 scén), shrnutí běžných scén a korekce na AI s restrikcemi; korekce vypnutá', () => {
+    const ai = defaultGameAiConfig()
+    expect(ai.ais).toEqual([
+      { id: 'uncensored', name: 'Necenzurovaná AI', uncensored: true, provider: 'venice', model: 'deepseek-v4-1-flash-1017-uncensored' },
+      { id: 'restricted', name: 'AI s restrikcemi', uncensored: false, provider: 'openrouter', model: 'openai/gpt-6.2-sol' },
+    ])
+    expect(ai.usage).toEqual({ narrator: 'uncensored', summary: 'restricted', 'summary-adult': 'uncensored', context: 'uncensored', prose: 'uncensored', correction: 'restricted' })
+    expect(ai.correctionEnabled).toBe(false)
+    expect(GameAiConfigSchema.safeParse(ai).success).toBe(true)
+    expect(validateGameAiConfig(ai)).toBeNull()
+    // Každé volání vrací nový objekt – úprava jedné kampaně neovlivní výchozí hodnoty
+    ai.ais[0].name = 'Změněná'
+    expect(defaultGameAiConfig().ais[0].name).toBe('Necenzurovaná AI')
+  })
+})
+
+describe('validateGameAiConfig', () => {
+  const base = (): GameAiConfig => defaultGameAiConfig()
+
+  it('AI, která se používá, nejde smazat; nepoužitou ano', () => {
+    const withoutRestricted = { ...base(), ais: base().ais.filter(a => a.id !== 'restricted') }
+    expect(validateGameAiConfig(withoutRestricted)).toContain('nejde smazat')
+    expect(usagesOfAi(base(), 'restricted')).toEqual(['summary', 'correction'])
+    expect(usagesOfAi(base(), 'uncensored')).toEqual(['narrator', 'summary-adult', 'context', 'prose'])
+
+    const extra = { ...base(), ais: [...base().ais, { id: 'x', name: 'Zkušební', uncensored: false, provider: 'mistral' as const, model: 'm' }] }
+    expect(validateGameAiConfig(extra)).toBeNull()
+    expect(usagesOfAi(extra, 'x')).toEqual([])
+  })
+
+  it('duplicitní jméno (bez ohledu na velikost písmen) a duplicitní id odmítne', () => {
+    const sameName = { ...base(), ais: [...base().ais, { id: 'x', name: ' necenzurovaná ai ', uncensored: true, provider: 'venice' as const, model: 'm' }] }
+    expect(validateGameAiConfig(sameName)).toContain('už existuje')
+    const sameId = { ...base(), ais: [...base().ais, { id: 'restricted', name: 'Jiná', uncensored: false, provider: 'mistral' as const, model: 'm' }] }
+    expect(validateGameAiConfig(sameId)).toContain('stejné id')
+  })
+
+  it('schéma vyžaduje aspoň jednu AI, neprázdný model a přiřazení každého použití', () => {
+    expect(GameAiConfigSchema.safeParse({ ...base(), ais: [] }).success).toBe(false)
+    expect(GameAiConfigSchema.safeParse({ ...base(), ais: [{ ...base().ais[0], model: '  ' }, base().ais[1]] }).success).toBe(false)
+    const { correction: _omitted, ...partialUsage } = base().usage
+    expect(GameAiConfigSchema.safeParse({ ...base(), usage: partialUsage }).success).toBe(false)
+    expect(AI_USAGES).toEqual(['narrator', 'summary', 'summary-adult', 'context', 'prose', 'correction'])
+  })
+
+  it('uložené nastavení z doby před shrnutím 🔞 scén: nové použití převezme AI, která dosud shrnovala všechno', () => {
+    const { 'summary-adult': _added, ...oldUsage } = base().usage
+    const old = { ...base(), usage: { ...oldUsage, summary: 'uncensored' } }
+    expect(GameAiConfigSchema.safeParse(old).success).toBe(false)
+    const upgraded = GameAiConfigSchema.parse(upgradeGameAiConfig(old))
+    expect(upgraded.usage).toMatchObject({ summary: 'uncensored', 'summary-adult': 'uncensored' })
+    // Aktuální nastavení a nesmyslná data nechává být
+    expect(upgradeGameAiConfig(base())).toEqual(base())
+    expect(upgradeGameAiConfig(null)).toBeNull()
+    expect(upgradeGameAiConfig({ ais: [] })).toEqual({ ais: [] })
+  })
+
+  it('shrnutí si AI vybírá podle příznaku scény: 🔞 scéna → summary-adult, běžná → summary', () => {
+    expect(summaryUsage({ adult: true })).toBe('summary-adult')
+    expect(summaryUsage({ adult: false })).toBe('summary')
+    expect(resolveGameAi(config, base(), summaryUsage({ adult: true })).name).toBe('Necenzurovaná AI')
+    expect(resolveGameAi(config, base(), summaryUsage({ adult: false })).name).toBe('AI s restrikcemi')
+  })
+})
+
+describe('resolveGameAi', () => {
+  it('pro použití vrátí providera, model a klíč přiřazené AI', () => {
+    expect(resolveGameAi(config, defaultGameAiConfig(), 'narrator')).toEqual({ name: 'Necenzurovaná AI', provider: 'venice', model: 'deepseek-v4-1-flash-1017-uncensored', apiKey: 'venice-key' })
+    expect(resolveGameAi(config, defaultGameAiConfig(), 'correction')).toEqual({ name: 'AI s restrikcemi', provider: 'openrouter', model: 'openai/gpt-6.2-sol', apiKey: null })
+  })
+
+  it('přiřazení na neexistující AI spadne na první AI v seznamu', () => {
+    const broken = { ...defaultGameAiConfig(), usage: { ...defaultGameAiConfig().usage, summary: 'smazaná' } }
+    expect(resolveGameAi(config, broken, 'summary').name).toBe('Necenzurovaná AI')
+  })
+
+  it('requireGameAi bez klíče providera vyhodí 503 se jménem AI a názvem proměnné', () => {
+    expect(requireGameAi(config, defaultGameAiConfig(), 'prose').apiKey).toBe('venice-key')
+    const attempt = () => requireGameAi(config, defaultGameAiConfig(), 'correction')
+    expect(attempt).toThrow(AiError)
+    try {
+      attempt()
+    } catch (error) {
+      expect((error as AiError).status).toBe(503)
+      expect((error as AiError).message).toBe(missingKeyMessage(resolveGameAi(config, defaultGameAiConfig(), 'correction')))
+      expect((error as AiError).message).toContain('AI s restrikcemi')
+      expect((error as AiError).message).toContain('OPENROUTER_API_KEY')
+    }
+  })
+})
+
+describe('parseModelList', () => {
+  it('čte formát OpenRouteru, Mistralu i Venice, vynechá modely bez chatu a duplicity, řadí podle id', () => {
+    const models = parseModelList({
+      data: [
+        { id: 'b/model', name: 'B Model', context_length: 128000 },
+        { id: 'a-chat', max_context_length: 32000, capabilities: { completion_chat: true } },
+        { id: 'a-embed', capabilities: { completion_chat: false } },
+        { id: 'b/model', name: 'B Model', context_length: 128000 },
+        { name: 'bez id' },
+        { id: 'v-text', type: 'text', context_length: 64000, model_spec: { name: 'Venice Text' } },
+        { id: 'v-image', type: 'image' },
+      ],
+    })
+    expect(models).toEqual([
+      { id: 'a-chat', name: 'a-chat', contextLength: 32000 },
+      { id: 'b/model', name: 'B Model', contextLength: 128000 },
+      { id: 'v-text', name: 'Venice Text', contextLength: 64000 },
+    ])
+    expect(parseModelList(null)).toEqual([])
+  })
+})

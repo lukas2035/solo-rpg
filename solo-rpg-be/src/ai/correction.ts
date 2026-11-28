@@ -1,15 +1,17 @@
 /**
- * Jazyková korekce textů od AI: text vygenerovaný vypravěčem nebo AI v próze se pošle „korektorovi“ (jiný model,
- * výchozí GPT přes OpenRouter), který opraví gramatiku, skloňování a neexistující slova. Zapíná se v dialogu
- * „Nastavení AI“ (`config.ai.correction`).
+ * Jazyková korekce textů od AI: text vygenerovaný vypravěčem nebo AI v próze se pošle „korektorovi“ – AI, kterou má
+ * kampaň přiřazenou použití `correction` (výchozí „AI s restrikcemi“ = GPT přes OpenRouter). Ten opraví gramatiku,
+ * skloňování a neexistující slova. Zapíná se v kampani v dialogu „Nastavení AI“ (`GameAiConfig.correctionEnabled`).
  *
  * Korekce nesmí generování nikdy shodit: když korektor selže, odmítne nebo vrátí něco, co nevypadá jako opravený
  * text, použije se původní text a důvod (včetně celé odpovědi korektora) zůstane v historii AI požadavků.
  */
 import fs from 'node:fs/promises'
 import type { FastifyBaseLogger as Logger } from 'fastify'
+import type { GameAiConfig } from '@solo-rpg/shared'
 import type { Config } from '../config.js'
-import { AiError, PROVIDER_API_KEY_ENV, PROVIDER_LABEL, chatCompletionWith, type ChatMessage, type ChatResult } from './provider.js'
+import { describeAi, missingKeyMessage, resolveGameAi } from './gameAi.js'
+import { AiError, chatCompletionWith, type ChatMessage, type ChatResult } from './provider.js'
 import { NO_USAGE, recordAiRequest } from './usage.js'
 
 export interface CorrectionOptions {
@@ -56,16 +58,16 @@ export function checkCorrection(original: string, result: Pick<ChatResult, 'cont
   return null
 }
 
-export async function correctText(config: Config, text: string, options: CorrectionOptions = {}): Promise<CorrectionResult> {
-  const { enabled, provider, model } = config.ai.correction
+export async function correctText(config: Config, aiConfig: GameAiConfig, text: string, options: CorrectionOptions = {}): Promise<CorrectionResult> {
   const original = { text, corrected: false }
-  if (!enabled || !text.trim()) return original
+  if (!aiConfig.correctionEnabled || !text.trim()) return original
+  const ai = resolveGameAi(config, aiConfig, 'correction')
+  const { provider, model, apiKey } = ai
   const meta = { purpose: 'correction' as const, game: options.game, scene: options.scene }
   const warn = (message: string) => options.log?.warn(`[AI korekce] ${message} – použit původní text.`)
 
-  const apiKey = config.ai.providers[provider].apiKey
   if (!apiKey) {
-    const message = `Korekce je zapnutá, ale chybí klíč providera ${PROVIDER_LABEL[provider]} – doplň ${PROVIDER_API_KEY_ENV[provider]} do solo-rpg-be/.env a restartuj server.`
+    const message = `Korekce je zapnutá, ale nejde spustit: ${missingKeyMessage(ai)}`
     // Požadavek se neodeslal, ale v historii má být vidět, proč korekce neproběhla
     recordAiRequest({ provider, model, meta, status: 'error', error: message, durationMs: 0, usage: NO_USAGE, maxTokens: 0, promptChars: text.length, responseChars: 0, responseText: null })
     warn(message)
@@ -96,7 +98,7 @@ export async function correctText(config: Config, text: string, options: Correct
         return unwrapCorrection(result.content)
       },
     )
-    if (config.ai.debug) options.log?.info(`[AI korekce] provider=${PROVIDER_LABEL[provider]} model=${model}${corrected === text.trim() ? ' beze změny' : `\n${corrected}`}`)
+    if (config.ai.debug) options.log?.info(`[AI korekce] ${describeAi(ai)}${corrected === text.trim() ? ' beze změny' : `\n${corrected}`}`)
     return { text: corrected, corrected: true }
   } catch (error) {
     warn(error instanceof Error ? error.message : String(error))

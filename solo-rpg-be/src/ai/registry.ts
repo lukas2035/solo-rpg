@@ -1,6 +1,6 @@
 /**
  * Seznam AI providerů daný natvrdo: připojení (adresa API, env proměnné) a výchozí model.
- * Za běhu se mění jen model a aktivní provider (viz settings.ts); nový provider = nový záznam zde + klient.
+ * Který provider a model se k čemu použije, určují AI kampaně (viz gameAi.ts); nový provider = nový záznam zde + klient.
  */
 import { AiProviderIdSchema } from '@solo-rpg/shared'
 import type { AiProvider } from './types.js'
@@ -15,7 +15,7 @@ export interface AiProviderDef {
   apiKeyEnv: string
   /** Env proměnná s výchozím modelem */
   modelEnv: string
-  /** Vestavěný výchozí model (id v katalogu providera), když není v `.env` */
+  /** Vestavěný model předvyplněný u nové AI s tímto providerem (id v katalogu providera), když není v `.env` */
   defaultModel: string
   /** Stránka s katalogem modelů */
   modelsUrl: string
@@ -25,8 +25,6 @@ export interface AiProviderDef {
 
 export const AI_PROVIDER_IDS: readonly AiProvider[] = AiProviderIdSchema.options
 
-/** Výchozí korektor textů od AI: GPT přes OpenRouter (pro čistou jazykovou úpravu se osvědčil i u explicitního obsahu) */
-export const DEFAULT_CORRECTION: { provider: AiProvider; model: string } = { provider: 'openrouter', model: 'openai/gpt-6.2-sol' }
 
 export const AI_PROVIDER_DEFS: Record<AiProvider, AiProviderDef> = {
   openrouter: {

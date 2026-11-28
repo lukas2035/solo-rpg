@@ -43,20 +43,27 @@ DATABASE_URL=postgres://solo:solo@localhost:5432/solo_rpg   # Postgres z docker-
 DATA_DIR=../data      # obrázky (assets/) – vedle dat DB
 VAULT_PATH=../vault   # výchozí složka pro export/zálohy do Obsidianu – lze ji přepnout v prohlížeči (viz níže)
 PORT=3001
-AI_PROVIDER=openrouter   # `openrouter`, `mistral` (přímo Mistral AI API) nebo `venice` (Venice AI – necenzurované modely)
-OPENROUTER_API_KEY=   # klíč z https://openrouter.ai/keys – bez něj je AI vypravěč vypnutý (při AI_PROVIDER=openrouter)
+OPENROUTER_API_KEY=   # klíč z https://openrouter.ai/keys – bez něj AI přes OpenRouter nepoběží
 OPENROUTER_MODEL=mistralai/mistral-medium-3-5
-MISTRAL_API_KEY=      # klíč z https://console.mistral.ai/api-keys (při AI_PROVIDER=mistral)
+MISTRAL_API_KEY=      # klíč z https://console.mistral.ai/api-keys
 MISTRAL_MODEL=mistral-medium-latest
-VENICE_API_KEY=       # klíč z https://venice.ai/settings/api (při AI_PROVIDER=venice nebo po přepnutí v dialogu 🧠)
+VENICE_API_KEY=       # klíč z https://venice.ai/settings/api (necenzurované modely)
 VENICE_MODEL=venice-uncensored-1-2
 AI_PROMPT_PATH=prompts/scene-prompt.md   # výchozí prompt pro vedení scény (uprav si ho podle sebe)
 ```
 
-`AI_PROVIDER` a `*_MODEL` jsou jen výchozí hodnoty – aktivního providera a model lze za běhu přepnout v aplikaci
-tlačítkem 🧠 **Nastavení AI** (uloží se do `DATA_DIR/ai-settings.json` a má přednost před `.env`). API klíče se zadávají jen v `.env`.
-Tamtéž se zapíná **jazyková korekce** textů od AI (záložka Korekce): vygenerovaný text opraví druhý model (výchozí GPT-6.2 Sol přes
-OpenRouter) podle pokynu v `solo-rpg-be/prompts/correction-prompt.md`; záložka Historie a spotřeba ukazuje každý požadavek na AI.
+V `.env` se zadávají jen API klíče providerů (`*_MODEL` je model předvyplněný u nové AI). Která AI se k čemu použije, se nastavuje
+pro každou kampaň zvlášť tlačítkem 🧠 **Nastavení AI**:
+
+- **Použití** – která AI píše za vypravěče ve hraných scénách, shrnuje běžné scény, shrnuje scény s obsahem pro dospělé 🔞,
+  vybírá kontext, píše prózu a dělá korekci.
+- **AI** – seznam AI kampaně (jméno, provider + model, označení „necenzurovaná“). Každá kampaň začíná se dvěma: *Necenzurovaná AI*
+  (Venice AI / DeepSeek uncensored) pro psaní a shrnutí 🔞 scén a *AI s restrikcemi* (OpenRouter / GPT-6.2 Sol) pro shrnutí běžných scén a korekci.
+- **Provideři** – informativní přehled providerů daných natvrdo v aplikaci (adresa API, stav klíče).
+- **Historie a spotřeba** – každý požadavek na AI s tokeny a cenou.
+
+**Jazyková korekce** textů od AI se zapíná v záložce Použití: vygenerovaný text opraví AI přiřazená korekci podle pokynu
+v `solo-rpg-be/prompts/correction-prompt.md`.
 
 ### Složka pro export, zálohy
 
@@ -341,7 +348,8 @@ POST          /api/games/:game/scenes/:scene/summary (AI shrnutí děje scény, 
 GET           /api/games/:game/events            (SSE – změny souborů hry provedené mimo aplikaci)
 POST          /api/games/:game/backup            ({ targetPath } – zip celé složky hry; → { path, bytes })
 GET/PUT       /api/vault                         (aktuální složka s hrami; PUT { path, create? } ji přepne)
-GET/PUT       /api/ai/settings                   (AI provideři: aktivní provider a model každého; PUT { activeProvider?, models? })
+GET           /api/ai/providers                  (provideři dané natvrdo: adresa API, stav klíče – informativní)
+GET/PUT       /api/games/:game/ai                (AI kampaně: seznam AI + přiřazení k použitím + zapnutí korekce)
 GET           /api/ai/providers/:id/models       (katalog modelů providera – nápověda k výběru modelu)
 GET           /api/ai/requests                   (historie všech AI požadavků: tokeny, cena, doba + souhrny spotřeby; ?limit=&before=)
 POST          /api/system/pick-folder            ({ title?, initialPath? } – nativní výběr složky, jen Windows; → { path | null })

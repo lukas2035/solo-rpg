@@ -1,12 +1,11 @@
 import path from 'node:path'
-import { AI_PROVIDER_DEFS, AI_PROVIDER_IDS, DEFAULT_CORRECTION } from './ai/registry.js'
+import { AI_PROVIDER_DEFS, AI_PROVIDER_IDS } from './ai/registry.js'
 import type { AiProvider } from './ai/types.js'
 
-/** Připojení jednoho providera: klíč z `.env` a model (výchozí z `.env`, za běhu ho mění AiSettingsStore) */
+/** Připojení jednoho providera: klíč z `.env` a model předvyplněný u nové AI s tímto providerem */
 export interface AiProviderConfig {
   apiKey: string | null
-  model: string
-  /** Model z `.env` (jinak vestavěný) – platí, dokud ho uživatel v dialogu providerů nepřepíše */
+  /** Model z `.env` (`<PROVIDER>_MODEL`), jinak vestavěný */
   defaultModel: string
 }
 
@@ -23,19 +22,10 @@ export interface Config {
     /** Ukazovat v interaktivním pohledu při zvětšování obrázku procenta (UI_SHOW_ZOOM_PERCENT; výchozí false) */
     showZoomPercent: boolean
   }
-  /** Nastavení AI vypravěče; `apiKey` null = AI vypnutá (endpoint vrací 503) */
+  /** Nastavení AI; který provider a model se k čemu použije, určují AI kampaně (`GameAiConfig`, dialog „Nastavení AI“) */
   ai: {
-    /**
-     * Aktivní provider; `apiKey` a `model` jsou už vyřešené pro něj. Výchozí je AI_PROVIDER z `.env`,
-     * za běhu tyto tři hodnoty přepisuje AiSettingsStore (dialog „AI provideři“).
-     */
-    provider: AiProvider
-    apiKey: string | null
-    model: string
-    /** Všichni provideři (klíč + model) */
+    /** Všichni provideři (klíč z `.env` + předvyplněný model); provider bez klíče nejde použít (503) */
     providers: Record<AiProvider, AiProviderConfig>
-    /** Jazyková korekce textů od AI (zapíná a nastavuje se v dialogu „Nastavení AI“; ukládá AiSettingsStore) */
-    correction: { enabled: boolean; provider: AiProvider; model: string }
     /** Absolutní cesta k souboru se systémovým promptem pro korektora (AI_CORRECTION_PROMPT_PATH) */
     correctionPromptPath: string
     /** Absolutní cesta k souboru s výchozím promptem pro vedení scény */
@@ -70,19 +60,12 @@ export function loadConfig(): Config {
   if (!Number.isInteger(port) || port <= 0) {
     throw new Error(`Neplatný PORT: ${process.env.PORT}`)
   }
-  const providerRaw = (process.env.AI_PROVIDER?.trim() || 'openrouter').toLowerCase()
-  if (!(AI_PROVIDER_IDS as readonly string[]).includes(providerRaw)) {
-    throw new Error(`Neplatný AI_PROVIDER: ${process.env.AI_PROVIDER} (povolené: ${AI_PROVIDER_IDS.join(', ')})`)
-  }
-  const provider = providerRaw as AiProvider
   const providers = Object.fromEntries(
     AI_PROVIDER_IDS.map(id => {
       const def = AI_PROVIDER_DEFS[id]
-      const defaultModel = process.env[def.modelEnv]?.trim() || def.defaultModel
-      return [id, { apiKey: process.env[def.apiKeyEnv]?.trim() || null, model: defaultModel, defaultModel }]
+      return [id, { apiKey: process.env[def.apiKeyEnv]?.trim() || null, defaultModel: process.env[def.modelEnv]?.trim() || def.defaultModel }]
     }),
   ) as Record<AiProvider, AiProviderConfig>
-  const { apiKey, model } = providers[provider]
   const promptPath = path.resolve(process.cwd(), process.env.AI_PROMPT_PATH ?? 'prompts/scene-prompt.md')
   const summaryPromptPath = path.resolve(process.cwd(), process.env.AI_SUMMARY_PROMPT_PATH ?? 'prompts/scene-summary-prompt.md')
   const contextPromptPath = path.resolve(process.cwd(), process.env.AI_CONTEXT_PROMPT_PATH ?? 'prompts/scene-context-prompt.md')
@@ -90,7 +73,6 @@ export function loadConfig(): Config {
   const prosePromptPath = path.resolve(process.cwd(), process.env.AI_PROSE_PROMPT_PATH ?? 'prompts/prose-prompt.md')
   const proseRewritePromptPath = path.resolve(process.cwd(), process.env.AI_PROSE_REWRITE_PROMPT_PATH ?? 'prompts/prose-rewrite-prompt.md')
   const correctionPromptPath = path.resolve(process.cwd(), process.env.AI_CORRECTION_PROMPT_PATH ?? 'prompts/correction-prompt.md')
-  const correction = { enabled: false, ...DEFAULT_CORRECTION }
   const maxTokens = Number(process.env.AI_MAX_TOKENS ?? 10000)
   const temperature = Number(process.env.AI_TEMPERATURE ?? 0.9)
   const contextTokens = Number(process.env.AI_CONTEXT_TOKENS ?? 12000)
@@ -103,6 +85,6 @@ export function loadConfig(): Config {
     port,
     databaseUrl,
     dataDir,
-    ai: { provider, apiKey, model, providers, correction, correctionPromptPath, promptPath, summaryPromptPath, contextPromptPath, rulesPromptPath, prosePromptPath, proseRewritePromptPath, maxTokens, temperature, contextTokens, transcriptTokens, debug },
+    ai: { providers, correctionPromptPath, promptPath, summaryPromptPath, contextPromptPath, rulesPromptPath, prosePromptPath, proseRewritePromptPath, maxTokens, temperature, contextTokens, transcriptTokens, debug },
   }
 }

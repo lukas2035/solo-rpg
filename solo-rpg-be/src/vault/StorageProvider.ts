@@ -1,4 +1,4 @@
-import type { Character, CharacterInput, Faction, FactionInput, GameDetail, GameMeta, GameSession, GameSessionInput, GameSettings, GameSetup, LocationInput, LoreEntry, LoreInput, Narrator, NarratorInput, Note, NoteInput, ProseDoc, ProseImage, Quest, QuestInput, SceneDirector, SceneInput, SceneMeta, SessionDraft, StoryEntry, StoryLocation, StoryThread, ThreadInput, AssetKind } from '@solo-rpg/shared'
+import type { Character, CharacterInput, Faction, FactionInput, GameAiConfig, GameDetail, GameMeta, GameSession, GameSessionInput, GameSettings, GameSetup, LocationInput, LoreEntry, LoreInput, Narrator, NarratorInput, Note, NoteInput, ProseDoc, ProseImage, Quest, QuestInput, SceneDirector, SceneInput, SceneMeta, SessionDraft, StoryEntry, StoryLocation, StoryThread, ThreadInput, AssetKind } from '@solo-rpg/shared'
 
 export interface AssetInput {
   kind: AssetKind
@@ -96,6 +96,11 @@ export interface StorageProvider {
   /** Rozepsané (neuložené) sezení hry včetně historie stopek; null = žádné */
   getSessionDraft(name: string): Promise<SessionDraft | null>
   saveSessionDraft(name: string, draft: SessionDraft | null): Promise<void>
+
+  /** Nastavení AI kampaně (seznam AI + přiřazení k použitím); kampaň bez uloženého nastavení dostane výchozí dvě AI */
+  getGameAi(name: string): Promise<GameAiConfig>
+  /** Uloží nastavení AI kampaně; neplatné vazby (duplicitní jméno, použití odkazující na neexistující AI) → ValidationError */
+  saveGameAi(name: string, config: GameAiConfig): Promise<GameAiConfig>
 
   /** Neměnný log událostí hry (AI návrhy, později patche stavu) – viz tabulka `events` */
   appendEvent(name: string, event: GameEventInput): Promise<void>

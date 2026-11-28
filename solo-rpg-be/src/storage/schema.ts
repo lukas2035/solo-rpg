@@ -37,6 +37,8 @@ export const games = pgTable(
     proseFonts: jsonb('prose_fonts').notNull().default([]),
     /** Rozepsané herní sezení (SessionDraft – historie stopek, hodnocení, popis); null = žádné */
     sessionDraft: jsonb('session_draft'),
+    /** Nastavení AI kampaně (GameAiConfig – seznam AI a jejich přiřazení k použitím); null = výchozí dvě AI */
+    aiConfig: jsonb('ai_config'),
     /** Pozadí hry: buď lokální asset, nebo vzdálená URL (nejvýš jedno) */
     backgroundAssetId: text('background_asset_id'),
     backgroundUrl: text('background_url'),

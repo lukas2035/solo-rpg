@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defaultGameAiConfig, type GameAi, type GameAiConfig } from '@solo-rpg/shared'
 import type { Config } from '../src/config.js'
 import { checkCorrection, correctText, unwrapCorrection } from '../src/ai/correction.js'
 import { setAiRequestRecorder, type AiRequestRecord } from '../src/ai/usage.js'
@@ -41,16 +42,20 @@ describe('checkCorrection', () => {
 describe('correctText', () => {
   let dir: string
   let records: AiRequestRecord[]
-  const makeConfig = (correction: Partial<Config['ai']['correction']> = {}): Config =>
+  const makeConfig = (): Config =>
     ({
       ai: {
         maxTokens: 1000,
         debug: false,
         correctionPromptPath: path.join(dir, 'correction-prompt.md'),
-        correction: { enabled: true, provider: 'openrouter', model: 'openai/gpt-6.2-sol', ...correction },
         providers: { openrouter: { apiKey: 'or-key' }, mistral: { apiKey: null }, venice: { apiKey: null } },
       },
     }) as unknown as Config
+  /** Nastavení AI kampaně se zapnutou korekcí; `corrector` přepíše výchozí „AI s restrikcemi“ (GPT přes OpenRouter) */
+  const ai = (overrides: Partial<GameAiConfig> = {}, corrector: Partial<GameAi> = {}): GameAiConfig => {
+    const base = defaultGameAiConfig()
+    return { ...base, correctionEnabled: true, ais: base.ais.map(a => (a.id === base.usage.correction ? { ...a, ...corrector } : a)), ...overrides }
+  }
 
   /** Odpověď OpenRouteru na chat completion */
   const mockFetch = (body: unknown, status = 200) => vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(body), { status }))
@@ -70,7 +75,7 @@ describe('correctText', () => {
 
   it('vypnutá korekce nic nevolá a vrátí původní text', async () => {
     const fetchSpy = mockFetch(completion('x'))
-    expect(await correctText(makeConfig({ enabled: false }), ORIGINAL)).toEqual({ text: ORIGINAL, corrected: false })
+    expect(await correctText(makeConfig(), ai({ correctionEnabled: false }), ORIGINAL)).toEqual({ text: ORIGINAL, corrected: false })
     expect(fetchSpy).not.toHaveBeenCalled()
     expect(records).toEqual([])
   })
@@ -78,7 +83,7 @@ describe('correctText', () => {
   it('pošle text korektorovi se systémovým promptem a vrátí opravený text; do historie jde jako účel correction', async () => {
     const corrected = ORIGINAL.replace('zadržela', 'zatajila')
     const fetchSpy = mockFetch(completion(corrected))
-    expect(await correctText(makeConfig(), ORIGINAL, { game: 'Hra', scene: 'Scéna' })).toEqual({ text: corrected, corrected: true })
+    expect(await correctText(makeConfig(), ai(), ORIGINAL, { game: 'Hra', scene: 'Scéna' })).toEqual({ text: corrected, corrected: true })
     const body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as { model: string; messages: { role: string; content: string }[] }
     expect(body.model).toBe('openai/gpt-6.2-sol')
     expect(body.messages).toEqual([{ role: 'system', content: 'Oprav text.' }, { role: 'user', content: ORIGINAL }])
@@ -89,7 +94,7 @@ describe('correctText', () => {
   it('odmítnutí korektora: použije se původní text a celá odpověď zůstane v historii jako rejected', async () => {
     const refusal = 'I’m sorry, but I can’t assist with editing this text because it contains explicit sexual content.'
     mockFetch(completion(refusal))
-    expect(await correctText(makeConfig(), ORIGINAL)).toEqual({ text: ORIGINAL, corrected: false })
+    expect(await correctText(makeConfig(), ai(), ORIGINAL)).toEqual({ text: ORIGINAL, corrected: false })
     expect(records[0]).toMatchObject({ status: 'rejected', responseText: refusal })
     expect(records[0].error).toContain('odmítnutí')
   })
@@ -97,14 +102,14 @@ describe('correctText', () => {
   it('vlastní kontrola (např. jiní mluvčí) odpověď zamítne stejně', async () => {
     const corrected = ORIGINAL.replace('zadržela', 'zatajila')
     mockFetch(completion(corrected))
-    const result = await correctText(makeConfig(), ORIGINAL, { validate: () => 'Korektor změnil mluvčí.' })
+    const result = await correctText(makeConfig(), ai(), ORIGINAL, { validate: () => 'Korektor změnil mluvčí.' })
     expect(result).toEqual({ text: ORIGINAL, corrected: false })
     expect(records[0]).toMatchObject({ status: 'rejected', error: 'Korektor změnil mluvčí.', responseText: corrected })
   })
 
   it('chyba providera: původní text a celé tělo chybové odpovědi v historii', async () => {
     mockFetch({ error: { message: 'Provider returned error', metadata: { raw: 'policy violation', provider_name: 'OpenAI' } } }, 403)
-    expect(await correctText(makeConfig(), ORIGINAL)).toEqual({ text: ORIGINAL, corrected: false })
+    expect(await correctText(makeConfig(), ai(), ORIGINAL)).toEqual({ text: ORIGINAL, corrected: false })
     expect(records[0]).toMatchObject({ status: 'error' })
     expect(records[0].error).toContain('policy violation')
     expect(records[0].responseText).toContain('"policy violation"')
@@ -112,9 +117,10 @@ describe('correctText', () => {
 
   it('chybějící klíč korektora: nic se neposílá, v historii je důvod', async () => {
     const fetchSpy = mockFetch(completion('x'))
-    expect(await correctText(makeConfig({ provider: 'mistral' }), ORIGINAL)).toEqual({ text: ORIGINAL, corrected: false })
+    expect(await correctText(makeConfig(), ai({}, { provider: 'mistral', model: 'mistral-large' }), ORIGINAL)).toEqual({ text: ORIGINAL, corrected: false })
     expect(fetchSpy).not.toHaveBeenCalled()
-    expect(records[0]).toMatchObject({ provider: 'mistral', status: 'error' })
+    expect(records[0]).toMatchObject({ provider: 'mistral', model: 'mistral-large', status: 'error' })
     expect(records[0].error).toContain('MISTRAL_API_KEY')
+    expect(records[0].error).toContain('AI s restrikcemi')
   })
 })

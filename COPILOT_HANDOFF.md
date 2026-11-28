@@ -283,21 +283,27 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
 - **Rozhodnutí Lukáše:** samostatné tlačítko 🤖 + dialog scény (ne v NarratorPickeru); AI řádky za hráčovy postavy i neznámá
   jména se **ukládají** (neznámé jméno → záznam vypravěče s prefixem `Jméno: `), uživatel si je smaže; AI odpoví po **každém**
   záznamu hráče v AI módu (i za vypravěče). Bez streamování (zatím jen indikátor „🤖 <vypravěč> píše…“).
-- **Konfigurace** (`solo-rpg-be/.env`, `config.ts` → `config.ai`): `AI_PROVIDER` (`openrouter` default | `mistral`),
-  `OPENROUTER_API_KEY` / `MISTRAL_API_KEY` (podle providera; bez klíče endpoint vrací 503),
-  `OPENROUTER_MODEL` (default `mistralai/mistral-medium-3-5`) / `MISTRAL_MODEL` (default `mistral-medium-latest`),
+- **Konfigurace** (`solo-rpg-be/.env`, `config.ts` → `config.ai`): API klíče providerů `OPENROUTER_API_KEY` / `MISTRAL_API_KEY` /
+  `VENICE_API_KEY` (AI s providerem bez klíče vrací 503), `<PROVIDER>_MODEL` = model předvyplněný u nové AI (`AI_PROVIDER` se už nečte),
   `AI_PROMPT_PATH` (default `prompts/scene-prompt.md`),
   `AI_MAX_TOKENS` (10000 – společný limit délky odpovědi pro vypravěče, prózu i shrnutí), `AI_TEMPERATURE` (0.9). **`solo-rpg-be/prompts/scene-prompt.md`** = výchozí prompt pro vedení scény
   (Lukáš tam vloží svůj text z ChatGPT; je verzovaný v gitu).
-- **AI provideři** (dialog 🧠 v `CharacterBar` → `AiProvidersModal`; společné pro všechny hry): seznam providerů je natvrdo v
-  `solo-rpg-be/src/ai/registry.ts` (`AI_PROVIDER_DEFS`: label, `baseUrl`, env proměnné, výchozí model; id = `AiProviderIdSchema`
-  v shared). Za běhu se nastavuje jen **aktivní provider** a **model** každého providera – `AiSettingsStore` (`ai/settings.ts`)
-  ukládá odchylky od `.env` do `DATA_DIR/ai-settings.json` a propisuje je do `config.ai.provider/apiKey/model` (+ `config.ai.providers`),
-  odkud je čtou všechny AI funkce. Adresa API a klíče se v dialogu nemění (klíče se na FE neposílají, jen `hasApiKey`).
-  Katalog modelů pro nápovědu: `ai/models.ts` (`GET <baseUrl>/models`). Nový provider = záznam v registru + klient + větev v `chatCompletion`.
-  Provideři: OpenRouter, Mistral AI, **Venice AI** (`ai/venice.ts`, `VENICE_API_KEY` / `VENICE_MODEL`, default `venice-uncensored-1-2`;
-  posílá `venice_parameters` – vypnutý systémový prompt Venice a odstranění `<think>` bloků) – zdroj necenzurovaných modelů.
-  Zatím jeden aktivní provider pro všechno; výběr AI podle účelu (vypravěč / shrnutí / adult scény…) je další krok.
+- **Provideři** jsou natvrdo v `solo-rpg-be/src/ai/registry.ts` (`AI_PROVIDER_DEFS`: label, `baseUrl`, env proměnné, předvyplněný model;
+  id = `AiProviderIdSchema` v shared): OpenRouter, Mistral AI, **Venice AI** (`ai/venice.ts`; posílá `venice_parameters` – vypnutý systémový
+  prompt Venice a odstranění `<think>` bloků). Klíče se na FE neposílají, jen `hasApiKey` (`GET /api/ai/providers`). Katalog modelů
+  pro nápovědu: `ai/models.ts` (`GET <baseUrl>/models`). Nový provider = záznam v registru + klient + větev v `callProvider`.
+- **AI kampaně** (dialog 🧠 v `CharacterBar` → `AiSettingsModal` + `AiEditModal`; uloženo per kampaň ve sloupci `games.ai_config`,
+  migrace `0012`; `GET/PUT /api/games/:game/ai`; `StorageProvider.getGameAi/saveGameAi`): `GameAiConfig { ais: GameAi[], usage, correctionEnabled }`.
+  `GameAi` = pojmenovaná kombinace providera a modelu + příznak `uncensored` (jen informace od hráče, aplikace ho nevynucuje).
+  `usage` přiřazuje každému použití (`AiUsage`: `narrator`, `summary` = shrnutí běžných scén, `summary-adult` = shrnutí scén s `SceneMeta.adult`
+  (`sceneSummary.summaryUsage`), `context`, `prose` = pokračování i přepis, `correction`) jednu AI. Nové použití přidané později musí
+  doplnit `upgradeGameAiConfig`, jinak uložené nastavení neprojde schématem a propadne na výchozí.
+  Kampaň bez uloženého nastavení (starší i nová) dostane `defaultGameAiConfig()`: „Necenzurovaná AI“ (venice /
+  `deepseek-v4-1-flash-1017-uncensored`) pro psaní a shrnutí 🔞 scén a „AI s restrikcemi“ (openrouter / `openai/gpt-6.2-sol`) pro shrnutí běžných scén a korekci.
+  `validateGameAiConfig`: unikátní jména, použití musí mířit na existující AI → používanou AI nejde smazat (BE 400, FE tlačítko vypnuté).
+  AI funkce si AI berou přes `ai/gameAi.ts requireGameAi(config, aiConfig, usage)` (503 se jménem AI a env proměnnou, když chybí klíč).
+  Dialog ukládá každou změnu hned (PUT celého nastavení). Záložky: Použití / AI / Provideři (jen informativní) / Historie a spotřeba.
+  Globální `DATA_DIR/ai-settings.json` a `AiSettingsStore` už neexistují (starý soubor se ignoruje).
 - **Historie AI požadavků** (záložka „📊 Historie a spotřeba“ v dialogu 🧠 → `AiRequestHistory`): `ai/provider.ts chatCompletion` každý
   požadavek (i neúspěšný) předá přes `ai/usage.ts recordAiRequest` do `storage/AiRequestLog.ts` → tabulka `ai_requests`
   (migrace `0010_ai_requests.sql`; jen metadata: provider, model, účel = `ChatOptions.meta.purpose`, hra, scéna, stav, doba,
@@ -308,8 +314,8 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   (migrace `0011`) s **celou** odpovědí providera / modelu – tělo chybové odpovědi (`AiError.responseText`), odmítnutí, nezpracovatelný
   text. Volající, který odpověď parsuje, má použít `chatCompletionWith(provider, messages, options, process)`: když `process` vyhodí,
   zapíše se `rejected` + celý text (takhle to dělá vypravěč i korekce). V historii se řádek rozbalí klikem.
-- **Jazyková korekce textů od AI** (záložka „✍️ Korekce“ v dialogu 🧠 → `AiCorrectionTab`; `config.ai.correction { enabled, provider, model }`,
-  ukládá `AiSettingsStore`; výchozí vypnuto, korektor `openrouter` / `openai/gpt-6.2-sol` = `DEFAULT_CORRECTION` v registru):
+- **Jazyková korekce textů od AI** (zapíná se pro kampaň v dialogu 🧠 → Použití: `GameAiConfig.correctionEnabled`; korektor = AI
+  přiřazená použití `correction`, výchozí „AI s restrikcemi“):
   `ai/correction.ts correctText()` pošle vygenerovaný text korektorovi se systémovým promptem `prompts/correction-prompt.md`
   (`AI_CORRECTION_PROMPT_PATH`) a vrátí opravený text. Volá se v `sceneAi.draftSceneReply` (celá surová odpověď vypravěče; opravený
   text musí mít stejné mluvčí ve stejném pořadí) a v `proseAi.runProseAi` (pokračování i přepis). Shrnutí a výběr kontextu se neopravují.
@@ -449,7 +455,8 @@ POST /api/games/:name/scenes/:id/summary (AI shrnutí děje scény – `ai/scene
 GET  /api/games/:name/events  (SSE: event `change`, data `{paths: string[]}` – změny souborů hry mimo BE)
 POST /api/games/:name/backup  ({ targetPath: absolutní .zip } → 201 { path, bytes }; 400 pro cíl uvnitř hry / špatnou příponu / chybějící složku)
 GET/PUT /api/vault            (→ { path, defaultPath, nativeDialogs }; PUT { path, create? } přepne složku s hrami, 400 když neexistuje)
-GET/PUT /api/ai/settings      (→ AiSettings { activeProvider, providers[] }; PUT { activeProvider?, models?: { <provider>: model } }, prázdný model = výchozí)
+GET  /api/ai/providers        (→ AiProviderInfo[] – provideři dané natvrdo, stav klíče; informativní)
+GET/PUT /api/games/:name/ai   (→ GameAiConfig { ais[], usage, correctionEnabled }; PUT celé nastavení, 400 při duplicitním jménu / použití neexistující AI)
 GET  /api/ai/providers/:id/models  (katalog modelů providera → AiModelInfo[]; 503 bez klíče u Mistralu, 502 při chybě providera)
 GET  /api/ai/requests?limit=&before=  (historie AI požadavků od nejnovějšího + souhrny dnes / celkem / po modelech → AiRequestsResponse)
 POST /api/system/pick-folder, /api/system/pick-save-file  (nativní dialogy; → { path | null }; 501 mimo Windows, 409 když už jeden běží)

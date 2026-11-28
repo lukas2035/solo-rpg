@@ -7,7 +7,8 @@ import type { StorageProvider } from '../vault/StorageProvider.js'
 import { NotFoundError } from '../vault/StorageProvider.js'
 import { buildSceneContext, type SceneContext } from '../narrative/contextBuilder.js'
 import { correctText } from './correction.js'
-import { AiError, PROVIDER_LABEL, chatCompletionWith, requireApiKey } from './provider.js'
+import { describeAi, requireGameAi } from './gameAi.js'
+import { AiError, chatCompletionWith } from './provider.js'
 import { buildMessages, parseAiReply, previousNarratorNames } from './scenePrompt.js'
 import { buildRulesSection } from './rulesPrompt.js'
 
@@ -19,7 +20,7 @@ export interface SceneReplyDraft {
 
 /**
  * Nechá aktuálního vypravěče hry navrhnout pokračování scény: sestaví prompt (postavy, scéna, přepis; v pokročilém
- * režimu scény navíc kontext kampaně a Režie), zavolá AI providera (OpenRouter / Mistral AI) a odpověď rozparsuje na záznamy.
+ * režimu scény navíc kontext kampaně a Režie), zavolá AI, kterou má kampaň přiřazenou vypravěči, a odpověď rozparsuje na záznamy (je-li zapnutá korekce, nechá text ještě opravit).
  * **Nic neukládá** – o uložení rozhoduje hráč přes Suggestion → Accept (viz `narrative/suggestions.ts`).
  * `brief` se uplatní jen u scény v režimu `advanced`; základní režim ho ignoruje.
  */
@@ -34,10 +35,11 @@ export async function draftSceneReply(
   /** Jednorázový pokyn hráče pro toto volání (markdown); prázdný = bez pokynu */
   userPrompt = '',
 ): Promise<SceneReplyDraft> {
-  const apiKey = requireApiKey(config)
-
   const detail = await storage.getGame(gameName)
   if (!detail) throw new NotFoundError(`Hra „${gameName}“ neexistuje.`)
+  // AI přiřazená v kampani vypravěči hraných scén
+  const aiConfig = await storage.getGameAi(gameName)
+  const ai = requireGameAi(config, aiConfig, 'narrator')
   const scene = detail.scenes.find(s => s.id === sceneId)
   if (!scene) throw new NotFoundError(`Scéna „${sceneId}“ neexistuje.`)
 
@@ -84,7 +86,7 @@ export async function draftSceneReply(
   if (config.ai.debug) {
     const dump = messages.map(m => `───── ${m.role.toUpperCase()} ─────\n${m.content}`).join('\n\n')
     log?.info(
-      `[AI] provider=${PROVIDER_LABEL[config.ai.provider]} model=${config.ai.model} scéna="${scene.title}" režim=${scene.aiMode} hráč=[${playerCharacters.map(c => c.name).join(', ')}] AI=[${aiCharacters.map(c => c.name).join(', ')}] kontext≈${context.tokensUsed} tokenů (${context.included.length} položek, ${context.dropped} vynecháno)${activeBrief ? ` režie=${activeBrief.id}` : ''}${userPrompt.trim() ? ' prompt=ano' : ''}\n${dump}`,
+      `[AI] ${describeAi(ai)} scéna="${scene.title}" režim=${scene.aiMode} hráč=[${playerCharacters.map(c => c.name).join(', ')}] AI=[${aiCharacters.map(c => c.name).join(', ')}] kontext≈${context.tokensUsed} tokenů (${context.included.length} položek, ${context.dropped} vynecháno)${activeBrief ? ` režie=${activeBrief.id}` : ''}${userPrompt.trim() ? ' prompt=ano' : ''}\n${dump}`,
     )
   }
   // Řádky uvozené názvem vypravěče kampaně (nebo jménem dřívějšího vypravěče scény) se uloží pod aktuálního
@@ -92,11 +94,11 @@ export async function draftSceneReply(
   const parse = (text: string) => parseAiReply(text, inScene, narrator, aliases)
   // Odpověď, kterou nejde převést na záznamy (odmítnutí, prázdný text…), se celá uloží do historie AI požadavků
   const { raw, entries: generated } = await chatCompletionWith(
-    config.ai.provider,
+    ai.provider,
     messages,
     {
-      apiKey,
-      model: config.ai.model,
+      apiKey: ai.apiKey,
+      model: ai.model,
       maxTokens: config.ai.maxTokens,
       temperature: config.ai.temperature,
       meta: { purpose: 'narrator', game: gameName, scene: scene.title },
@@ -111,7 +113,7 @@ export async function draftSceneReply(
 
   // Jazyková korekce (je-li zapnutá): opravený text musí mít stejné mluvčí ve stejném pořadí, jinak platí původní
   const speakers = (list: StoryEntry[]) => list.map(e => e.characterName ?? `\u0000${e.narratorName ?? ''}`).join('\n')
-  const correction = await correctText(config, raw, {
+  const correction = await correctText(config, aiConfig, raw, {
     game: gameName,
     scene: scene.title,
     log,

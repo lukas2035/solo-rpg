@@ -1,11 +1,12 @@
 import fs from 'node:fs/promises'
-import { QuestProposalSchema, campaignNarratorName, type Quest, type QuestProposal, type SceneSummaryResponse } from '@solo-rpg/shared'
+import { QuestProposalSchema, campaignNarratorName, type AiUsage, type Quest, type QuestProposal, type SceneMeta, type SceneSummaryResponse } from '@solo-rpg/shared'
 import { z } from 'zod'
 import type { FastifyBaseLogger as Logger } from 'fastify'
 import type { Config } from '../config.js'
 import type { StorageProvider } from '../vault/StorageProvider.js'
 import { NotFoundError } from '../vault/StorageProvider.js'
-import { AiError, PROVIDER_LABEL, chatCompletion, requireApiKey, type ChatMessage } from './provider.js'
+import { describeAi, requireGameAi } from './gameAi.js'
+import { AiError, chatCompletion, type ChatMessage } from './provider.js'
 import { formatTranscript, storyEntries } from './scenePrompt.js'
 import { proseDocToMarkdown } from '../vault/proseMarkdown.js'
 import { buildRulesSection } from './rulesPrompt.js'
@@ -15,12 +16,12 @@ import { buildRulesSection } from './rulesPrompt.js'
  * `prompts/scene-summary-prompt.md`). Výsledek se neukládá – FE ho vloží do pole „Shrnutí“ v dialogu scény.
  */
 export async function summarizeScene(storage: StorageProvider, config: Config, gameName: string, sceneId: string, log?: Logger): Promise<SceneSummaryResponse> {
-  const apiKey = requireApiKey(config)
-
   const detail = await storage.getGame(gameName)
   if (!detail) throw new NotFoundError(`Hra „${gameName}“ neexistuje.`)
   const scene = detail.scenes.find(s => s.id === sceneId)
   if (!scene) throw new NotFoundError(`Scéna „${sceneId}“ neexistuje.`)
+  // Scény označené jako obsah pro dospělé shrnuje AI přiřazená použití `summary-adult`, ostatní `summary`
+  const ai = requireGameAi(config, await storage.getGameAi(gameName), summaryUsage(scene))
 
   const entries = (await storage.getSceneEntries(gameName, sceneId)) ?? []
   // Próza: místo přepisu replik se shrnuje souvislý text editoru (bez obrázků)
@@ -60,11 +61,11 @@ export async function summarizeScene(storage: StorageProvider, config: Config, g
   ]
   if (config.ai.debug) {
     const dump = messages.map(m => `───── ${m.role.toUpperCase()} ─────\n${m.content}`).join('\n\n')
-    log?.info(`[AI shrnutí] provider=${PROVIDER_LABEL[config.ai.provider]} model=${config.ai.model} scéna="${scene.title}"\n${dump}`)
+    log?.info(`[AI shrnutí] ${describeAi(ai)} scéna="${scene.title}"\n${dump}`)
   }
-  const raw = await chatCompletion(config.ai.provider, messages, {
-    apiKey,
-    model: config.ai.model,
+  const raw = await chatCompletion(ai.provider, messages, {
+    apiKey: ai.apiKey,
+    model: ai.model,
     maxTokens: config.ai.maxTokens,
     // Shrnutí má být věcné a stabilní, ne kreativní
     temperature: Math.min(config.ai.temperature, 0.3),
@@ -74,6 +75,11 @@ export async function summarizeScene(storage: StorageProvider, config: Config, g
 
   const { summary, quests } = parseSummaryReply(raw, detail.quests)
   return { summary, quests, raw }
+}
+
+/** Které použití AI shrnuje danou scénu: scény s obsahem pro dospělé mají vlastní (typicky necenzurovanou) AI */
+export function summaryUsage(scene: Pick<SceneMeta, 'adult'>): AiUsage {
+  return scene.adult ? 'summary-adult' : 'summary'
 }
 
 /** Seznam existujících questů pro model – aby nenavrhoval duplikáty (název, stav, první řádek popisu) */

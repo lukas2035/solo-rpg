@@ -28,12 +28,13 @@ import type {
   SceneInput,
   SceneMeta,
   SessionDraft,
+  GameAiConfig,
   StoryEntry,
   StoryLocation,
   StoryThread,
   ThreadInput,
 } from '@solo-rpg/shared'
-import { DEFAULT_PROSE_BACKGROUND, fullName, isRemoteImage, isValidGameName, PROSE_FONT_LIGHT, ProseFontPresetSchema, proseImageRefs, PulseOverrideSchema, remapProseImages, RulesSystemSchema, SessionDraftSchema } from '@solo-rpg/shared'
+import { DEFAULT_PROSE_BACKGROUND, defaultGameAiConfig, GameAiConfigSchema, upgradeGameAiConfig, validateGameAiConfig, fullName, isRemoteImage, isValidGameName, PROSE_FONT_LIGHT, ProseFontPresetSchema, proseImageRefs, PulseOverrideSchema, remapProseImages, RulesSystemSchema, SessionDraftSchema } from '@solo-rpg/shared'
 import { ConflictError, NotFoundError, ValidationError, type AssetInput, type GameEvent, type GameEventInput, type StorageProvider } from '../vault/StorageProvider.js'
 import { imageExtension, safeFileName } from '../vault/fsUtils.js'
 import { assetKey, sha256, type AssetStore } from './AssetStore.js'
@@ -1649,6 +1650,21 @@ export class PostgresProvider implements StorageProvider {
   }
 
   /** Průběžné ukládání při psaní – záměrně nemění `updated_at` hry */
+  /** Kampaň bez uloženého (nebo s poškozeným) nastavení AI dostane výchozí dvě AI – starší i nově založené kampaně */
+  async getGameAi(name: string): Promise<GameAiConfig> {
+    const game = await this.requireGameRow(this.db, name)
+    const parsed = GameAiConfigSchema.safeParse(upgradeGameAiConfig(game.aiConfig))
+    return parsed.success && validateGameAiConfig(parsed.data) === null ? parsed.data : defaultGameAiConfig()
+  }
+
+  async saveGameAi(name: string, config: GameAiConfig): Promise<GameAiConfig> {
+    const game = await this.requireGameRow(this.db, name)
+    const problem = validateGameAiConfig(config)
+    if (problem) throw new ValidationError(problem)
+    await this.db.update(games).set({ aiConfig: config }).where(eq(games.id, game.id))
+    return config
+  }
+
   async saveSessionDraft(name: string, draft: SessionDraft | null): Promise<void> {
     const game = await this.requireGameRow(this.db, name)
     await this.db.update(games).set({ sessionDraft: draft }).where(eq(games.id, game.id))

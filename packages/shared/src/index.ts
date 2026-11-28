@@ -1382,15 +1382,16 @@ export const UiConfigSchema = z.object({
 })
 export type UiConfig = z.infer<typeof UiConfigSchema>
 
-// ---------- AI provideři ----------
+// ---------- AI provideři a AI kampaně ----------
 
 /**
- * Provideři AI jsou dané natvrdo v aplikaci (připojení, formát API); za běhu se u nich nastavuje jen model
- * a to, který z nich je aktivní. API klíče zůstávají v `solo-rpg-be/.env` a na FE se nikdy neposílají.
+ * Provideři AI jsou dané natvrdo v aplikaci (připojení, formát API); API klíče zůstávají v `solo-rpg-be/.env`
+ * a na FE se nikdy neposílají. Z providerů si hráč v každé kampani skládá vlastní „AI“ (viz `GameAi`).
  */
 export const AiProviderIdSchema = z.enum(['openrouter', 'mistral', 'venice'])
 export type AiProviderId = z.infer<typeof AiProviderIdSchema>
 
+/** Informace o providerovi (`GET /api/ai/providers`) */
 export const AiProviderInfoSchema = z.object({
   id: AiProviderIdSchema,
   label: z.string(),
@@ -1401,9 +1402,7 @@ export const AiProviderInfoSchema = z.object({
   apiKeyEnv: z.string(),
   /** Je API klíč vyplněný? (samotný klíč se neposílá) */
   hasApiKey: z.boolean(),
-  /** Aktuálně nastavený model (id v katalogu providera) */
-  model: z.string(),
-  /** Výchozí model – z `.env`, jinak vestavěný; použije se, když model v dialogu není nastavený */
+  /** Model předvyplněný při volbě tohoto providera u nové AI – z `.env`, jinak vestavěný */
   defaultModel: z.string(),
   /** Stránka s katalogem modelů providera */
   modelsUrl: z.string(),
@@ -1411,36 +1410,97 @@ export const AiProviderInfoSchema = z.object({
 export type AiProviderInfo = z.infer<typeof AiProviderInfoSchema>
 
 /**
- * Jazyková korekce textů od AI: text, který vygeneruje AI vypravěč nebo AI v próze, se před zobrazením pošle
- * jinému modelu („korektorovi“), který opraví gramatiku, skloňování a neexistující slova. Společné pro všechny hry.
+ * „AI“ kampaně = pojmenovaná kombinace providera a modelu, kterou si hráč v kampani vytvoří a pak ji přiřazuje
+ * jednotlivým použitím (vypravěč, shrnutí, korekce…). Zatím jen textové modely.
  */
-export const AiCorrectionSettingsSchema = z.object({
-  enabled: z.boolean(),
-  /** Přes kterého providera se korektor volá */
+export const GameAiSchema = z.object({
+  id: z.string().min(1).max(64),
+  name: z.string().trim().min(1).max(60),
+  /** Hráč označil, že tato AI zvládne necenzurovaný obsah – je na něm, aby zvolil model, který ho opravdu umožňuje */
+  uncensored: z.boolean(),
   provider: AiProviderIdSchema,
-  /** Model korektora (id v katalogu providera) */
+  /** Model (id v katalogu providera) */
   model: z.string().trim().min(1).max(200),
 })
-export type AiCorrectionSettings = z.infer<typeof AiCorrectionSettingsSchema>
+export type GameAi = z.infer<typeof GameAiSchema>
 
-export const AiSettingsSchema = z.object({
-  /** Provider, kterého aplikace používá pro všechny AI funkce */
-  activeProvider: AiProviderIdSchema,
-  providers: z.array(AiProviderInfoSchema),
-  correction: AiCorrectionSettingsSchema,
-  /** Výchozí korektor (pro tlačítko „výchozí“) */
-  defaultCorrection: AiCorrectionSettingsSchema.pick({ provider: true, model: true }),
+/**
+ * K čemu aplikace AI používá – každému použití je v kampani přiřazena jedna AI.
+ * `summary` = shrnutí běžných scén, `summary-adult` = shrnutí scén označených jako obsah pro dospělé (`SceneMeta.adult`).
+ */
+export const AiUsageSchema = z.enum(['narrator', 'summary', 'summary-adult', 'context', 'prose', 'correction'])
+export type AiUsage = z.infer<typeof AiUsageSchema>
+export const AI_USAGES: readonly AiUsage[] = AiUsageSchema.options
+
+/** Nastavení AI kampaně (`GET/PUT /api/games/:game/ai`) */
+export const GameAiConfigSchema = z.object({
+  ais: z.array(GameAiSchema).min(1).max(30),
+  /** Použití → id AI z `ais` */
+  usage: z.record(AiUsageSchema, z.string().min(1)),
+  /** Zapnutá jazyková korekce textů od AI (použití `correction`) */
+  correctionEnabled: z.boolean(),
 })
-export type AiSettings = z.infer<typeof AiSettingsSchema>
+export type GameAiConfig = z.infer<typeof GameAiConfigSchema>
 
-/** Tělo `PUT /api/ai/settings`; prázdný model = vrátit se k výchozímu */
-export const AiSettingsUpdateSchema = z.object({
-  activeProvider: AiProviderIdSchema.optional(),
-  models: z.partialRecord(AiProviderIdSchema, z.string().trim().max(200)).optional(),
-  correction: z.object({ enabled: z.boolean(), provider: AiProviderIdSchema, model: z.string().trim().max(200) }).partial().optional(),
-})
-export type AiSettingsUpdate = z.infer<typeof AiSettingsUpdateSchema>
+const DEFAULT_UNCENSORED_AI_ID = 'uncensored'
+const DEFAULT_RESTRICTED_AI_ID = 'restricted'
 
+/**
+ * Výchozí nastavení AI nové kampaně (a kampaně, která ještě žádné AI nemá): necenzurovaná AI pro psaní příběhu
+ * a shrnutí scén s obsahem pro dospělé, AI s restrikcemi pro shrnutí běžných scén a korekci (do budoucna i překlad).
+ */
+export function defaultGameAiConfig(): GameAiConfig {
+  return {
+    ais: [
+      { id: DEFAULT_UNCENSORED_AI_ID, name: 'Necenzurovaná AI', uncensored: true, provider: 'venice', model: 'deepseek-v4-1-flash-1017-uncensored' },
+      { id: DEFAULT_RESTRICTED_AI_ID, name: 'AI s restrikcemi', uncensored: false, provider: 'openrouter', model: 'openai/gpt-6.2-sol' },
+    ],
+    usage: {
+      narrator: DEFAULT_UNCENSORED_AI_ID,
+      summary: DEFAULT_RESTRICTED_AI_ID,
+      'summary-adult': DEFAULT_UNCENSORED_AI_ID,
+      context: DEFAULT_UNCENSORED_AI_ID,
+      prose: DEFAULT_UNCENSORED_AI_ID,
+      correction: DEFAULT_RESTRICTED_AI_ID,
+    },
+    correctionEnabled: false,
+  }
+}
+
+/**
+ * Doplní do uloženého nastavení použití, která přibyla později, aby kvůli nim uložené nastavení nepropadlo na výchozí:
+ * `summary-adult` převezme AI, která dosud shrnovala všechny scény (`summary`). Jiný než očekávaný tvar vrací beze změny.
+ */
+export function upgradeGameAiConfig(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') return raw
+  const usage = (raw as { usage?: unknown }).usage
+  if (!usage || typeof usage !== 'object') return raw
+  const current = usage as Record<string, unknown>
+  if (current['summary-adult'] !== undefined || current.summary === undefined) return raw
+  return { ...raw, usage: { ...current, 'summary-adult': current.summary } }
+}
+
+/** Kontrola vazeb, které schéma nepohlídá; vrací hlášku pro uživatele, nebo null = v pořádku */
+export function validateGameAiConfig(config: GameAiConfig): string | null {
+  const ids = new Set<string>()
+  const names = new Set<string>()
+  for (const ai of config.ais) {
+    if (ids.has(ai.id)) return `AI „${ai.name}“ má stejné id jako jiná AI.`
+    ids.add(ai.id)
+    const key = ai.name.trim().toLocaleLowerCase('cs')
+    if (names.has(key)) return `AI se jménem „${ai.name.trim()}“ už existuje. Zvol jiné jméno.`
+    names.add(key)
+  }
+  for (const usage of AI_USAGES) {
+    if (!ids.has(config.usage[usage])) return 'Některé použití odkazuje na AI, která neexistuje – AI, která se používá, nejde smazat.'
+  }
+  return null
+}
+
+/** Která použití danou AI mají přiřazenou (AI, která se používá, nejde smazat) */
+export function usagesOfAi(config: GameAiConfig, aiId: string): AiUsage[] {
+  return AI_USAGES.filter(usage => config.usage[usage] === aiId)
+}
 /** Model z katalogu providera (`GET /api/ai/providers/:id/models`) */
 export const AiModelInfoSchema = z.object({
   id: z.string().min(1),

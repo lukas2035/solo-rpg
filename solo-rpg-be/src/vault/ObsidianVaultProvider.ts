@@ -26,6 +26,9 @@ import {
   type GameSession,
   type GameSessionInput,
   type SessionDraft,
+  type GameAiConfig,
+  defaultGameAiConfig,
+  validateGameAiConfig,
   type GameSettings,
   type GameSetup,
   type LocationInput,
@@ -2805,6 +2808,20 @@ export class ObsidianVaultProvider implements StorageProvider {
     await this.requireGameDir(name)
     return this.sessionDrafts.get(name) ?? null
   }
+  // Nastavení AI kampaně se do vaultu neukládá (vault je jen export) – drží se v paměti jako rozepsané sezení
+  private readonly gameAi = new Map<string, GameAiConfig>()
+  async getGameAi(name: string): Promise<GameAiConfig> {
+    await this.requireGameDir(name)
+    return this.gameAi.get(name) ?? defaultGameAiConfig()
+  }
+  async saveGameAi(name: string, config: GameAiConfig): Promise<GameAiConfig> {
+    await this.requireGameDir(name)
+    const problem = validateGameAiConfig(config)
+    if (problem) throw new ValidationError(problem)
+    this.gameAi.set(name, config)
+    return config
+  }
+
   async saveSessionDraft(name: string, draft: SessionDraft | null): Promise<void> {
     await this.requireGameDir(name)
     if (draft) this.sessionDrafts.set(name, draft)

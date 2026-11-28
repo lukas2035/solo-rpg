@@ -8,7 +8,6 @@ import { VaultManager } from './vault/VaultManager.js'
 import { registerGameRoutes } from './routes/games.js'
 import { registerVaultRoutes } from './routes/vault.js'
 import { registerAiRoutes } from './routes/ai.js'
-import { AiSettingsStore } from './ai/settings.js'
 import { setAiRequestRecorder } from './ai/usage.js'
 import { AiRequestLog } from './storage/AiRequestLog.js'
 import { openDatabase } from './storage/db.js'
@@ -17,8 +16,6 @@ import { PostgresProvider } from './storage/PostgresProvider.js'
 import { ObsidianExporter } from './storage/ObsidianExporter.js'
 
 const config = loadConfig()
-// Aktivní AI provider a modely zvolené v dialogu „AI provideři“ (přepisují výchozí hodnoty z .env)
-const aiSettings = await AiSettingsStore.load(config)
 
 // Úložiště: Postgres (migrace se aplikují při startu) + obrázky na disku v DATA_DIR/assets
 const database = await openDatabase(config.databaseUrl)
@@ -44,7 +41,7 @@ app.get('/api/ui-config', async (): Promise<UiConfig> => config.ui)
 
 await registerGameRoutes(app, vault, config, exporter)
 await registerVaultRoutes(app, vault, { storage, assetStore })
-await registerAiRoutes(app, config, aiSettings, aiRequestLog)
+await registerAiRoutes(app, config, aiRequestLog)
 
 // Každý požadavek na AI (i neúspěšný) do historie a jedním řádkem do logu
 setAiRequestRecorder(record => {

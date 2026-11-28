@@ -6,7 +6,8 @@ import type { StorageProvider } from '../vault/StorageProvider.js'
 import { NotFoundError } from '../vault/StorageProvider.js'
 import { proseDocToMarkdown } from '../vault/proseMarkdown.js'
 import { correctText } from './correction.js'
-import { AiError, PROVIDER_LABEL, chatCompletion, requireApiKey, type ChatMessage } from './provider.js'
+import { describeAi, requireGameAi } from './gameAi.js'
+import { AiError, chatCompletion, type ChatMessage } from './provider.js'
 
 /** Maximální počet položek v historii AI scény (nejnovější první) */
 export const MAX_PROSE_PROMPTS = 50
@@ -20,10 +21,11 @@ export const MAX_PROSE_PROMPTS = 50
  * Pokyn i odpověď se uloží do historie scény (`prosePrompts`), aby šly znovu použít / zkopírovat.
  */
 export async function runProseAi(storage: StorageProvider, config: Config, gameName: string, sceneId: string, request: ProseAiRequest, log?: Logger): Promise<ProseAiResponse> {
-  const apiKey = requireApiKey(config)
-
   const detail = await storage.getGame(gameName)
   if (!detail) throw new NotFoundError(`Hra „${gameName}“ neexistuje.`)
+  // AI přiřazená v kampani próze (pokračování i přepis)
+  const aiConfig = await storage.getGameAi(gameName)
+  const ai = requireGameAi(config, aiConfig, 'prose')
   const scene = detail.scenes.find(s => s.id === sceneId)
   if (!scene) throw new NotFoundError(`Scéna „${sceneId}“ neexistuje.`)
   if (scene.mode !== 'prose') throw new AiError(400, 'Scéna není v režimu „próza“.')
@@ -74,11 +76,11 @@ export async function runProseAi(storage: StorageProvider, config: Config, gameN
   ]
   if (config.ai.debug) {
     const dump = messages.map(m => `───── ${m.role.toUpperCase()} ─────\n${m.content}`).join('\n\n')
-    log?.info(`[AI próza/${request.mode}] provider=${PROVIDER_LABEL[config.ai.provider]} model=${config.ai.model} scéna="${scene.title}"\n${dump}`)
+    log?.info(`[AI próza/${request.mode}] ${describeAi(ai)} scéna="${scene.title}"\n${dump}`)
   }
-  const raw = await chatCompletion(config.ai.provider, messages, {
-    apiKey,
-    model: config.ai.model,
+  const raw = await chatCompletion(ai.provider, messages, {
+    apiKey: ai.apiKey,
+    model: ai.model,
     maxTokens: config.ai.maxTokens,
     temperature: config.ai.temperature,
     meta: { purpose: request.mode === 'rewrite' ? 'prose-rewrite' : 'prose', game: gameName, scene: scene.title },
@@ -86,7 +88,7 @@ export async function runProseAi(storage: StorageProvider, config: Config, gameN
   if (config.ai.debug) log?.info(`[AI próza/${request.mode}] odpověď modelu:\n${raw}`)
 
   // Jazyková korekce (je-li zapnutá); když se nepovede, zůstává původní text
-  const text = (await correctText(config, raw.trim(), { game: gameName, scene: scene.title, log })).text
+  const text = (await correctText(config, aiConfig, raw.trim(), { game: gameName, scene: scene.title, log })).text
   const prompts = addEntry(scene.prosePrompts, { mode: request.mode, prompt: request.prompt.trim(), response: text, createdAt: Date.now() })
   const updated = await storage.updateScene(gameName, sceneId, { title: scene.title, prosePrompts: prompts })
 
