@@ -672,6 +672,7 @@ export class PostgresProvider implements StorageProvider {
       rules: g.rules,
       rulesSystem: RulesSystemSchema.catch('none').parse(g.rulesSystem),
       pulseOverride: PulseOverrideSchema.catch({ tension: null, phase: null }).parse(g.pulseOverride),
+      narratorName: g.narratorName,
       proseFonts: z.array(ProseFontPresetSchema).catch([]).parse(g.proseFonts),
     }
   }
@@ -805,6 +806,7 @@ export class PostgresProvider implements StorageProvider {
           rules: settings.rules,
           rulesSystem: settings.rulesSystem,
           pulseOverride: settings.pulseOverride,
+          narratorName: settings.narratorName.trim(),
           proseFonts: settings.proseFonts,
         })
         .where(eq(games.id, snap.game.id))

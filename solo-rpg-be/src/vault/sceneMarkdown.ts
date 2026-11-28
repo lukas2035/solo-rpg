@@ -12,8 +12,9 @@ import type { StoryEntry } from '@solo-rpg/shared'
  * pokračuje na dalších řádcích.
  *
  * Postavy jsou wikilinky na soubory v `characters/` (celé jméno) s aliasem = nickname,
- * vypravěči jsou wikilinky na soubory v `narrators/`. Záznam vypravěče bez souboru
- * (starý zápis `**DM**:` / `**Vypravěč**:`) se čte jako vypravěč bez jména.
+ * vypravěči jsou wikilinky na soubory v `narrators/` s aliasem = název vypravěče kampaně
+ * (`**[[Seduction|DM]]**:` – v Obsidianu se zobrazí jednotně „DM“). Záznam vypravěče bez souboru
+ * (`**<název vypravěče kampaně>**:`, starý zápis `**DM**:` / `**Vypravěč**:`) se čte jako vypravěč bez jména.
  * Text za dvojtečkou na téže řádce = jednořádkový záznam, text od nové řádky = markdown.
  *
  * Další atributy markeru: `kind="prompt"` (jednorázový prompt hráče pro AI, hlavička `**Prompt AI**:`),
@@ -31,10 +32,12 @@ const LEGACY_NARRATOR_NAMES = new Set(['DM', NARRATOR_FALLBACK])
 /** Hlavička záznamu typu prompt (jen pro čitelnost v Obsidianu; rozhoduje atribut `kind`) */
 const PROMPT_LABEL = 'Prompt AI'
 
-/** Známí mluvčí scény: celá jména + nicknamy postav a jména vypravěčů */
+/** Známí mluvčí scény: celá jména + nicknamy postav, jména vypravěčů a název vypravěče kampaně */
 export interface SceneSpeakers {
   characters: Iterable<string>
   narrators: Iterable<string>
+  /** Název vypravěče kampaně – prostá hlavička `**Název**:` je záznam vypravěče bez souboru */
+  narratorAlias?: string
 }
 
 function escapeSpeaker(name: string): string {
@@ -59,7 +62,19 @@ export function renameSpeaker(body: string, oldName: string, newName: string, ne
   return body.replace(pattern, speakerLink(newName, newNickname))
 }
 
-export function serializeEntries(entries: StoryEntry[], nicknames: ReadonlyMap<string, string> = new Map()): string {
+/**
+ * Přepíše ve scéně hlavičky vypravěčů na nový název vypravěče kampaně: alias wikilinků vypravěčů se soubory
+ * i prostou hlavičku vypravěče bez souboru (`**Starý název**:` hned za markerem záznamu). Vrací null bez změny.
+ */
+export function renameNarratorAlias(body: string, narratorNames: Iterable<string>, oldAlias: string, newAlias: string): string | null {
+  let next = body
+  for (const name of narratorNames) next = renameSpeaker(next, name, name, newAlias) ?? next
+  const plain = new RegExp(`(<!--\\s*entry\\s[^>]*-->\\r?\\n)\\*\\*${escapeRegExp(escapeSpeaker(oldAlias))}\\*\\*:`, 'g')
+  next = next.replace(plain, (_, marker: string) => `${marker}**${escapeSpeaker(newAlias)}**:`)
+  return next === body ? null : next
+}
+
+export function serializeEntries(entries: StoryEntry[], nicknames: ReadonlyMap<string, string> = new Map(), narratorAlias?: string): string {
   return entries
     .map(entry => {
       const speaker = entry.kind === 'prompt'
@@ -67,8 +82,8 @@ export function serializeEntries(entries: StoryEntry[], nicknames: ReadonlyMap<s
         : entry.characterName !== null
           ? speakerLink(entry.characterName, nicknames.get(entry.characterName))
           : entry.narratorName
-            ? speakerLink(entry.narratorName)
-            : `**${NARRATOR_FALLBACK}**:`
+            ? speakerLink(entry.narratorName, narratorAlias)
+            : `**${narratorAlias ? escapeSpeaker(narratorAlias) : NARRATOR_FALLBACK}**:`
       const text = entry.text.trim()
       // Víceřádkový text musí začínat na nové řádce, jinak by se při čtení rozpadl na více záznamů
       const separator = entry.markdown || text.includes('\n') ? '\n' : ' '
@@ -87,7 +102,8 @@ export function parseEntries(body: string, known: SceneSpeakers = { characters: 
   const markers = [...body.matchAll(ENTRY_MARKER)]
   const characters = new Set(known.characters)
   const narrators = new Set(known.narrators)
-  const speakers = new Set([...LEGACY_NARRATOR_NAMES, ...narrators, ...characters])
+  const unnamedNarrators = new Set(known.narratorAlias ? [...LEGACY_NARRATOR_NAMES, known.narratorAlias] : LEGACY_NARRATOR_NAMES)
+  const speakers = new Set([...unnamedNarrators, ...narrators, ...characters])
   let generated = 0
 
   const pushSingle = (attrs: Record<string, string>, chunk: string) => {
@@ -106,7 +122,7 @@ export function parseEntries(body: string, known: SceneSpeakers = { characters: 
       entries.push({ ...base, characterName: null, narratorName: null, text, timestamp: base.timestamp, kind: 'prompt', markdown: text.includes('\n') || undefined })
       return
     }
-    const parsed = parseSpeaker(trimmed, characters, narrators)
+    const parsed = parseSpeaker(trimmed, characters, narrators, unnamedNarrators)
     entries.push({
       ...base,
       characterName: parsed.characterName,
@@ -161,7 +177,7 @@ interface ParsedSpeaker {
   markdown: boolean
 }
 
-function parseSpeaker(chunk: string, characters: ReadonlySet<string>, narrators: ReadonlySet<string>): ParsedSpeaker {
+function parseSpeaker(chunk: string, characters: ReadonlySet<string>, narrators: ReadonlySet<string>, unnamedNarrators: ReadonlySet<string>): ParsedSpeaker {
   const match = chunk.match(SPEAKER_LINE)
   if (!match) {
     // Bez hlavičky mluvčího – bereme jako text vypravěče
@@ -174,8 +190,8 @@ function parseSpeaker(chunk: string, characters: ReadonlySet<string>, narrators:
   const markdown = rest.startsWith('\n') || text.includes('\n')
 
   const name = (linked ?? plain ?? '').trim()
-  // Wikilink na vypravěče (pokud stejné jméno nemá i postava); prosté jméno vypravěče nebo starý zápis `DM`
+  // Wikilink na vypravěče (pokud stejné jméno nemá i postava); prosté jméno vypravěče, název vypravěče kampaně nebo starý zápis `DM`
   if (narrators.has(name) && !characters.has(name)) return { characterName: null, narratorName: name, text, markdown }
-  if (!linked && LEGACY_NARRATOR_NAMES.has(name)) return { characterName: null, narratorName: null, text, markdown }
+  if (!linked && unnamedNarrators.has(name)) return { characterName: null, narratorName: null, text, markdown }
   return { characterName: name, narratorName: null, text, markdown }
 }

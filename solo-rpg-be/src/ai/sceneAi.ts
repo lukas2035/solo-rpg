@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises'
-import type { NarrativeBrief, StoryEntry } from '@solo-rpg/shared'
+import { campaignNarratorName, type NarrativeBrief, type StoryEntry } from '@solo-rpg/shared'
 import type { FastifyBaseLogger as Logger } from 'fastify'
 import type { Config } from '../config.js'
 import { buildBriefSection } from '../director/briefPrompt.js'
@@ -42,6 +42,8 @@ export async function draftSceneReply(
 
   const narrator = detail.setup.narrators.find(n => n.name === scene.narrator) ?? null
   if (!narrator) throw new AiError(400, 'Scéna nemá vypravěče – vyber ho přes 🎭.')
+  // Vůči AI vystupuje vypravěč vždy pod jednotným názvem kampaně
+  const narratorName = campaignNarratorName(detail.setup.narratorName)
 
   const inScene = detail.setup.characters.filter(c => scene.characters.includes(c.name))
   const aiSet = new Set(scene.aiCharacters)
@@ -67,6 +69,7 @@ export async function draftSceneReply(
     defaultPrompt,
     rulesPrompt: scene.rulesInAi ? await buildRulesSection(config, detail.setup) : '',
     narrator,
+    narratorName,
     scene,
     playerCharacters,
     aiCharacters,
@@ -91,8 +94,8 @@ export async function draftSceneReply(
   })
   if (config.ai.debug) log?.info(`[AI] odpověď modelu:\n${raw}`)
 
-  // Řádky uvozené jménem předchozího vypravěče scény se uloží pod aktuálního
-  const newEntries = parseAiReply(raw, inScene, narrator, previousNarratorNames(entries, narrator))
+  // Řádky uvozené názvem vypravěče kampaně (nebo jménem dřívějšího vypravěče scény) se uloží pod aktuálního
+  const newEntries = parseAiReply(raw, inScene, narrator, [narratorName, ...previousNarratorNames(entries, narrator)])
   if (newEntries.length === 0) throw new AiError(502, 'Odpověď AI se nepodařilo převést na záznamy scény.')
   return { entries: newEntries, raw, context }
 }

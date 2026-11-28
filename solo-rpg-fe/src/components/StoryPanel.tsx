@@ -15,6 +15,8 @@ interface Character {
 interface Narrator {
   id: string
   name: string
+  /** Jméno zobrazované ve scéně (název vypravěče kampaně + jméno konkrétního vypravěče); chybí → `name` */
+  label?: string
   image: string | null
 }
 
@@ -44,6 +46,8 @@ interface StoryPanelProps {
   onEntryEdit?: (entryId: string, newText: string) => void
   /** Mluvčí, na které lze záznam přepsat klikem na jméno (postavy aktuální scény + vypravěči hry) */
   speakerOptions?: { characters: Character[]; narrators: Narrator[] }
+  /** Název vypravěče kampaně – popisek záznamu vypravěče bez souboru */
+  narratorName?: string
   /** Změna mluvčího záznamu: `{ characterId }` = postava, `{ narratorId }` = vypravěč */
   onEntrySpeakerChange?: (entryId: string, speaker: { characterId: string } | { narratorId: string }) => void
   /** Ztmavit podklad textů (při zesvětleném pozadí) */
@@ -53,7 +57,7 @@ interface StoryPanelProps {
 }
 
 const ENTRY_IMAGE_MAX_WIDTH = 140 // Zvětšená šířka pro obrázky
-/** Popisek záznamu vypravěče bez souboru */
+/** Popisek záznamu vypravěče bez souboru, když rodič nepředá název vypravěče kampaně */
 const NARRATOR_FALLBACK = 'Vypravěč'
 /** Popisek záznamu typu prompt */
 const PROMPT_LABEL = 'Prompt AI'
@@ -65,7 +69,9 @@ function aiTooltip(entry: StoryEntry, all: StoryEntry[]): string {
   return prompt ? `Text vygenerovala AI podle promptu: „${promptPreview(prompt.text)}“` : 'Text vygenerovala AI podle promptu, který už byl smazán'
 }
 
-export default function StoryPanel({ entries, allEntries = entries, onPortraitClick, onEntryDelete, onEntryEdit, speakerOptions, onEntrySpeakerChange, darkenEntries, pending }: StoryPanelProps) {
+export default function StoryPanel({ entries, allEntries = entries, onPortraitClick, onEntryDelete, onEntryEdit, speakerOptions, narratorName = NARRATOR_FALLBACK, onEntrySpeakerChange, darkenEntries, pending }: StoryPanelProps) {
+  /** Jméno vypravěče ve scéně; vypravěč bez souboru = jen název vypravěče kampaně */
+  const narratorLabel = (narrator: Narrator | null) => (narrator ? narrator.label ?? narrator.name : narratorName)
   const [aspectRatios, setAspectRatios] = useState<Record<string, number>>({})
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editText, setEditText] = useState('')
@@ -152,7 +158,7 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
           ? { name: PROMPT_LABEL, label: PROMPT_LABEL, image: null }
           : entry.character
             ? { name: entry.character.name, label: entry.character.nickname, image: entry.character.image }
-            : { name: entry.narrator?.name ?? NARRATOR_FALLBACK, label: entry.narrator?.name ?? NARRATOR_FALLBACK, image: entry.narrator?.image ?? null }
+            : { name: narratorLabel(entry.narrator), label: narratorLabel(entry.narrator), image: entry.narrator?.image ?? null }
         const speakerEditable = canChangeSpeaker && !isPrompt && !readOnly
         const editable = Boolean(onEntryEdit) && !readOnly
 
@@ -206,19 +212,19 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
                   onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setSpeakerEditId(null) } }}
                   className="mb-1 bg-black/70 border border-[var(--accent)] rounded-md px-2 py-0.5 text-sm font-semibold text-[var(--accent)] focus:outline-none"
                 >
-                  {!entry.character && !entry.narrator && <option value="">{NARRATOR_FALLBACK}</option>}
+                  {!entry.character && !entry.narrator && <option value="">{narratorName}</option>}
                   {/* Aktuální mluvčí může být mimo scénu (dočasná postava, jiný vypravěč) – nabídnout ho, aby select měl platnou hodnotu */}
                   {entry.character && !speakerOptions.characters.some(c => c.id === entry.character!.id) && (
                     <option value={`c:${entry.character.id}`}>{entry.character.nickname}</option>
                   )}
                   {entry.narrator && !speakerOptions.narrators.some(n => n.id === entry.narrator!.id) && (
-                    <option value={`n:${entry.narrator.id}`}>🎭 {entry.narrator.name}</option>
+                    <option value={`n:${entry.narrator.id}`}>🎭 {narratorLabel(entry.narrator)}</option>
                   )}
                   {speakerOptions.characters.map(c => (
                     <option key={c.id} value={`c:${c.id}`}>{c.nickname === c.name ? c.name : `${c.nickname} (${c.name})`}</option>
                   ))}
                   {speakerOptions.narrators.map(n => (
-                    <option key={n.id} value={`n:${n.id}`}>🎭 {n.name}</option>
+                    <option key={n.id} value={`n:${n.id}`}>🎭 {narratorLabel(n)}</option>
                   ))}
                 </select>
               ) : (entry.character || entry.narrator || canChangeSpeaker || isPrompt) && (

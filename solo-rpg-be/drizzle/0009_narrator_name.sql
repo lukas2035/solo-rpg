@@ -1,0 +1,1 @@
+ALTER TABLE "games" ADD COLUMN "narrator_name" text DEFAULT '' NOT NULL;

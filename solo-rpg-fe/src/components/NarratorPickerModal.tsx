@@ -1,4 +1,6 @@
 import { useEffect } from 'react'
+import { DEFAULT_NARRATOR_NAME } from '@solo-rpg/shared'
+import { inputClass, selectAll } from '../utils/forms'
 
 /** Vypravěč s portrétem převedeným na URL použitelnou v <img> */
 export interface NarratorOption {
@@ -12,6 +14,10 @@ interface NarratorPickerModalProps {
   narrators: NarratorOption[]
   /** Id aktuálního vypravěče hry; null = žádný */
   currentId: string | null
+  /** Jednotný název vypravěče kampaně (DM, Storyteller, GM…); prázdný = výchozí „Vypravěč“ */
+  narratorName: string
+  /** Změna názvu vypravěče kampaně (ukládá se s nastavením hry) */
+  onNarratorNameChange: (name: string) => void
   /** Vybere vypravěče jako aktuálního */
   onSelect: (narratorId: string) => void
   /** Otevře úpravu vypravěče */
@@ -21,8 +27,8 @@ interface NarratorPickerModalProps {
   onClose: () => void
 }
 
-/** Dialog se seznamem vypravěčů hry – výběr aktuálního, úprava a vytvoření nového */
-export default function NarratorPickerModal({ narrators, currentId, onSelect, onEdit, onCreate, onClose }: NarratorPickerModalProps) {
+/** Dialog vypravěče: jednotný název vypravěče kampaně + seznam konkrétních vypravěčů (stylů) – výběr aktuálního, úprava a vytvoření nového */
+export default function NarratorPickerModal({ narrators, currentId, narratorName, onNarratorNameChange, onSelect, onEdit, onCreate, onClose }: NarratorPickerModalProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
@@ -36,6 +42,20 @@ export default function NarratorPickerModal({ narrators, currentId, onSelect, on
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-xl font-bold text-[var(--accent)]">Vypravěč</h2>
+
+        <label className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">
+          Jméno vypravěče <span className="opacity-60">(pro celou kampaň – např. DM, Storyteller, GM; pod ním se vypravěč exportuje do AI i Obsidianu)</span>
+          <input
+            type="text"
+            value={narratorName}
+            maxLength={60}
+            onFocus={selectAll}
+            onChange={(e) => onNarratorNameChange(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+            placeholder={DEFAULT_NARRATOR_NAME}
+            className={inputClass}
+          />
+        </label>
 
         {narrators.length === 0 ? (
           <p className="text-sm text-[var(--text)] opacity-80 text-left">

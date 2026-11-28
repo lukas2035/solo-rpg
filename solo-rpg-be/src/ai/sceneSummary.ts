@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises'
-import { QuestProposalSchema, type Narrator, type Quest, type QuestProposal, type SceneSummaryResponse } from '@solo-rpg/shared'
+import { QuestProposalSchema, campaignNarratorName, type Quest, type QuestProposal, type SceneSummaryResponse } from '@solo-rpg/shared'
 import { z } from 'zod'
 import type { FastifyBaseLogger as Logger } from 'fastify'
 import type { Config } from '../config.js'
@@ -9,9 +9,6 @@ import { AiError, PROVIDER_LABEL, chatCompletion, requireApiKey, type ChatMessag
 import { formatTranscript, storyEntries } from './scenePrompt.js'
 import { proseDocToMarkdown } from '../vault/proseMarkdown.js'
 import { buildRulesSection } from './rulesPrompt.js'
-
-/** Zástupný vypravěč pro přepis, když hra žádného nemá (záznamy vypravěče se pak označí obecně) */
-const FALLBACK_NARRATOR: Narrator = { id: 'narrator', name: 'Vypravěč', description: '', aiPrompt: '', image: null }
 
 /**
  * Nechá model shrnout děj scény (stejný AI provider + model jako AI vypravěč, jiný prompt ze souboru
@@ -41,8 +38,7 @@ export async function summarizeScene(storage: StorageProvider, config: Config, g
     throw new AiError(500, `Soubor s promptem pro shrnutí scény nenalezen: ${config.ai.summaryPromptPath}`)
   }
 
-  const narrator = detail.setup.narrators.find(n => n.name === scene.narrator) ?? FALLBACK_NARRATOR
-  const characters = detail.setup.characters.filter(c => scene.characters.includes(c.name))
+  const characters =  detail.setup.characters.filter(c => scene.characters.includes(c.name))
 
   const sections: string[] = []
   const sceneLines = [`## Scéna: ${scene.title}`]
@@ -54,7 +50,7 @@ export async function summarizeScene(storage: StorageProvider, config: Config, g
   }
   if (scene.summary.trim()) sections.push(`## Dosavadní shrnutí (nahraď novým, aktualizovaným)\n${scene.summary.trim()}`)
   sections.push(formatExistingQuests(detail.quests))
-  sections.push(isProse ? `## Text scény (próza)\n${proseText}` : `## Přepis scény\n${formatTranscript(entries, characters, narrator)}`)
+  sections.push(isProse ? `## Text scény (próza)\n${proseText}` : `## Přepis scény\n${formatTranscript(entries, characters, campaignNarratorName(detail.setup.narratorName))}`)
   sections.push('## Úkol\nShrň děj této scény podle pokynů a na konec přidej JSON blok s novými questy (nebo prázdným seznamem).')
 
   const messages: ChatMessage[] = [

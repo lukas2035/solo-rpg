@@ -1,4 +1,4 @@
-import type { Character, Narrator, SceneImportAmbiguity, SceneImportResponse } from '@solo-rpg/shared'
+import { campaignNarratorName, type Character, type Narrator, type SceneImportAmbiguity, type SceneImportResponse } from '@solo-rpg/shared'
 import { ValidationError, NotFoundError } from './StorageProvider.js'
 import type { StorageProvider } from './StorageProvider.js'
 import { normalize, parseSpeakerLines, previousNarratorNames } from '../ai/scenePrompt.js'
@@ -55,7 +55,7 @@ export async function importSceneTranscript(storage: StorageProvider, gameName: 
 
   // Párovat na všechny postavy hry (přepis může zmiňovat i postavy, které ve scéně zatím nejsou)
   const ambiguousNames = new Map<string, SceneImportAmbiguity>()
-  const parsed = parseSpeakerLines(text, detail.setup.characters, narrator, previousNarratorNames(existing, narrator), {
+  const parsed = parseSpeakerLines(text, detail.setup.characters, narrator, [campaignNarratorName(detail.setup.narratorName), ...previousNarratorNames(existing, narrator)], {
     otherNarrators: detail.setup.narrators,
     unknownSpeaker: 'bold-character',
     matchCharacter: buildCharacterMatcher(detail.setup.characters, resolutions, ambiguousNames),

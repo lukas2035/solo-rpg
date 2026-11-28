@@ -1,5 +1,5 @@
 import type { Character, Faction, GameSettings, LoreEntry, Narrator, Note, ProseDoc, Quest, SceneMeta, StoryEntry, StoryLocation, StoryThread } from '@solo-rpg/shared'
-import { locationPath, proseDocToMarkdown, questProgress } from '@solo-rpg/shared'
+import { campaignNarratorName, locationPath, proseDocToMarkdown, questProgress } from '@solo-rpg/shared'
 import { THREAD_CERTAINTY_LABELS, THREAD_HORIZON_LABELS, THREAD_STATUS_LABELS, THREAD_TYPE_LABELS } from './threads'
 import { FACTION_STANCE_LABELS, FACTION_STATUS_LABELS, FACTION_TYPE_LABELS } from './factions'
 import { OBJECTIVE_STATUS_LABELS, QUEST_STATUS_LABELS, QUEST_TYPE_LABELS } from './quests'
@@ -13,7 +13,8 @@ import { LORE_KNOWLEDGE_LABELS, LORE_TRUTH_LABELS, LORE_TYPE_LABELS } from './lo
 
 export interface GameExportData {
   gameName: string
-  settings: Pick<GameSettings, 'rules'>
+  /** `narratorName` = jednotný název vypravěče kampaně – pod ním jde vypravěč do celého exportu */
+  settings: Pick<GameSettings, 'rules'> & Partial<Pick<GameSettings, 'narratorName'>>
   /**
    * Sekce o kostkách a pravidlech z BE (`GET /api/games/:game/rules-prompt` – stejný text jako dostává AI).
    * Když chybí (BE nedostupné), použije se zkrácená záložní formulace přímo z kódu.
@@ -98,12 +99,13 @@ export function proseToPlainMarkdown(doc: ProseDoc | null | undefined): string {
   return doc ? toPlainMarkdown(proseDocToMarkdown(doc, () => null)) : ''
 }
 
-function entryLine(entry: StoryEntry, characters: readonly Character[]): string {
+function entryLine(entry: StoryEntry, characters: readonly Character[], narratorName: string): string {
   // Prompty pro AI nejsou součást příběhu
   if (entry.kind === 'prompt') return ''
+  // Vypravěč vystupuje vždy pod názvem vypravěče kampaně, ať text psal kterýkoli konkrétní vypravěč
   const speaker = entry.characterName
     ? (characters.find(c => c.name === entry.characterName)?.nickname ?? entry.characterName)
-    : entry.narratorName ?? 'Vypravěč'
+    : narratorName
   const text = toPlainMarkdown(entry.text)
   // Víceřádkový markdown začíná na novém řádku pod jménem mluvčího
   return `**${toPlainMarkdown(speaker)}:**${entry.markdown || text.includes('\n') ? '\n' : ' '}${text}`
@@ -112,6 +114,7 @@ function entryLine(entry: StoryEntry, characters: readonly Character[]): string 
 export function buildGameMarkdown(data: GameExportData): string {
   const { gameName, settings, rulesPrompt, characters, narrators, scenes, selectedSceneIds, entriesByScene, proseByScene = {}, threads, factions, quests, locations, lore, notes = [], notesIncludeAll = false } = data
   const out: string[] = []
+  const narratorName = campaignNarratorName(settings.narratorName)
   const h = (level: number, title: string) => out.push(`${'#'.repeat(level)} ${toPlainMarkdown(title)}`)
 
   const ordered = [...scenes].sort((a, b) => a.order - b.order)
@@ -149,13 +152,15 @@ export function buildGameMarkdown(data: GameExportData): string {
     if (settings.rules.trim()) out.push(toPlainMarkdown(settings.rules))
   }
 
-  // ---------- vypravěči ----------
-  if (narrators.length) {
-    h(2, 'Vypravěči')
-    for (const n of narrators) {
-      h(3, n.name)
-      out.push(section([block(null, n.description), block('Styl a pravidla vypravěče', n.aiPrompt)]) || '_Bez popisu._')
-    }
+  // ---------- vypravěč ----------
+  h(2, 'Vypravěč')
+  out.push(
+    `Vypravěč kampaně se jmenuje **${toPlainMarkdown(narratorName)}** – pod tímto jménem vystupuje v přepisu všech scén.` +
+      (narrators.length ? ' V různých scénách vypráví některým z těchto stylů:' : '')
+  )
+  for (const n of narrators) {
+    h(3, `Styl: ${n.name}`)
+    out.push(section([block(null, n.description), block('Styl a pravidla vypravěče', n.aiPrompt)]) || '_Bez popisu._')
   }
 
   // ---------- postavy ----------
@@ -320,7 +325,7 @@ export function buildGameMarkdown(data: GameExportData): string {
         })()
       : (() => {
           const entries = entriesByScene[s.id] ?? []
-          return entries.length ? `**Přepis**\n\n${entries.map(e => entryLine(e, characters)).filter(Boolean).join('\n\n')}` : '_Scéna zatím nemá žádné záznamy._'
+          return entries.length ? `**Přepis**\n\n${entries.map(e => entryLine(e, characters, narratorName)).filter(Boolean).join('\n\n')}` : '_Scéna zatím nemá žádné záznamy._'
         })()
     out.push(
       section([

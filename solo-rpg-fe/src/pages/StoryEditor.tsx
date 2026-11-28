@@ -1,5 +1,6 @@
 import { useParams, useNavigate } from 'react-router-dom'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { campaignNarratorName, narratorDisplayName } from '@solo-rpg/shared'
 import type { AiReview, AiSuggestion, BriefPatch, Character, CharacterInput, DirectorState, Faction, FactionInput, FactionStance, GameSettings, GameSetup, ImageRef, LocationInput, LocationStatus, LoreEntry, LoreInput, LoreKnowledge, LoreTruth, Narrator, NarratorInput, Note, ProseAiRequest, ProseBackground, ProseDoc, ProseFont, ProseFontPreset, ProsePromptEntry, PulseOverride, Quest, QuestInput, QuestProposal, QuestStatus, RollOutcome, RulesSystem, SceneInput, SceneMeta, StoryEntry as ApiStoryEntry, StoryLocation, StoryThread, ThreadInput, ThreadStatus } from '@solo-rpg/shared'
 import { DEFAULT_PROSE_BACKGROUND, OPEN_THREAD_STATUSES, locationPath } from '@solo-rpg/shared'
 import CharacterBar from '../components/CharacterBar'
@@ -143,6 +144,10 @@ export default function StoryEditor() {
   const [rulesSystem, setRulesSystem] = useState<RulesSystem>('none')
   const [pulseOverride, setPulseOverride] = useState<PulseOverride>({ tension: null, phase: null })
   const [proseFonts, setProseFonts] = useState<ProseFontPreset[]>([])
+  /** Jednotný název vypravěče kampaně (DM, Storyteller…) – součást nastavení hry; prázdné = výchozí „Vypravěč“ */
+  const [campaignNarrator, setCampaignNarrator] = useState('')
+  /** Název, pod kterým vypravěč vystupuje v exportech a jako první část jména ve scéně */
+  const narratorLabel = campaignNarratorName(campaignNarrator)
   /** Director: puls kampaně + rozpracovaný brief, klíčované scénou (po přepnutí scény se stav předchozí nezobrazí) */
   const [directorBySceneId, setDirectorBySceneId] = useState<{ sceneId: string; state: DirectorState } | null>(null)
   const [directorBusy, setDirectorBusy] = useState(false)
@@ -341,19 +346,21 @@ export default function StoryEditor() {
       .map(e => ({
         ...e,
         character: e.character ? toDisplay(e.character) : null,
-        narrator: e.narrator ? { id: e.narrator.id, name: e.narrator.name, image: assetUrl(gameName, e.narrator.image, assetVersion) } : null,
+        narrator: e.narrator ? { id: e.narrator.id, name: e.narrator.name, label: narratorDisplayName(campaignNarrator, e.narrator.name), image: assetUrl(gameName, e.narrator.image, assetVersion) } : null,
       })),
-    [storyEntries, showAiPrompts, toDisplay, gameName, assetVersion]
+    [storyEntries, showAiPrompts, toDisplay, gameName, assetVersion, campaignNarrator]
   )
   /** Scéna má prompty pro AI (zaškrtávátko 💬 se nabízí i při vypnuté AI) */
   const hasAiPrompts = useMemo(() => storyEntries.some(e => e.kind === 'prompt'), [storyEntries])
   const displayNarrators = useMemo(
-    () => narrators.map(n => ({ id: n.id, name: n.name, description: n.description, image: assetUrl(gameName, n.image, assetVersion) })),
-    [narrators, gameName, assetVersion]
+    () => narrators.map(n => ({ id: n.id, name: n.name, label: narratorDisplayName(campaignNarrator, n.name), description: n.description, image: assetUrl(gameName, n.image, assetVersion) })),
+    [narrators, gameName, assetVersion, campaignNarrator]
   )
   /** Vypravěč aktuální scény (per scéna, nová scéna ho dědí z předchozí); null = scéna vypravěče nemá */
-  const narratorName = currentScene?.narrator ?? null
-  const currentNarrator = useMemo(() => narrators.find(n => n.name === narratorName) ?? null, [narrators, narratorName])
+  const sceneNarratorName = currentScene?.narrator ?? null
+  const currentNarrator = useMemo(() => narrators.find(n => n.name === sceneNarratorName) ?? null, [narrators, sceneNarratorName])
+  /** Jméno vypravěče zobrazované ve scéně: název vypravěče kampaně + jméno konkrétního vypravěče */
+  const currentNarratorLabel = currentNarrator ? narratorDisplayName(campaignNarrator, currentNarrator.name) : null
   const editingNarrator = useMemo(
     () => (narratorModal?.mode === 'edit' ? narrators.find(n => n.id === narratorModal.id) ?? null : null),
     [narratorModal, narrators]
@@ -509,7 +516,8 @@ export default function StoryEditor() {
     setRulesSystem(setup.rulesSystem)
     setPulseOverride(setup.pulseOverride)
     setProseFonts(setup.proseFonts)
-    const settings: GameSettings = { backgroundImage: setup.backgroundImage, rules: setup.rules, rulesSystem: setup.rulesSystem, pulseOverride: setup.pulseOverride, proseFonts: setup.proseFonts }
+    setCampaignNarrator(setup.narratorName)
+    const settings: GameSettings = { backgroundImage: setup.backgroundImage, rules: setup.rules, rulesSystem: setup.rulesSystem, pulseOverride: setup.pulseOverride, narratorName: setup.narratorName, proseFonts: setup.proseFonts }
     lastSavedSetupRef.current = JSON.stringify(settings)
   }, [])
 
@@ -550,8 +558,8 @@ export default function StoryEditor() {
   }, [gameName, resolveEntries, applySetup])
 
   const currentSettings = useMemo<GameSettings>(
-    () => ({ backgroundImage, rules, rulesSystem, pulseOverride, proseFonts }),
-    [backgroundImage, rules, rulesSystem, pulseOverride, proseFonts]
+    () => ({ backgroundImage, rules, rulesSystem, pulseOverride, narratorName: campaignNarrator.trim(), proseFonts }),
+    [backgroundImage, rules, rulesSystem, pulseOverride, campaignNarrator, proseFonts]
   )
 
   // Automatické ukládání nastavení (pozadí, pravidla) do vaultu – postavy a vypravěči mají vlastní endpointy
@@ -1194,7 +1202,7 @@ export default function StoryEditor() {
           // Prompty pro AI nejsou součást příběhu
           .filter(entry => entry.kind !== 'prompt')
           // U víceřádkového markdownu začíná text na novém řádku pod jménem mluvčího
-          .map(entry => `**${entry.character ? entry.character.nickname : entry.narrator?.name ?? 'Vypravěč'}**:${entry.markdown ? '\n' : ' '}${entry.text}`)
+          .map(entry => `**${entry.character ? entry.character.nickname : narratorLabel}**:${entry.markdown ? '\n' : ' '}${entry.text}`)
           .join('\n\n')
 
   /**
@@ -1231,7 +1239,7 @@ export default function StoryEditor() {
       )
       const markdown = buildGameMarkdown({
         gameName: detail.meta.name,
-        settings: { rules: detail.setup.rules },
+        settings: { rules: detail.setup.rules, narratorName: detail.setup.narratorName },
         rulesPrompt,
         characters: detail.setup.characters,
         narrators: detail.setup.narrators,
@@ -1702,7 +1710,7 @@ export default function StoryEditor() {
         ...resolved,
         id: `pending-${activeSuggestion.id}-${first.id}`,
         character: resolved.character ? toDisplay(resolved.character) : null,
-        narrator: resolved.narrator ? { id: resolved.narrator.id, name: resolved.narrator.name, image: assetUrl(gameName, resolved.narrator.image, assetVersion) } : null,
+        narrator: resolved.narrator ? { id: resolved.narrator.id, name: resolved.narrator.name, label: narratorDisplayName(campaignNarrator, resolved.narrator.name), image: assetUrl(gameName, resolved.narrator.image, assetVersion) } : null,
       },
       footer: (
         <AiInlineReview
@@ -1849,7 +1857,7 @@ export default function StoryEditor() {
               aiPrompts={currentScene.prosePrompts}
               onGenerateAi={handleProseAi}
               onDeleteAiPrompt={handleProseDeletePrompt}
-              speakers={[currentNarrator?.name ?? null, ...displayCharacters.map(c => c.nickname)]}
+              speakers={[narratorLabel, ...displayCharacters.map(c => c.nickname)]}
             />
           ) : (
           <>
@@ -1860,6 +1868,7 @@ export default function StoryEditor() {
             onEntryDelete={handleEntryDelete}
             onEntryEdit={handleEntryEdit}
             speakerOptions={{ characters: displayCharacters, narrators: displayNarrators }}
+            narratorName={narratorLabel}
             onEntrySpeakerChange={handleEntrySpeakerChange}
             darkenEntries={!darkBackground}
             pending={inlinePending}
@@ -1899,6 +1908,7 @@ export default function StoryEditor() {
               key={`${activeSuggestion.id}:${activeSuggestion.entries[0].id}`}
               suggestion={activeSuggestion}
               speakerOptions={{ characters: displayCharacters, narrators: displayNarrators }}
+              narratorName={narratorLabel}
               busy={aiBusy}
               onAccept={entry => void handleAcceptSuggestion(entry)}
               onReject={(reason, regenerate, prompt) => void handleRejectSuggestion(reason, regenerate, prompt)}
@@ -1913,7 +1923,7 @@ export default function StoryEditor() {
               }`}
             >
               <span className={`flex-1 ${aiBusy ? 'animate-pulse' : ''}`}>
-                {aiBusy ? `🤖 ${currentNarrator?.name ?? 'Vypravěč'} píše…` : `🤖 AI: ${aiError}`}
+                {aiBusy ? `🤖 ${currentNarratorLabel ?? narratorLabel} píše…` : `🤖 AI: ${aiError}`}
               </span>
               {aiError && currentSceneId && (
                 <button
@@ -1934,7 +1944,7 @@ export default function StoryEditor() {
           <InputArea
             characters={displayCharacters}
             showShortcutNumbers={showShortcutNumbers}
-            narratorName={currentNarrator?.name ?? null}
+            narratorName={currentNarratorLabel}
             onCreateNarrator={() => setNarratorModal({ mode: 'create' })}
             onAddEntry={handleAddEntry}
             onGenerateAi={currentScene?.ai && currentNarrator ? handleGenerateAi : undefined}
@@ -2071,7 +2081,7 @@ export default function StoryEditor() {
           sceneTitle={currentScene.title}
           characters={displayCharacters.filter(c => !c.id.startsWith('tmp-')).map(c => ({ name: c.name, nickname: c.nickname, image: c.image }))}
           settings={{ enabled: currentScene.ai, aiCharacters: currentScene.aiCharacters, aiPrompt: currentScene.aiPrompt, aiMode: currentScene.aiMode, rulesInAi: currentScene.rulesInAi, aiReview: currentScene.aiReview }}
-          narrator={currentNarrator ? { name: currentNarrator.name, image: assetUrl(gameName, currentNarrator.image, assetVersion), hasPrompt: currentNarrator.aiPrompt.trim().length > 0 } : null}
+          narrator={currentNarrator ? { name: currentNarratorLabel ?? currentNarrator.name, image: assetUrl(gameName, currentNarrator.image, assetVersion), hasPrompt: currentNarrator.aiPrompt.trim().length > 0 } : null}
           director={directorState}
           hasRules={rules.trim().length > 0}
           onSave={handleAiSettingsSave}
@@ -2089,6 +2099,8 @@ export default function StoryEditor() {
         <NarratorPickerModal
           narrators={displayNarrators}
           currentId={currentNarrator?.id ?? null}
+          narratorName={campaignNarrator}
+          onNarratorNameChange={setCampaignNarrator}
           onSelect={handleSelectNarrator}
           onEdit={(id) => setNarratorModal({ mode: 'edit', id })}
           onCreate={() => setNarratorModal({ mode: 'create' })}
@@ -2132,7 +2144,7 @@ export default function StoryEditor() {
       {/* Jednorázový prompt pro AI vypravěče */}
       {aiPromptModal !== null && currentNarrator && (
         <AiPromptModal
-          narratorName={currentNarrator.name}
+          narratorName={currentNarratorLabel ?? currentNarrator.name}
           initialPrompt={aiPromptModal}
           onSubmit={handlePromptAi}
           onClose={() => setAiPromptModal(null)}

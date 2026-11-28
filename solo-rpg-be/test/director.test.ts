@@ -30,7 +30,7 @@ function campaign(p: Partial<GameDetail> = {}): GameDetail {
     meta: { name: 'Test', createdAt: NOW, updatedAt: NOW },
     setup: {
       characters: [character('chr_klara', 'Klára Nováková'), character('chr_julia', 'Julia Kreuzová')],
-      narrators: [], backgroundImage: null, rules: '', rulesSystem: 'dnd5e', pulseOverride: NO_OVERRIDE, proseFonts: [],
+      narrators: [], backgroundImage: null, rules: '', rulesSystem: 'dnd5e', pulseOverride: NO_OVERRIDE, narratorName: '', proseFonts: [],
     },
     scenes: [scene({ id: 'scn_1', title: 'Noc', order: 1, characters: ['Klára Nováková'], location: 'Praha' })],
     threads: [

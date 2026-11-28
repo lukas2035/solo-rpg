@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { StoryEntry } from '@solo-rpg/shared'
-import { parseEntries, serializeEntries } from '../src/vault/sceneMarkdown.js'
+import { parseEntries, renameNarratorAlias, serializeEntries } from '../src/vault/sceneMarkdown.js'
 
 const known = { characters: ['Julia Kreuzová', 'Julia'], narrators: ['Kronikář'] }
 
@@ -33,5 +33,35 @@ describe('sceneMarkdown – prompt pro AI a značky AI', () => {
     const parsed = parseEntries(md, known)
     expect(parsed).toHaveLength(1)
     expect(parsed[0]).toMatchObject({ kind: 'prompt', text: '**Kronikář**: ať řekne něco temného' })
+  })
+})
+
+describe('sceneMarkdown – název vypravěče kampaně', () => {
+  const entries: StoryEntry[] = [
+    { id: '1', characterName: null, narratorName: 'Kronikář', text: 'Prší.', timestamp: 1 },
+    { id: '2', characterName: null, narratorName: null, text: 'Bez souboru.', timestamp: 2 },
+    { id: '3', characterName: 'Julia Kreuzová', text: 'Ahoj.', timestamp: 3 },
+  ]
+
+  it('vypravěč se zapíše pod názvem kampaně (alias wikilinku) a konkrétní vypravěč se při čtení zachová', () => {
+    const md = serializeEntries(entries, new Map([['Julia Kreuzová', 'Julia']]), 'Storyteller')
+    expect(md).toContain('**[[Kronikář|Storyteller]]**: Prší.')
+    expect(md).toContain('**Storyteller**: Bez souboru.')
+
+    const parsed = parseEntries(md, { ...known, narratorAlias: 'Storyteller' })
+    expect(parsed).toHaveLength(3)
+    expect(parsed[0]).toMatchObject({ characterName: null, narratorName: 'Kronikář', text: 'Prší.' })
+    expect(parsed[1]).toMatchObject({ characterName: null, text: 'Bez souboru.' })
+    expect(parsed[1].narratorName ?? null).toBeNull()
+    expect(parsed[2]).toMatchObject({ characterName: 'Julia Kreuzová' })
+  })
+
+  it('změna názvu kampaně přepíše hlavičky vypravěčů, text a postavy nechá', () => {
+    const md = serializeEntries(entries, new Map([['Julia Kreuzová', 'Julia']]), 'Storyteller')
+    const renamed = renameNarratorAlias(md, ['Kronikář'], 'Storyteller', 'DM')
+    expect(renamed).toContain('**[[Kronikář|DM]]**: Prší.')
+    expect(renamed).toContain('**DM**: Bez souboru.')
+    expect(renamed).toContain('**[[Julia Kreuzová|Julia]]**: Ahoj.')
+    expect(renameNarratorAlias(renamed!, ['Kronikář'], 'DM', 'DM')).toBeNull()
   })
 })

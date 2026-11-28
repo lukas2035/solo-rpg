@@ -55,8 +55,9 @@ export function fullName(firstName: string, lastName: string): string {
 }
 
 /**
- * Vypravěč (narrator) – nezávislý na pravidlech (D&D, VtM, Fate…). Soubor ve vaultu: `narrators/<Jméno>.md`,
- * portrét `portraits/narrators/<Jméno>.<ext>`. Ve scénách se používá `**[[Jméno]]**:`.
+ * Vypravěč (narrator) – konkrétní styl jediného vypravěče kampaně (ten má jednotný název `GameSettings.narratorName`).
+ * Soubor ve vaultu: `narrators/<Jméno>.md`, portrét `portraits/narrators/<Jméno>.<ext>`.
+ * Ve scénách se používá `**[[Jméno|Název vypravěče kampaně]]**:`.
  * Do budoucna může být napojený na AI (OpenRouter) a řídit hru.
  */
 export const NarratorSchema = z.object({
@@ -79,6 +80,29 @@ export const NarratorInputSchema = z.object({
   image: ImageRefSchema.optional(),
 })
 export type NarratorInput = z.infer<typeof NarratorInputSchema>
+
+/** Název vypravěče kampaně, dokud si ho hráč nenastaví (`GameSettings.narratorName` prázdné) */
+export const DEFAULT_NARRATOR_NAME = 'Vypravěč'
+
+/**
+ * Jednotný název vypravěče kampaně (DM, Storyteller, GM…) – pod ním jde vypravěč do AI, Obsidianu i všech exportů,
+ * bez ohledu na to, který konkrétní vypravěč (styl) text napsal.
+ */
+export function campaignNarratorName(narratorName: string | null | undefined): string {
+  return narratorName?.trim() || DEFAULT_NARRATOR_NAME
+}
+
+/**
+ * Jméno vypravěče zobrazované ve scéně: název vypravěče kampaně, mezera, jméno konkrétního vypravěče (`DM Seduction`).
+ * Konkrétní jméno, které názvem kampaně už začíná (`DM`, `DM seduction`), se nezdvojuje.
+ */
+export function narratorDisplayName(narratorName: string | null | undefined, specificName: string | null | undefined): string {
+  const campaign = campaignNarratorName(narratorName)
+  const specific = specificName?.trim() ?? ''
+  if (!specific) return campaign
+  const [c, s] = [campaign.toLocaleLowerCase('cs'), specific.toLocaleLowerCase('cs')]
+  return s === c || s.startsWith(`${c} `) ? specific : `${campaign} ${specific}`
+}
 
 /**
  * Systém pravidel pro rules adapter Directoru: abstraktní obtížnost 1–5 se překládá na konkrétní hodnotu systému
@@ -191,6 +215,11 @@ export type ProseImageDeleteResponse = z.infer<typeof ProseImageDeleteResponseSc
 /** Nastavení hry bez postav a vypravěčů (ti mají vlastní CRUD endpointy) */
 export const GameSettingsSchema = z.object({
   backgroundImage: ImageRefSchema,
+  /**
+   * Jednotný název vypravěče kampaně (DM, Storyteller, GM…; frontmatter `narratorName`) – viz `campaignNarratorName`.
+   * Prázdné = výchozí „Vypravěč“. Jednotliví vypravěči (`narrators`) jsou jen jeho styly.
+   */
+  narratorName: z.string().trim().max(60).default(''),
   /** Popis herních pravidel běžících pod příběhem (VtM 5e, D&D 5e, Fate…; markdown, tělo `game.md` za `<!-- rules -->`); prázdné = bez pravidel */
   rules: z.string().max(20000),
   /** Systém pravidel pro překlad obtížnosti v briefu Directoru; frontmatter `rulesSystem` */

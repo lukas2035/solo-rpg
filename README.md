@@ -76,7 +76,11 @@ AI_PROMPT_PATH=prompts/scene-prompt.md   # výchozí prompt pro vedení scény (
 - 🤖 v horním pásu otevře nastavení AI pro **aktuální scénu**: zapnutí, rozdělení postav scény na „hraju já“ / „hraje AI“,
   volitelný **doplňující popis situace** (shrnutí jen pro AI, vloží se za popis scény) a tlačítko „Nechat AI pokračovat“.
   Ukládá se do frontmatteru scény (`ai`, `aiCharacters`, `aiPrompt`); nová scéna dědí z poslední zapnutí a AI postavy (ne popis).
-- Odpovídá vždy **vypravěč aktuální scény** (🎭; ukládá se per scéna, nová scéna ho dědí z předchozí). Každý vypravěč má vedle popisu i vlastní **AI prompt** (v souboru za značkou
+- Kampaň má **jednoho vypravěče s jedním jménem** (🎭 → políčko „Jméno vypravěče“: DM, Storyteller, GM…; výchozí „Vypravěč“).
+  Pod tímto jménem jde vypravěč do AI, do Obsidianu i do všech exportů. Jednotliví vypravěči v seznamu pod ním jsou jen
+  jeho **styly** – ve hrané scéně se zobrazí jako „Jméno vypravěče + jméno stylu“ (např. `DM Seduction`) s portrétem stylu;
+  styl, jehož jméno názvem vypravěče už začíná (`DM`, `DM seduction`), se nezdvojuje. V próze se vkládá jen jméno vypravěče.
+- Odpovídá vždy **vypravěč (styl) aktuální scény** (🎭; ukládá se per scéna, nová scéna ho dědí z předchozí). Každý má vedle popisu i vlastní **AI prompt** (v souboru za značkou
   `<!-- ai-prompt -->`), který se připojí na konec požadavku.
 - Požadavek = `prompts/scene-prompt.md` (system) + postavy hráče a AI s popisy + popis scény + celý dosavadní průběh scény
   (formát jako 📋 kopírování) + prompt vypravěče. Odpověď ve tvaru `Jméno: text` se rozparsuje na záznamy a uloží do scény.
@@ -129,7 +133,7 @@ vault/
     ├── game.md              # nastavení hry (frontmatter) + volné poznámky
     ├── sessions.md          # herní sezení (stopky): souhrn + blok na sezení (začátek, konec, délka v s, zábavnost, popis)
     ├── characters/<Celé jméno>.md  # jedna postava (PC i NPC) = jeden soubor (frontmatter + markdown poznámky)
-    ├── narrators/<Jméno>.md  # vypravěči (narrator) – jméno + markdown popis; vypravěč scény je ve frontmatteru scény (`narrator: [[Jméno]]`)
+    ├── narrators/<Jméno>.md  # vypravěči (styly jediného vypravěče kampaně) – jméno + markdown popis; styl scény je ve frontmatteru scény (`narrator: [[Jméno]]`)
     ├── threads/<Název>.md   # dějové nitě (threads) – otevřené komplikace, hrozby, záhady… (frontmatter + markdown popis)
     ├── factions/<Název>.md  # frakce – organizace ve světě (frontmatter + markdown popis, tajemství za `<!-- secrets -->`)
     ├── locations/<Název>.md # lokace – hierarchická místa světa (`parentLocation`), popis + tajemství za `<!-- secrets -->`
@@ -154,15 +158,16 @@ Shrnutí děje scény (ručně nebo od AI) – co se stalo, klíčové body, ote
 **[[Aria Stormwind|Aria]]**: Jednořádková replika postavy.
 
 <!-- entry id="1700000000001" ts="1700000000001" -->
-**[[Kronikář]]**:
+**[[Kronikář|DM]]**:
 Víceřádkový markdown vypravěče.
 ```
 
 Postavy jsou wikilinky na soubory v `characters/` (celé jméno) s aliasem = nickname, vypravěči wikilinky na soubory
-v `narrators/`. Můžeš dopisovat záznamy
+v `narrators/` s aliasem = jméno vypravěče kampaně (`narratorName` v `game.md`) – v Obsidianu se tak všude zobrazí
+jednotně (např. „DM“), odkaz přitom vede na konkrétní styl. Můžeš dopisovat záznamy
 i ručně v Obsidianu (`**[[Celé jméno]]**: text` nebo `**Nickname**: text`) – aplikace změnu souborů zaznamená
 (BE sleduje složku hry) a nabídne tlačítko „Načíst aktuální stav“.
-Soubor scény bez značky `<!-- entries -->` se čte celý jako záznamy (starý formát); záznamy `**DM**:` / `**Vypravěč**:`
+Soubor scény bez značky `<!-- entries -->` se čte celý jako záznamy (starý formát); záznamy `**DM**:` / `**Vypravěč**:` / `**<jméno vypravěče kampaně>**:`
 se čtou jako vypravěč bez souboru.
 Nová hra nemá žádného vypravěče – vytvoří se tlačítkem „Zadat vypravěče“ (bez vypravěče nelze psát jeho text).
 Starší hry s `dm` v `game.md` se při otevření automaticky převedou na soubor v `narrators/`.

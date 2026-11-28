@@ -263,12 +263,14 @@ describe('vypravěči a setup', () => {
     expect((await storage.listScenes(G)).find(s => s.id === inherited.id)!.narrator).toBe('Vypravěčka')
 
     const noPulse = { tension: null, phase: null }
-    const setup = await storage.saveSetup(G, { backgroundImage: 'https://x/bg.png', rules: 'VtM', rulesSystem: 'vtm5e', pulseOverride: { tension: 7, phase: null }, proseFonts: [] })
+    const setup = await storage.saveSetup(G, { backgroundImage: 'https://x/bg.png', rules: 'VtM', rulesSystem: 'vtm5e', pulseOverride: { tension: 7, phase: null }, narratorName: ' Storyteller ', proseFonts: [] })
+    expect(setup.narratorName).toBe('Storyteller')
+    expect((await storage.getGame(G))!.setup.narratorName).toBe('Storyteller')
     expect(setup.backgroundImage).toBe('https://x/bg.png')
     expect(setup.rules).toBe('VtM')
     expect(setup.rulesSystem).toBe('vtm5e')
     expect(setup.pulseOverride).toEqual({ tension: 7, phase: null })
-    await storage.saveSetup(G, { backgroundImage: null, rules: '', rulesSystem: 'none', pulseOverride: noPulse, proseFonts: [] })
+    await storage.saveSetup(G, { backgroundImage: null, rules: '', rulesSystem: 'none', pulseOverride: noPulse, narratorName: '', proseFonts: [] })
 
     await storage.deleteNarrator(G, n.id)
     expect((await storage.listScenes(G)).filter(s => s.narrator !== null)).toEqual([])

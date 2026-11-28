@@ -12,16 +12,22 @@ import type { ChatMessage } from './types.js'
  *  3. popis scény (+ volitelný doplňující popis situace ze scény `aiPrompt`)
  *  3b. kontext kampaně vybraný `narrative/contextBuilder.ts` (shrnutí předchozích scén, lokace, questy, nitě, frakce, lore, tajemství)
  *  4. dosavadní průběh scény ve formátu „kopírovat do schránky“ (`**Jméno**: text`), ořezaný na rozpočet tokenů od nejstarších
- *  5. doplňkový prompt aktuálního vypravěče
+ *  5. doplňkový prompt aktuálního vypravěče (stylu)
  *  6. důvody odmítnutí předchozích návrhů ve scéně (jsou-li)
  * Odpověď modelu = řádky `Jméno: text`, které se převedou na záznamy scény.
+ *
+ * Vypravěč vystupuje vůči AI vždy pod jednotným názvem kampaně (`narratorName` – DM, Storyteller…), ať text psal
+ * kterýkoli konkrétní vypravěč; ten do promptu přispívá jen svými pokyny (`aiPrompt`).
  */
 
 export interface ScenePromptContext {
   defaultPrompt: string
   /** Sekce o kostkách a pravidlech (viz `rulesPrompt.ts`); prázdná = nepřipojí se nic */
   rulesPrompt?: string
+  /** Konkrétní vypravěč scény – do promptu jdou jen jeho pokyny (`aiPrompt`) */
   narrator: Narrator
+  /** Jednotný název vypravěče kampaně (`campaignNarratorName`) – pod ním vypravěč vystupuje v promptu i přepisu */
+  narratorName: string
   scene: SceneMeta
   /** Postavy scény hrané hráčem */
   playerCharacters: Character[]
@@ -43,23 +49,23 @@ export interface ScenePromptContext {
 /** Jen repliky příběhu – záznamy typu `prompt` (jednorázové pokyny pro AI) do přepisu nepatří */
 export const storyEntries = (entries: StoryEntry[]) => entries.filter(e => e.kind !== 'prompt')
 
-/** Zobrazované jméno mluvčího – stejné jako v exportu do schránky (nickname postavy / jméno vypravěče) */
 export const normalize = (s: string) => s.trim().toLocaleLowerCase('cs')
 
-function speakerLabel(entry: StoryEntry, characters: Character[], narrator: Narrator): string {
-  if (entry.characterName === null) return entry.narratorName ?? narrator.name
+/** Zobrazované jméno mluvčího – stejné jako v exportu do schránky (nickname postavy / název vypravěče kampaně) */
+function speakerLabel(entry: StoryEntry, characters: Character[], narratorName: string): string {
+  if (entry.characterName === null) return narratorName
   const character = characters.find(c => c.name === entry.characterName)
   return character?.nickname ?? entry.characterName
 }
 
 /** Průběh scény ve stejném formátu jako tlačítko „Zkopírovat příběh jako Markdown“ */
-export function formatTranscript(entries: StoryEntry[], characters: Character[], narrator: Narrator): string {
+export function formatTranscript(entries: StoryEntry[], characters: Character[], narratorName: string): string {
   return storyEntries(entries)
-    .map(entry => `**${speakerLabel(entry, characters, narrator)}**:${entry.markdown ? '\n' : ' '}${entry.text}`)
+    .map(entry => `**${speakerLabel(entry, characters, narratorName)}**:${entry.markdown ? '\n' : ' '}${entry.text}`)
     .join('\n\n')
 }
 
-/** Jména jiných vypravěčů, pod kterými jsou v přepisu záznamy (po přepnutí vypravěče uprostřed scény) */
+/** Jména jiných vypravěčů, kteří mají ve scéně záznamy (po přepnutí vypravěče uprostřed scény) – parser je bere jako aktuálního */
 export function previousNarratorNames(entries: StoryEntry[], narrator: Narrator): string[] {
   const current = normalize(narrator.name)
   const names = new Map<string, string>()
@@ -78,18 +84,11 @@ function characterBlock(character: Character): string {
 }
 
 export function buildMessages(ctx: ScenePromptContext): ChatMessage[] {
-  const { narrator, scene, playerCharacters, aiCharacters } = ctx
+  const { narrator, narratorName, scene, playerCharacters, aiCharacters } = ctx
   const entries = storyEntries(ctx.entries)
   const sections: string[] = []
 
-  const narratorLines = [`## Vypravěč\nŘádky vypravěče uvozuj přesně jménem: \`${narrator.name}:\``]
-  const previousNames = previousNarratorNames(entries, narrator)
-  if (previousNames.length) {
-    narratorLines.push(
-      `Dřívější řádky vypravěče uvozené ${previousNames.map(n => `\`${n}:\``).join(', ')} patří předchozím vypravěčům – jejich obsah platí, ale odteď píšeš výhradně jako \`${narrator.name}\`.`
-    )
-  }
-  sections.push(narratorLines.join('\n'))
+  sections.push(`## Vypravěč\nŘádky vypravěče uvozuj přesně jménem: \`${narratorName}:\``)
 
   sections.push(
     `## Postavy hráče (za ty NIKDY nemluv)\n${playerCharacters.length ? playerCharacters.map(characterBlock).join('\n') : '- (žádné)'}`
@@ -109,11 +108,11 @@ export function buildMessages(ctx: ScenePromptContext): ChatMessage[] {
 
   const allCharacters = [...playerCharacters, ...aiCharacters]
   const cutoff = ctx.transcriptBudgetTokens ? transcriptCutoff(entries.map(e => e.text), ctx.transcriptBudgetTokens) : 0
-  const transcript = formatTranscript(entries.slice(cutoff), allCharacters, narrator)
+  const transcript = formatTranscript(entries.slice(cutoff), allCharacters, narratorName)
   const transcriptNote = cutoff > 0 ? `(starších ${cutoff} záznamů vynecháno – viz shrnutí výše)\n\n` : ''
   sections.push(`## Dosavadní průběh scény\n${transcriptNote}${transcript || '(scéna zatím nezačala – uveď ji úvodním popisem)'}`)
 
-  if (narrator.aiPrompt.trim()) sections.push(`## Pokyny vypravěče „${narrator.name}“\n${narrator.aiPrompt.trim()}`)
+  if (narrator.aiPrompt.trim()) sections.push(`## Pokyny vypravěče „${narratorName}“\n${narrator.aiPrompt.trim()}`)
 
   const reasons = (ctx.rejectedReasons ?? []).map(r => r.trim()).filter(Boolean)
   if (reasons.length) {
@@ -167,8 +166,8 @@ export interface ParseSpeakerLinesOptions {
 
 /**
  * Převede text ve tvaru řádků `Jméno: text` (volitelně `**Jméno**:` / `**Jméno:**`) na záznamy scény. Známí mluvčí =
- * vypravěč (jméno, obecná označení i `narratorAliases` – jména předchozích vypravěčů ze scény, vždy se uloží pod
- * aktuálního), další vypravěči hry (`otherNarrators`) a postavy scény (celé jméno i nickname). Text před prvním mluvčím
+ * vypravěč (jméno, obecná označení i `narratorAliases` – název vypravěče kampaně a jména předchozích vypravěčů ze scény,
+ * vždy se uloží pod aktuálního), další vypravěči hry (`otherNarrators`) a postavy scény (celé jméno i nickname). Text před prvním mluvčím
  * a řádky bez mluvčího navazují na předchozí záznam (víceřádkový markdown). Neznámé jméno viz `unknownSpeaker`.
  */
 export function parseSpeakerLines(raw: string, characters: Character[], narrator: Narrator, narratorAliases: string[] = [], options: ParseSpeakerLinesOptions = {}): StoryEntry[] {

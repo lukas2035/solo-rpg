@@ -31,6 +31,8 @@ export const games = pgTable(
     rulesSystem: text('rules_system').notNull().default('none'),
     /** Ruční korekce pulsu kampaně (GameSettings.pulseOverride) */
     pulseOverride: jsonb('pulse_override').notNull().default({ tension: null, phase: null }),
+    /** Jednotný název vypravěče kampaně (GameSettings.narratorName); prázdné = výchozí „Vypravěč“ */
+    narratorName: text('narrator_name').notNull().default(''),
     /** Knihovna písem prózy kampaně (GameSettings.proseFonts – pole ProseFontPreset) */
     proseFonts: jsonb('prose_fonts').notNull().default([]),
     /** Rozepsané herní sezení (SessionDraft – historie stopek, hodnocení, popis); null = žádné */

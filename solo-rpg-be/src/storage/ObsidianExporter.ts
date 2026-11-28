@@ -114,6 +114,7 @@ export class ObsidianExporter {
       rules: detail.setup.rules,
       rulesSystem: detail.setup.rulesSystem,
       pulseOverride: detail.setup.pulseOverride,
+      narratorName: detail.setup.narratorName,
       proseFonts: detail.setup.proseFonts,
     })
   }

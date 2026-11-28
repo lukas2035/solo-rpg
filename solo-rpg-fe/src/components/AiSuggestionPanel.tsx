@@ -12,12 +12,16 @@ interface SpeakerCharacter {
 interface SpeakerNarrator {
   id: string
   name: string
+  /** Jméno zobrazované ve scéně (název vypravěče kampaně + jméno konkrétního vypravěče); chybí → `name` */
+  label?: string
 }
 
 interface AiSuggestionPanelProps {
   suggestion: AiSuggestion
   /** Postavy aktuální scény + vypravěči hry, na které lze repliku přepsat */
   speakerOptions: { characters: SpeakerCharacter[]; narrators: SpeakerNarrator[] }
+  /** Název vypravěče kampaně – popisek repliky vypravěče bez souboru */
+  narratorName?: string
   /** Probíhá accept/reject/regenerace */
   busy: boolean
   /** Přijetí aktuální (první zbývající) repliky – `last` = byla poslední, návrh je tím vyřízen */
@@ -37,7 +41,7 @@ const speakerValue = (entry: StoryEntry) => (entry.characterName !== null ? `c:$
  * se zahodí; důvod jde do dalšího pokusu) / Zkusit znovu (AI pokračuje od tohoto místa).
  * Stav editace žije v komponentě – rodič ji remountuje přes `key` z id návrhu a id repliky.
  */
-export default function AiSuggestionPanel({ suggestion, speakerOptions, busy, onAccept, onReject, darken }: AiSuggestionPanelProps) {
+export default function AiSuggestionPanel({ suggestion, speakerOptions, narratorName = 'Vypravěč', busy, onAccept, onReject, darken }: AiSuggestionPanelProps) {
   const [entry, setEntry] = useState<StoryEntry>(suggestion.entries[0])
   const [editing, setEditing] = useState(false)
   const [rejecting, setRejecting] = useState(false)
@@ -58,7 +62,10 @@ export default function AiSuggestionPanel({ suggestion, speakerOptions, busy, on
   const remaining = total - 1
   const edited = JSON.stringify(entry) !== JSON.stringify(suggestion.entries[0])
   const speakerLabel = (e: StoryEntry) => {
-    if (e.characterName === null) return e.narratorName ?? 'Vypravěč'
+    if (e.characterName === null) {
+      const narrator = speakerOptions.narrators.find(n => n.name === e.narratorName)
+      return narrator ? narrator.label ?? narrator.name : e.narratorName ?? narratorName
+    }
     return speakerOptions.characters.find(c => c.name === e.characterName)?.nickname ?? e.characterName
   }
   const knownSpeaker = (e: StoryEntry) =>
@@ -148,7 +155,7 @@ export default function AiSuggestionPanel({ suggestion, speakerOptions, busy, on
                 {!knownSpeaker(entry) && <option value={speakerValue(entry)}>{speakerLabel(entry)} (neznámý)</option>}
                 {speakerOptions.narrators.map(n => (
                   <option key={`n:${n.id}`} value={`n:${n.name}`}>
-                    🎭 {n.name}
+                    🎭 {n.label ?? n.name}
                   </option>
                 ))}
                 {speakerOptions.characters.map(c => (

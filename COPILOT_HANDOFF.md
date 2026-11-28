@@ -124,7 +124,7 @@ vault/<Název hry>/
                           situace jen pro AI; null když prázdný, nedědí se do nové scény), aiReview (`panel` | `inline` | `auto` – způsob schvalování textů
                           od AI; zapisuje se jen jiná hodnota než `panel`, dědí se do nové scény), createdAt, updatedAt
                           tělo: markdown popis scény, pak značka `<!-- entries -->`, pak záznamy
-                          záznamy: <!-- entry id="..." ts="..." --> + **[[Celé jméno|nickname]]**: text  |  **[[Jméno vypravěče]]**:\n víceřádkový text
+                          záznamy: <!-- entry id="..." ts="..." --> + **[[Celé jméno|nickname]]**: text  |  **[[Jméno vypravěče|jméno vypravěče kampaně]]**:\n víceřádkový text
                           volitelné atributy markeru: `ai="1"` (text vygenerovala AI), `prompt="<id>"` (id promptu hráče, podle kterého AI psala),
                           `kind="prompt"` = jednorázový pokyn hráče pro AI (bez mluvčího, hlavička `**Prompt AI**:`; do AI přepisu ani exportu nejde)
                           (soubor bez značky = starý formát, celé tělo jsou záznamy; `**DM**:`/`**Vypravěč**:` = vypravěč bez souboru)
@@ -147,6 +147,15 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
 - V UI (pás, taby, repliky) se zobrazuje nickname.
 
 ### Vypravěči (FE)
+- **Jeden vypravěč kampaně, jedno jméno** (`GameSettings.narratorName`; Postgres `games.narrator_name`, vault `game.md narratorName`;
+  prázdné = „Vypravěč“, helper `campaignNarratorName` ve shared). První políčko v `NarratorPickerModal`, ukládá se setup autosavem.
+  Pod tímto jménem jde vypravěč **všude ven**: AI prompt + přepis (`scenePrompt.ts`), shrnutí scény, 📋 kopie, textový export
+  (`exportGame.ts`), Obsidian (`**[[Styl|DM]]**:` – alias wikilinku; `saveSetup` vaultu při změně jména přepíše hlavičky scén přes
+  `renameNarratorAlias`), próza (Alt+0 vloží `DM: `). `Narrator` = jen **styl** (portrét, popis, AI prompt); `StoryEntry.narratorName`
+  dál drží jméno stylu. Ve hrané scéně (StoryPanel, tab v InputArea, návrh AI, dialog 🤖) se zobrazuje `narratorDisplayName` =
+  „jméno kampaně + jméno stylu“ (`DM Seduction`) + portrét stylu; styl, jehož jméno jménem kampaně už začíná, se nezdvojuje
+  (`DM`, `DM seduction` – rozhodnutí Lukáše, data se nepřejmenovávají). Parser AI odpovědi / importu bere jméno kampaně jako
+  alias aktuálního vypravěče.
 - 🎭 v pásu otevře `NarratorPickerModal`: seznam vypravěčů hry (portrét, jméno, první řádek popisu), klik = vybrat
   vypravěče **aktuální scény** (`SceneMeta.narrator`, `StoryEditor.setSceneNarrator` = optimistický PATCH scény; nová scéna
   dědí z předchozí), ✏️ = upravit, „+ Nový vypravěč“ → `NarratorModal` (jméno, markdown
@@ -294,8 +303,9 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   `scenePrompt.ts` (`buildMessages` – system = soubor promptu, user = Vypravěč → Postavy hráče → Postavy AI (s `notes`) →
   Scéna (title, location, description) → volitelně „Doplňující popis situace“ (`scene.aiPrompt`) → Dosavadní průběh (`formatTranscript`, stejný formát jako 📋 export: `**Nick**: text`,
   víceřádkové `**Jméno**:\ntext`) → Pokyny vypravěče (`aiPrompt`) → Úkol; `parseAiReply` – řádky `Jméno: text` i `**Jméno**:`,
-  vypravěč = jeho jméno, Narrator/Vypravěč/GM/DM/Storyteller nebo jméno předchozího vypravěče scény (`previousNarratorNames`
-  z `entries.narratorName`; sekce Vypravěč v promptu na přepnutí upozorní, parser tyto řádky uloží pod aktuálního vypravěče),
+  vypravěč = jméno vypravěče kampaně (jediné jméno, které AI v promptu i přepisu vidí), Narrator/Vypravěč/GM/DM/Storyteller nebo
+  jméno některého stylu ze scény (`previousNarratorNames` z `entries.narratorName` – jen tolerance parseru, prompt už žádná další
+  jména vypravěče nezmiňuje; řádky se uloží pod aktuálního vypravěče),
   postava podle celého jména či nicku, řádky bez mluvčího =
   pokračování (markdown), code fence se odstraní, „neznámé jméno“ jen ≤ 3 slova bez uvozovek, jinak pokračování),
   `sceneAi.ts` (`draftSceneReply`: getGame → aktuální vypravěč (400 bez něj) → postavy scény rozdělené podle `aiCharacters`

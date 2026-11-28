@@ -40,7 +40,7 @@ function campaign(): GameDetail {
     setup: {
       characters: [character('chr_klara', 'Klára Nováková'), character('chr_julia', 'Julia Kreuzová'), character('chr_marek', 'Marek Horák', 'Starý přítel Kláry.')],
       narrators: [narrator],
-      backgroundImage: null, rules: '', rulesSystem: 'none', pulseOverride: { tension: null, phase: null }, proseFonts: [],
+      backgroundImage: null, rules: '', rulesSystem: 'none', pulseOverride: { tension: null, phase: null }, narratorName: '', proseFonts: [],
     },
     scenes: [
       scene({ id: 'scn_1', title: 'Úvod', order: 1, summary: 'Klára přijela do Prahy.' }),
@@ -173,6 +173,7 @@ describe('buildMessages s kontextem', () => {
   const base = {
     defaultPrompt: 'SYSTEM',
     narrator,
+    narratorName: 'DM',
     scene: detail.scenes[2],
     playerCharacters: [detail.setup.characters[0]],
     aiCharacters: [detail.setup.characters[1]],
@@ -197,6 +198,16 @@ describe('buildMessages s kontextem', () => {
     const [, user] = buildMessages(base)
     expect(user.content).not.toContain('## Odmítnuté')
     expect(user.content).not.toContain('vynecháno')
+  })
+
+  it('vypravěč vystupuje pod jednotným názvem kampaně, ne pod jménem konkrétního vypravěče', () => {
+    const entries = [...base.entries, { id: '3', characterName: null, narratorName: 'Jiný styl', text: 'Kroky.', timestamp: 3 }]
+    const [, user] = buildMessages({ ...base, entries })
+    expect(user.content).toContain('uvozuj přesně jménem: `DM:`')
+    expect(user.content).toContain('**DM**: Ticho.')
+    expect(user.content).toContain('**DM**: Kroky.')
+    expect(user.content).not.toContain(`**${narrator.name}**`)
+    expect(user.content).not.toContain('Jiný styl')
   })
 
   it('ořízne přepis na rozpočet a napíše, kolik záznamů vynechal', () => {

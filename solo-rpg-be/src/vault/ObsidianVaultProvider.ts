@@ -3,6 +3,7 @@ import path from 'node:path'
 import matter from 'gray-matter'
 import { z } from 'zod'
 import {
+  campaignNarratorName,
   AiReviewSchema,
   DEFAULT_PROSE_BACKGROUND,
   PROSE_FONT_LIGHT,
@@ -84,7 +85,7 @@ import {
   safeFileName,
   writeFileAtomic,
 } from './fsUtils.js'
-import { parseEntries, renameSpeaker, serializeEntries } from './sceneMarkdown.js'
+import { parseEntries, renameNarratorAlias, renameSpeaker, serializeEntries } from './sceneMarkdown.js'
 import { proseDocToMarkdown } from './proseMarkdown.js'
 import { legacyProsePrompts } from '../storage/kinds.js'
 import { parseSessions, serializeSessions, sessionId } from './sessionsMarkdown.js'
@@ -427,8 +428,15 @@ export class ObsidianVaultProvider implements StorageProvider {
         tension: typeof file.data.pulseTension === 'number' ? file.data.pulseTension : null,
         phase: file.data.pulsePhase ?? null,
       }),
+      narratorName: typeof file.data.narratorName === 'string' ? file.data.narratorName.trim() : '',
       proseFonts: z.array(ProseFontPresetSchema).catch([]).parse(file.data.proseFonts ?? []),
     }
+  }
+
+  /** Název vypravěče kampaně – alias wikilinků vypravěčů v hlavičkách záznamů scén */
+  private async narratorAlias(dir: string): Promise<string> {
+    const value = (await this.readGameFile(dir))?.data.narratorName
+    return campaignNarratorName(typeof value === 'string' ? value : null)
   }
 
   private async touchGame(dir: string, mutate?: (file: GameFile) => void): Promise<void> {
@@ -839,8 +847,9 @@ export class ObsidianVaultProvider implements StorageProvider {
 
   /** Po přejmenování vypravěče přepsat hlavičky mluvčího a frontmatter `narrator` ve všech scénách. */
   private async renameNarratorInScenes(dir: string, oldName: string, newName: string): Promise<void> {
+    const alias = await this.narratorAlias(dir)
     for (const scene of await this.readScenes(dir)) {
-      const body = renameSpeaker(scene.body, oldName, newName, newName)
+      const body = renameSpeaker(scene.body, oldName, newName, alias)
       const linked = nameKey(parseLink(scene.data.narrator) ?? '') === nameKey(oldName)
       if (body === null && !linked) continue
       const data = linked ? { ...scene.data, narrator: `[[${newName}]]` } : scene.data
@@ -944,6 +953,7 @@ export class ObsidianVaultProvider implements StorageProvider {
   async saveSetup(name: string, settings: GameSettings): Promise<GameSetup> {
     const dir = await this.requireGameDir(name)
     const narrators = await this.readNarrators(dir)
+    const previousAlias = await this.narratorAlias(dir)
     await this.touchGame(dir, file => {
       file.data.background = settings.backgroundImage
       // Vypravěč je dnes per scéna – `narrator` v game.md zůstává jen jako fallback pro staré scény bez vlastního klíče
@@ -957,12 +967,24 @@ export class ObsidianVaultProvider implements StorageProvider {
       else file.data.pulseTension = settings.pulseOverride.tension
       if (settings.pulseOverride.phase === null) delete file.data.pulsePhase
       else file.data.pulsePhase = settings.pulseOverride.phase
+      // Název vypravěče kampaně – prázdný (výchozí) se nezapisuje
+      if (settings.narratorName.trim()) file.data.narratorName = settings.narratorName.trim()
+      else delete file.data.narratorName
       // Knihovna písem prózy – prázdná se nezapisuje
       if (settings.proseFonts.length === 0) delete file.data.proseFonts
       else file.data.proseFonts = settings.proseFonts
       // Poznámky hráče v těle zůstávají, mění se jen sekce pravidel
       file.body = joinGameBody(splitGameBody(file.body).notes, settings.rules)
     })
+    // Změna názvu vypravěče kampaně → přepsat hlavičky vypravěčů ve všech scénách
+    const alias = campaignNarratorName(settings.narratorName)
+    if (alias !== previousAlias) {
+      const names = narrators.map(n => n.narrator.name)
+      for (const scene of await this.readScenes(dir)) {
+        const body = renameNarratorAlias(scene.body, names, previousAlias, alias)
+        if (body !== null) await writeFileAtomic(path.join(dir, SCENE_DIR, scene.fileName), matter.stringify(body, scene.data))
+      }
+    }
     const characters = await this.readCharacters(dir)
     const file = await this.readGameFile(dir)
     return this.setupFromGameFile(file!, characters.map(c => c.character), narrators.map(n => n.narrator))
@@ -1415,6 +1437,7 @@ export class ObsidianVaultProvider implements StorageProvider {
     return parseEntries(scene.entriesBody, {
       characters: characters.flatMap(c => [c.character.name, c.character.nickname]),
       narrators: narrators.map(n => n.narrator.name),
+      narratorAlias: await this.narratorAlias(dir),
     })
   }
 
@@ -1426,7 +1449,7 @@ export class ObsidianVaultProvider implements StorageProvider {
     const nicknames = new Map(characters.map(c => [c.character.name, c.character.nickname]))
 
     const meta: SceneMeta = { ...scene.meta, summaryStale: true, entryCount: entries.length, updatedAt: Date.now() }
-    await this.writeSceneFile(dir, meta, serializeEntries(entries, nicknames), scene.data)
+    await this.writeSceneFile(dir, meta, serializeEntries(entries, nicknames, await this.narratorAlias(dir)), scene.data)
     await this.touchGame(dir)
   }
 
