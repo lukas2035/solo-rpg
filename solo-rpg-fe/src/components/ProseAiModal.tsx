@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { diffWords } from 'diff'
 import type { ProseAiMode, ProsePromptEntry } from '@solo-rpg/shared'
 import { inputClass } from '../utils/forms'
+import { useEscapeKey } from '../utils/escapeKey'
 
 /** Úsek zachycený editorem při otevření dialogu – markdown úseku a textu před/za ním (kontext pro AI) */
 export interface ProseRewriteTarget {
@@ -63,6 +64,8 @@ export default function ProseAiModal({ prompts, rewriteTarget, draft, onDraftCha
   const [showOriginal, setShowOriginal] = useState(false)
   const [expanded, setExpanded] = useState<number | null>(null)
   const canSubmit = prompt.trim().length > 0 && !busy
+  // Esc = totéž co klik mimo dialog (během generování a u výsledku čekajícího na potvrzení se nezavírá)
+  useEscapeKey(() => { if (!busy && result === null) onClose() })
 
   const diff = useMemo(() => (result !== null && rewriteTarget ? diffWords(rewriteTarget.selection, result) : null), [result, rewriteTarget])
 

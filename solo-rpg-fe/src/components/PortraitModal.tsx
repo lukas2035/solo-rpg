@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEscapeKey } from '../utils/escapeKey'
 import ZoomableImage from './ZoomableImage'
 
 interface PortraitModalProps {
@@ -12,16 +12,8 @@ interface PortraitModalProps {
  * tažením; klik bez tažení nebo Esc zobrazení zavře.
  */
 export default function PortraitModal({ image, character, onClose }: PortraitModalProps) {
-  useEffect(() => {
-    // Zachytit dřív než dialogy pod obrázkem, aby Esc zavřel jen toto zobrazení
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.stopPropagation()
-      onClose()
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  // Esc zavře jen toto zobrazení, ne dialogy pod ním
+  useEscapeKey(onClose)
 
   return (
     <div className="fixed inset-0 bg-black z-[70]" role="dialog" aria-label={character}>

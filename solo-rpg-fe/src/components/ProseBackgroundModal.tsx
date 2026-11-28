@@ -3,6 +3,7 @@ import type { ImageRef, ProseBackground, ProseBackgroundMode } from '@solo-rpg/s
 import { PROSE_BACKGROUND_DARK_COLOR, PROSE_BACKGROUND_LIGHT_COLOR } from '@solo-rpg/shared'
 import { assetUrl, useAssetVersion } from '../utils/api'
 import { inputClass } from '../utils/forms'
+import { useEscapeKey } from '../utils/escapeKey'
 import { PROSE_BACKGROUND_MODES, proseBackgroundStyle } from '../utils/proseStyle'
 import ColorField from './ColorField'
 import PortraitModal from './PortraitModal'
@@ -49,6 +50,8 @@ export default function ProseBackgroundModal({ game, value, onSave, onLibraryCha
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
+  // Esc = totéž co klik mimo dialog; knihovna a celý obrázek otevřené nad ním si Esc vezmou samy
+  useEscapeKey(() => { if (!saving) onClose() })
 
   // Náhled nového souboru přes object URL (uvolnit při změně)
   const [filePreview, setFilePreview] = useState<string | null>(null)

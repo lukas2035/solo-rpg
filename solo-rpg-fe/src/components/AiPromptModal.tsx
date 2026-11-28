@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { inputClass } from '../utils/forms'
+import { useEscapeKey } from '../utils/escapeKey'
 
 interface AiPromptModalProps {
   narratorName: string
@@ -17,6 +18,8 @@ interface AiPromptModalProps {
 export default function AiPromptModal({ narratorName, initialPrompt = '', onSubmit, onClose }: AiPromptModalProps) {
   const [prompt, setPrompt] = useState(initialPrompt)
   const canSubmit = prompt.trim().length > 0
+  // Esc = totéž co klik mimo dialog
+  useEscapeKey(onClose)
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault()

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { IMAGE_USES, type ImageRef, type ImageUse, type ProseImage } from '@solo-rpg/shared'
 import { assetUrl, deleteProseImage, listProseImages, replaceProseImage, useAssetVersion } from '../utils/api'
 import PortraitModal from './PortraitModal'
+import { useEscapeKey } from '../utils/escapeKey'
 
 interface ProseImageLibraryModalProps {
   game: string
@@ -88,6 +89,8 @@ export default function ProseImageLibraryModal({ game, title, onSelect, onChange
   const [onlyUnused, setOnlyUnused] = useState(false)
   /** Obrázek zobrazený přes celou obrazovku (klik na zmenšeninu) */
   const [fullscreen, setFullscreen] = useState<{ url: string; name: string } | null>(null)
+  // Esc = totéž co klik mimo dialog; obrázek přes celou obrazovku otevřený nad knihovnou si Esc vezme sám
+  useEscapeKey(() => { if (!busy) onClose() })
   const filtering = onlyUnused || IMAGE_USES.some(use => filters[use])
   const visible = (images ?? []).filter(img =>
     onlyUnused ? img.usage === 0 : IMAGE_USES.every(use => (filters[use] === 'yes' ? img.uses[use] > 0 : filters[use] === 'no' ? img.uses[use] === 0 : true)),
