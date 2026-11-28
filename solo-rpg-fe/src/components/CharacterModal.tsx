@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Character } from '@solo-rpg/shared'
-import ImageDropField from './ImageDropField'
+import { DEFAULT_PROSE_BACKGROUND, type Character } from '@solo-rpg/shared'
+import ProseBackgroundModal, { type ProseBackgroundDraft } from './ProseBackgroundModal'
+import { assetUrl, useAssetVersion } from '../utils/api'
 import { inputClass, selectAll } from '../utils/forms'
 
-/** Hodnoty formuláře; `image` = undefined → portrét beze změny, null → odstranit, string → nový (data:/http URL) */
+/** Hodnoty formuláře; `image` = undefined → portrét beze změny, null → odstranit, string → nový (odkaz z knihovny, data:/http URL) */
 export interface CharacterFormValues {
   firstName: string
   lastName: string
@@ -28,6 +29,10 @@ function normalizeLink(raw: string): string | null | undefined {
 }
 
 interface CharacterModalProps {
+  /** Hra – pro knihovnu obrázků kampaně (výběr portrétu) */
+  game: string
+  /** Knihovna obrázků změnila odkazy (nahrazení / smazání) – rodič znovu načte postavy a scény */
+  onLibraryChanged?: () => void | Promise<void>
   /** Upravovaná postava; null = vytvoření nové */
   character: Character | null
   /** Aktuální portrét jako URL použitelná v <img> */
@@ -39,7 +44,7 @@ interface CharacterModalProps {
 }
 
 /** Dialog pro vytvoření a úpravu postavy (jméno, příjmení, nickname, portrét, markdown poznámky) */
-export default function CharacterModal({ character, image, onSubmit, onDelete, onClose }: CharacterModalProps) {
+export default function CharacterModal({ game, onLibraryChanged, character, image, onSubmit, onDelete, onClose }: CharacterModalProps) {
   const isEdit = character !== null
   const [firstName, setFirstName] = useState(character?.firstName ?? '')
   const [lastName, setLastName] = useState(character?.lastName ?? '')
@@ -49,17 +54,24 @@ export default function CharacterModal({ character, image, onSubmit, onDelete, o
   const [link, setLink] = useState(character?.link ?? '')
   const linkRef = useRef<HTMLInputElement | null>(null)
   const [notes, setNotes] = useState(character?.notes ?? '')
-  const [editImage, setEditImage] = useState<string | null>(image)
+  // Nový portrét platí až po změně (`imageChanged`); do té doby se ukazuje aktuální portrét z props.
+  // `editImage` = odkaz z knihovny (`assets/…`), http(s) URL, nebo data: URL nového souboru; null = bez portrétu
+  const [editImage, setEditImage] = useState<string | null>(null)
   const [imageChanged, setImageChanged] = useState(false)
+  const [portraitOpen, setPortraitOpen] = useState(false)
+  const assetVersion = useAssetVersion()
+  const imagePreview = !imageChanged ? image : editImage && !/^(https?:|data:|blob:)/i.test(editImage) ? assetUrl(game, editImage, assetVersion) : editImage
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const firstNameRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
+    // Při otevřeném výběru portrétu si Esc odchytí ten
+    if (portraitOpen) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, portraitOpen])
 
   const handleFirstNameChange = (value: string) => {
     setFirstName(value)
@@ -74,6 +86,19 @@ export default function CharacterModal({ character, image, onSubmit, onDelete, o
   const handleImageChange = (next: string | null) => {
     setEditImage(next)
     setImageChanged(true)
+  }
+
+  /** Výběr z dialogu obrázku: portrét se jen připraví, uloží se (a nový soubor nahraje do knihovny) až s postavou */
+  const applyPortrait = async (draft: ProseBackgroundDraft) => {
+    if (draft.image === (imageChanged ? editImage : (character?.image ?? null))) return
+    if (!(draft.image instanceof File)) { handleImageChange(draft.image); return }
+    const file = draft.image
+    handleImageChange(await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result as string)
+      reader.onerror = () => reject(new Error('Obrázek se nepodařilo načíst.'))
+      reader.readAsDataURL(file)
+    }))
   }
 
   const handleSubmit = async (e?: React.FormEvent) => {
@@ -195,7 +220,41 @@ export default function CharacterModal({ character, image, onSubmit, onDelete, o
             </label>
           </div>
 
-          <ImageDropField label="Portrét" value={editImage} onChange={handleImageChange} removeLabel="Odebrat portrét" className="sm:w-56" />
+          <div className="flex flex-col gap-1 sm:w-56 text-left text-sm text-[var(--text)]">
+            <span>Portrét</span>
+            {/* Klik = výběr obrázku (soubor, URL, schránka, knihovna obrázků kampaně); soubor jde i přetáhnout */}
+            <button
+              type="button"
+              onClick={() => setPortraitOpen(true)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault()
+                const file = e.dataTransfer.files[0]
+                if (file && file.type.startsWith('image/')) void applyPortrait({ ...DEFAULT_PROSE_BACKGROUND, image: file })
+              }}
+              title="Vybrat portrét: ze souboru, z URL, ze schránky nebo z knihovny obrázků kampaně"
+              className="relative flex-1 min-h-40 flex items-center justify-center rounded-lg border-2 border-dashed border-[var(--accent)]/40 hover:border-[var(--accent)] p-3 cursor-pointer transition-colors"
+            >
+              {imagePreview ? (
+                <img src={imagePreview} alt="Portrét" className="max-h-48 max-w-full rounded-md object-contain" draggable={false} />
+              ) : (
+                <span className="flex flex-col items-center gap-1 opacity-60">
+                  <span className="text-3xl">+</span>
+                  <span className="text-xs">Vybrat portrét</span>
+                </span>
+              )}
+            </button>
+            <div className="flex gap-3 text-xs">
+              <button type="button" onClick={() => setPortraitOpen(true)} className="text-[var(--accent)] hover:underline">
+                {imagePreview ? 'Změnit portrét' : 'Vybrat portrét'}
+              </button>
+              {imagePreview && (
+                <button type="button" onClick={() => handleImageChange(null)} className="text-[var(--accent)] hover:underline">
+                  Odebrat portrét
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
         <label className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">
@@ -249,6 +308,22 @@ export default function CharacterModal({ character, image, onSubmit, onDelete, o
           </div>
         </div>
       </form>
+
+      {portraitOpen && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <ProseBackgroundModal
+            variant="play"
+            title="🖼 Portrét postavy"
+            description="Obrázek postavy – ze souboru, z URL, ze schránky, nebo z knihovny obrázků kampaně. Nový obrázek se po uložení postavy přidá do knihovny."
+            saveLabel="Použít portrét"
+            game={game}
+            value={{ ...DEFAULT_PROSE_BACKGROUND, image: imageChanged ? editImage : (character?.image ?? null) }}
+            onSave={applyPortrait}
+            onLibraryChanged={onLibraryChanged}
+            onClose={() => setPortraitOpen(false)}
+          />
+        </div>
+      )}
     </div>
   )
 }

@@ -20,6 +20,8 @@ const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u0
 const compareText = (a: string, b: string) => a.localeCompare(b, 'cs', { sensitivity: 'base' })
 
 interface CharacterPickerModalProps {
+  /** Hra – pro knihovnu obrázků při výběru portrétu nové postavy */
+  game: string
   title?: string
   /** Všechny postavy hry v pořadí kampaně */
   allCharacters: CharacterOption[]
@@ -33,7 +35,7 @@ interface CharacterPickerModalProps {
 }
 
 /** Dialog výběru postav: všechny postavy hry, hledání podle jména / příjmení / nicku, řazení a vytvoření nové postavy */
-export default function CharacterPickerModal({ title = 'Vybrat postavy', allCharacters, selected, onConfirm, onCreateCharacter, onClose }: CharacterPickerModalProps) {
+export default function CharacterPickerModal({ game, title = 'Vybrat postavy', allCharacters, selected, onConfirm, onCreateCharacter, onClose }: CharacterPickerModalProps) {
   const [draft, setDraft] = useState<string[]>(selected)
   const [query, setQuery] = useState('')
   const [sortKey, setSortKey] = useState<SortKey>('nickname')
@@ -220,6 +222,7 @@ export default function CharacterPickerModal({ title = 'Vybrat postavy', allChar
       {creating && (
         <NestedDialog onEscape={() => setCreating(false)}>
           <CharacterModal
+            game={game}
             character={null}
             image={null}
             onSubmit={handleCreate}

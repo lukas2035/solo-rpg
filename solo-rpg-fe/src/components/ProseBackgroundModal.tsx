@@ -5,6 +5,7 @@ import { assetUrl, useAssetVersion } from '../utils/api'
 import { inputClass } from '../utils/forms'
 import { PROSE_BACKGROUND_MODES, proseBackgroundStyle } from '../utils/proseStyle'
 import ColorField from './ColorField'
+import PortraitModal from './PortraitModal'
 import ProseImageLibraryModal from './ProseImageLibraryModal'
 
 /** Nové pozadí k uložení: obrázek buď odkaz z knihovny / beze změny (string), nový soubor či URL k nahrání, nebo null = bez obrázku */
@@ -45,12 +46,6 @@ export default function ProseBackgroundModal({ game, value, onSave, onLibraryCha
   const [libraryOpen, setLibraryOpen] = useState(false)
   /** Celý obrázek přes obrazovku (klik na náhled) */
   const [zoomed, setZoomed] = useState(false)
-  useEffect(() => {
-    if (!zoomed) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setZoomed(false) } }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [zoomed])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
@@ -261,15 +256,8 @@ export default function ProseBackgroundModal({ game, value, onSave, onLibraryCha
         />
       )}
 
-      {/* Celý obrázek po kliknutí na náhled; klik nebo Esc zavře */}
-      {zoomed && previewUrl && (
-        <div
-          className="fixed inset-0 z-[60] bg-black/95 flex items-center justify-center p-4 cursor-zoom-out"
-          onClick={e => { e.stopPropagation(); setZoomed(false) }}
-        >
-          <img src={previewUrl} alt="Obrázek pozadí" className="max-w-full max-h-full object-contain" draggable={false} />
-        </div>
-      )}
+      {/* Celý obrázek po kliknutí na náhled – zvětšení kolečkem, posun tažením; klik nebo Esc zavře */}
+      {zoomed && previewUrl && <PortraitModal image={previewUrl} character="Obrázek pozadí" onClose={() => setZoomed(false)} />}
     </div>
   )
 }

@@ -253,6 +253,40 @@ describe('postavy a scény', () => {
     for (const s of [a, b]) await storage.deleteScene(G, s.id)
   })
 
+  it('knihovna obrázků: portrét postavy je v knihovně s rozlišením použití; nahrazení ho přemapuje a smazání odebere', async () => {
+    const hero = await storage.createCharacter(G, { firstName: 'Knihovní', lastName: 'Portrét', nickname: 'Kniha' })
+    const scene = await storage.createScene(G, { title: 'Scéna s portrétem na pozadí' })
+    const image = await storage.saveAsset(G, { kind: 'portrait', ownerName: hero.name, filename: 'hero.png', mimeType: 'image/png', data: Buffer.from('hero-portrait') })
+    const find = async (path: string) => (await storage.listProseImages(G)).find(i => i.path === path)
+    // Nahraný, ale zatím nikde nepoužitý
+    expect(await find(image)).toMatchObject({ usage: 0, uses: { portrait: 0, background: 0, prose: 0, notes: 0 }, places: [] })
+
+    await storage.updateCharacter(G, hero.id, { firstName: 'Knihovní', lastName: 'Portrét', nickname: 'Kniha', image })
+    await storage.updateScene(G, scene.id, { title: scene.title, image })
+    expect(await find(image)).toMatchObject({
+      usage: 2,
+      uses: { portrait: 1, background: 1, prose: 0, notes: 0 },
+      places: ['Portrét: Knihovní Portrét', 'Pozadí scény: Scéna s portrétem na pozadí'],
+    })
+
+    // Odebrání portrétu z postavy se v knihovně projeví hned (použití se počítá z aktuálního stavu); obrázek v knihovně zůstává
+    await storage.updateCharacter(G, hero.id, { firstName: 'Knihovní', lastName: 'Portrét', nickname: 'Kniha', image: null })
+    expect(await find(image)).toMatchObject({ usage: 1, uses: { portrait: 0, background: 1 }, places: ['Pozadí scény: Scéna s portrétem na pozadí'] })
+    await storage.updateCharacter(G, hero.id, { firstName: 'Knihovní', lastName: 'Portrét', nickname: 'Kniha', image })
+
+    const assetId = (path: string) => path.replace(/^assets\//, '').replace(/\.[a-z0-9]+$/i, '')
+    const replaced = await storage.replaceProseImage(G, assetId(image), { kind: 'portrait', filename: 'hero2.png', mimeType: 'image/png', data: Buffer.from('hero-portrait-2') })
+    const character = async () => (await storage.getGame(G))!.setup.characters.find(c => c.id === hero.id)!
+    expect((await character()).image).toBe(replaced)
+    expect(await find(replaced)).toMatchObject({ usage: 2, uses: { portrait: 1, background: 1 } })
+
+    expect(await storage.deleteProseImage(G, assetId(replaced))).toBe(2)
+    expect((await character()).image).toBeNull()
+    expect(await find(replaced)).toBeUndefined()
+    await storage.deleteScene(G, scene.id)
+    await storage.deleteCharacter(G, hero.id)
+  })
+
   it('změna pozadí ve scéně: záznam `background` se uloží bez mluvčího, počítá se do použití obrázku, nahrazení ho přemapuje a smazání obrázku záznam odebere', async () => {
     const scene = await storage.createScene(G, { title: 'Dlouhá scéna' })
     const image = await storage.saveAsset(G, { kind: 'scene', ownerName: 'Dlouhá scéna – pozadí', filename: 'next.png', mimeType: 'image/png', data: Buffer.from('next-bg') })

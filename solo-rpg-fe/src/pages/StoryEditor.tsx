@@ -274,13 +274,6 @@ export default function StoryEditor() {
   const [activeBackgroundId, setActiveBackgroundId] = useState<string | null>(null)
   /** Zapnutý interaktivní pohled (tlačítko 📺); skutečně se použije jen u hrané scény – viz `interactiveView` */
   const [interactive, setInteractive] = useState(false)
-  /** Procenta při zvětšování obrázku v interaktivním pohledu – zapíná se v `solo-rpg-be/.env` (UI_SHOW_ZOOM_PERCENT) */
-  const [showZoomPercent, setShowZoomPercent] = useState(false)
-  useEffect(() => {
-    let cancelled = false
-    api.getUiConfig().then(ui => { if (!cancelled) setShowZoomPercent(ui.showZoomPercent) }).catch(() => { /* bez nastavení zůstává vypnuto */ })
-    return () => { cancelled = true }
-  }, [])
   /** Dialog výběru obrázku pro změnu pozadí: nový záznam na konec scény, nebo úprava existujícího */
   const [backgroundEntryModal, setBackgroundEntryModal] = useState<{ mode: 'create' } | { mode: 'edit'; id: string } | null>(null)
   const handleProseFontPresets = async (presets: ProseFontPreset[]) => {
@@ -289,16 +282,23 @@ export default function StoryEditor() {
     lastSavedSetupRef.current = JSON.stringify(next)
     setProseFonts(presets)
   }
-  /** Knihovna obrázků změnila odkazy (nahrazení / smazání) → znovu načíst scény i text aktuální scény */
+  /** Knihovna obrázků změnila odkazy (nahrazení / smazání) → znovu načíst postavy (portréty), scény i text aktuální scény */
   const handleProseLibraryChanged = async () => {
     api.bumpAssetVersion()
-    setScenes(await api.listScenes(gameName))
+    const detail = await api.getGame(gameName)
+    setScenes(detail.scenes)
     setProseDoc(null)
+    // Portréty postav mohly být přemapovány nebo odebrány; dočasné postavy (bez souboru) zůstávají
+    const freshCharacters = [...detail.setup.characters, ...characters.filter(isEphemeral)]
+    setCharacters(freshCharacters)
     // Hraná scéna: změny pozadí (záznamy `background`) mohly být přemapovány nebo smazány spolu s obrázkem
     if (currentSceneId && !isProse) {
-      const resolved = resolveEntries(await api.getSceneEntries(gameName, currentSceneId), characters, narrators)
+      const resolved = resolveEntries(await api.getSceneEntries(gameName, currentSceneId), freshCharacters, narrators)
       setCharacters(resolved.characters)
       setStoryEntries(resolved.entries)
+    } else {
+      // Záznamy drží odkaz na postavu – přepojit na čerstvé postavy
+      setStoryEntries(prev => prev.map(e => (e.character ? { ...e, character: freshCharacters.find(c => c.id === e.character!.id) ?? e.character } : e)))
     }
   }
   /** AI v editoru prózy: BE uloží pokyn i odpověď do historie scény, text se vrátí editoru (připsání / diff k potvrzení) */
@@ -1778,7 +1778,7 @@ export default function StoryEditor() {
     <div className={`flex flex-col bg-black ${interactiveView ? 'fixed inset-0 z-30' : 'h-screen relative'}`}>
       {/* Pozadí celé aplikace; v interaktivním pohledu samostatný prohlížeč obrázku vlevo vedle sloupce se scénou (zvětšení kolečkem, posun tažením) */}
       {interactiveView ? (
-        <InteractiveBackdrop image={displayBackground} showZoomPercent={showZoomPercent} />
+        <InteractiveBackdrop image={displayBackground} />
       ) : (
       <div
         className={`absolute inset-0 bg-no-repeat bg-center bg-cover pointer-events-none transition-[background-image] duration-700 ${darkBackground ? 'opacity-40' : 'opacity-90'}`}
@@ -2233,6 +2233,8 @@ export default function StoryEditor() {
       {characterModal && (
         <CharacterModal
           key={characterModal.mode === 'edit' ? characterModal.id : 'new'}
+          game={gameName}
+          onLibraryChanged={handleProseLibraryChanged}
           character={editingCharacter}
           image={editingCharacter ? assetUrl(gameName, editingCharacter.image, assetVersion) : null}
           onSubmit={handleCharacterSubmit}
@@ -2243,6 +2245,7 @@ export default function StoryEditor() {
       {/* Výběr postav aktuální scény („+“ v pásu postav) */}
       {characterPickerOpen && currentScene && (
         <CharacterPickerModal
+          game={gameName}
           title={`Postavy ve scéně „${currentScene.title}“`}
           allCharacters={sceneCharacterOptions}
           selected={currentScene.characters}

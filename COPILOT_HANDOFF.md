@@ -133,7 +133,10 @@ vault/<Název hry>/
                           Postgres `scene_entries.speaker_kind = 'background'`; bez mluvčího, do AI přepisu ani exportu nejde; počítá se do použití obrázku
                           v knihovně – nahrazení obrázku odkaz přepíše, smazání obrázku záznam smaže). FE: tlačítko 🎞️ v `InputArea` vloží záznam na konec scény,
                           `StoryPanel` podle scrollování hlásí platnou změnu (`onActiveBackgroundChange` = poslední záznam `background` s horním okrajem nad
-                          spodním okrajem viditelné části) a `StoryEditor.displayBackground` ji použije místo obrázku scény
+                          spodním okrajem viditelné části) a `StoryEditor.displayBackground` ji použije místo obrázku scény.
+                          Prohlížení obrázků: `ZoomableImage` (zvětšení kolečkem kolem kurzoru 100–800 %, posun tažením, procenta v rohu podle
+                          `UI_SHOW_ZOOM_PERCENT` přes `utils/uiConfig.useUiConfig`) používá interaktivní pohled (`InteractiveBackdrop`, dvojklik = 100 %)
+                          i každé zobrazení přes celou obrazovku (`PortraitModal`: klik bez tažení nebo Esc zavře)
                           (soubor bez značky = starý formát, celé tělo jsou záznamy; `**DM**:`/`**Vypravěč**:` = vypravěč bez souboru)
 ```
 Parser scén dělí i ručně dopsané záznamy bez markeru podle řádků `**Jméno**:` – wikilink `[[..]]` vždy,
@@ -321,6 +324,12 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   text musí mít stejné mluvčí ve stejném pořadí) a v `proseAi.runProseAi` (pokračování i přepis). Shrnutí a výběr kontextu se neopravují.
   Korekce nikdy neshodí generování: při chybě, odmítnutí (`message.refusal`, `finish_reason`, typický začátek odpovědi), useknutí nebo
   výrazně jiné délce (`checkCorrection`) se použije původní text; v historii je požadavek s účelem `correction`.
+- **Knihovna obrázků kampaně** (`ProseImageLibraryModal`, `GET/PUT/DELETE …/prose-images`): assety druhu `illustration`, `texture`, `scene`
+  a `portrait`. Použití (`ProseImage.uses` podle `ImageUse`: portrét / pozadí / próza / poznámky + `places` = kde přesně) se **nikam
+  neukládá** – `PostgresProvider.imageReferences` ho při každém načtení knihovny spočítá z aktuálního stavu (postavy, dokumenty prózy
+  a poznámek, pozadí scén, záznamy `background`), takže nemůže zastarat. Nahrazení / smazání obrázku přepíše všechny odkazy
+  (`remapProseReferences`, včetně portrétů). Portrét postavy se vybírá v `CharacterModal` stejným dialogem jako pozadí scény
+  (`ProseBackgroundModal variant="play"`: soubor, URL, schránka, knihovna). Vypravěči, frakce a lokace zatím knihovnu nepoužívají.
 - **Datový model:** `Narrator.aiPrompt` (tělo souboru za `<!-- ai-prompt -->`, `NarratorInput.aiPrompt?`), `SceneMeta.ai` +
   `SceneMeta.aiCharacters` (frontmatter `ai`, `aiCharacters` wikilinky; `SceneInput.ai?/aiCharacters?`, undefined = beze změny).
 - **Režim AI per scéna** (`SceneMeta.aiMode: AiMode = 'basic' | 'advanced'`, `SceneMeta.rulesInAi: boolean`; scene schema v4,

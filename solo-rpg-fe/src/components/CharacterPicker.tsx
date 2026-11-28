@@ -5,6 +5,8 @@ import NestedDialog from './NestedDialog'
 import { byRecentlyAdded, type CharacterOption } from '../utils/characterOptions'
 
 interface CharacterPickerProps {
+  /** Hra – pro knihovnu obrázků při výběru portrétu nové postavy */
+  game: string
   /** Popisek nad výběrem (např. „Postavy ve scéně“) */
   label: React.ReactNode
   /** Všechny postavy hry v pořadí kampaně */
@@ -22,7 +24,7 @@ interface CharacterPickerProps {
  * Stručný výběr postav: zobrazí všechny vybrané postavy a do `suggestionLimit` doplní tipy – postavy naposledy přidané
  * do scény. Ostatní postavy hry se vybírají v dialogu (hledání, řazení), nová postava vzniká tlačítkem vpravo.
  */
-export default function CharacterPicker({ label, allCharacters, selected, onChange, onCreateCharacter, suggestionLimit = 6 }: CharacterPickerProps) {
+export default function CharacterPicker({ game, label, allCharacters, selected, onChange, onCreateCharacter, suggestionLimit = 6 }: CharacterPickerProps) {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   // Jména už jednou zobrazená zůstávají na svém místě i po odškrtnutí (dlaždice neskáčou a nemizí pod rukou)
@@ -109,6 +111,7 @@ export default function CharacterPicker({ label, allCharacters, selected, onChan
 
       {dialogOpen && (
         <CharacterPickerModal
+          game={game}
           allCharacters={allCharacters}
           selected={selected}
           onConfirm={onChange}
@@ -118,7 +121,7 @@ export default function CharacterPicker({ label, allCharacters, selected, onChan
       )}
       {creating && (
         <NestedDialog onEscape={() => setCreating(false)}>
-          <CharacterModal character={null} image={null} onSubmit={handleCreate} onClose={() => setCreating(false)} />
+          <CharacterModal game={game} character={null} image={null} onSubmit={handleCreate} onClose={() => setCreating(false)} />
         </NestedDialog>
       )}
     </fieldset>

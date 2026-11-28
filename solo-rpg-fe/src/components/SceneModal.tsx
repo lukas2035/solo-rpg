@@ -380,6 +380,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
         </label>
 
         <CharacterPicker
+          game={game}
           label="Postavy ve scéně"
           allCharacters={allCharacters}
           selected={selected}

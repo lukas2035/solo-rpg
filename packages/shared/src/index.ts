@@ -193,9 +193,14 @@ export const ProseFontPresetSchema = ProseFontSchema.extend({
 })
 export type ProseFontPreset = z.infer<typeof ProseFontPresetSchema>
 
+/** K čemu kampaň obrázek z knihovny používá: portrét postavy, pozadí (scény / stránky prózy / změna pozadí ve scéně), obrázek v textu prózy, obrázek v poznámkovém listu */
+export const ImageUseSchema = z.enum(['portrait', 'background', 'prose', 'notes'])
+export type ImageUse = z.infer<typeof ImageUseSchema>
+export const IMAGE_USES: readonly ImageUse[] = ImageUseSchema.options
+
 /**
- * Položka knihovny obrázků (`GET …/prose-images`) – lokální asset druhu `illustration`, `texture` nebo `scene`.
- * `usage` = kolikrát na něj kampaň odkazuje (obrázky v textech všech scén + pozadí prózy + obrázky scén).
+ * Položka knihovny obrázků (`GET …/prose-images`) – lokální asset druhu `illustration`, `texture`, `scene` nebo `portrait`.
+ * Použití se při každém načtení knihovny počítá z aktuálního stavu kampaně (nikam se neukládá, takže nemůže zastarat).
  */
 export const ProseImageSchema = z.object({
   /** ImageRef (`assets/<id><ext>`) – stejný řetězec jako `src` obrázku v textu / `proseBackground.image` */
@@ -204,7 +209,12 @@ export const ProseImageSchema = z.object({
   name: z.string(),
   size: z.number().int().nonnegative(),
   createdAt: z.number(),
+  /** Kolikrát na obrázek kampaň odkazuje celkem */
   usage: z.number().int().nonnegative(),
+  /** Počet odkazů podle druhu použití */
+  uses: z.record(ImageUseSchema, z.number().int().nonnegative()),
+  /** Kde přesně se obrázek používá (lidsky čitelný seznam, např. „Portrét: Doris“, „Pozadí scény: Knihovna“) */
+  places: z.array(z.string()),
 })
 export type ProseImage = z.infer<typeof ProseImageSchema>
 

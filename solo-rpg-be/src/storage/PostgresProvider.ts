@@ -21,6 +21,7 @@ import type {
   NoteInput,
   ProseDoc,
   ProseImage,
+  ImageUse,
   Quest,
   QuestInput,
   QuestObjective,
@@ -397,23 +398,41 @@ export class PostgresProvider implements StorageProvider {
     return rows[0] ? `${ASSET_PATH_PREFIX}${assetId}${rows[0].ext}` : null
   }
 
-  // ---------- knihovna obrázků kampaně (próza + pozadí scén) ----------
+  // ---------- knihovna obrázků kampaně (portréty, próza, poznámky, pozadí scén) ----------
 
-  /** Druhy assetů, které tvoří knihovnu obrázků: ilustrace v textu, pozadí stránky prózy a obrázky (pozadí) scén */
-  private static readonly PROSE_ASSET_KINDS = ['illustration', 'texture', 'scene'] as const
+  /** Druhy assetů, které tvoří knihovnu obrázků: ilustrace v textu, pozadí stránky prózy, obrázky (pozadí) scén a portréty postav */
+  private static readonly PROSE_ASSET_KINDS = ['illustration', 'texture', 'scene', 'portrait'] as const
 
-  /** Odkazy na obrázky z textů všech scén hry + pozadí prózy + obrázky scén (včetně duplicit) – pro počítání použití */
-  private async proseReferences(exec: Executor, snap: Snapshot, paths: ReadonlyMap<string, string>): Promise<string[]> {
-    const docs = await exec.select({ doc: sceneDocuments.doc }).from(sceneDocuments).where(eq(sceneDocuments.gameId, snap.game.id))
-    const refs = docs.flatMap(d => proseImageRefs(d.doc as ProseDoc))
+  /**
+   * Všechna místa v kampani, která odkazují na obrázek (včetně duplicit): portréty postav, obrázky v textech prózy
+   * a poznámkových listů, pozadí stránek prózy, obrázky scén a změny pozadí uvnitř scén. Počítá se z aktuálního stavu,
+   * takže použití v knihovně nemůže zastarat.
+   */
+  private async imageReferences(exec: Executor, snap: Snapshot, paths: ReadonlyMap<string, string>): Promise<{ ref: string; use: ImageUse; place: string }[]> {
+    const refs: { ref: string; use: ImageUse; place: string }[] = []
+    for (const character of snap.list('character')) {
+      const image = character.row.imageAssetId ? paths.get(character.row.imageAssetId) : undefined
+      if (image) refs.push({ ref: image, use: 'portrait', place: `Portrét: ${character.row.name}` })
+    }
+    // Dokumenty editoru: próza scény, nebo obsah poznámkového listu (podle druhu entity)
+    const docs = await exec.select({ ownerId: sceneDocuments.sceneId, doc: sceneDocuments.doc }).from(sceneDocuments).where(eq(sceneDocuments.gameId, snap.game.id))
+    for (const row of docs) {
+      const owner = snap.byId.get(row.ownerId)
+      const isNote = owner?.row.kind === 'note'
+      const place = `${isNote ? 'Poznámky' : 'Próza'}: ${owner?.row.name ?? '?'}`
+      for (const ref of proseImageRefs(row.doc as ProseDoc)) refs.push({ ref, use: isNote ? 'notes' : 'prose', place })
+    }
     for (const scene of snap.list('scene')) {
-      if (scene.fields.proseBackground.image) refs.push(scene.fields.proseBackground.image)
+      if (scene.fields.proseBackground.image) refs.push({ ref: scene.fields.proseBackground.image, use: 'background', place: `Pozadí stránky prózy: ${scene.row.name}` })
       const image = scene.row.imageAssetId ? paths.get(scene.row.imageAssetId) : undefined
-      if (image) refs.push(image)
+      if (image) refs.push({ ref: image, use: 'background', place: `Pozadí scény: ${scene.row.name}` })
     }
     // Změny pozadí uvnitř hraných scén (záznam `background`, text = ImageRef)
-    const backgrounds = await exec.select({ text: sceneEntries.text }).from(sceneEntries).where(and(eq(sceneEntries.gameId, snap.game.id), eq(sceneEntries.speakerKind, 'background')))
-    for (const row of backgrounds) refs.push(row.text)
+    const backgrounds = await exec
+      .select({ sceneId: sceneEntries.sceneId, text: sceneEntries.text })
+      .from(sceneEntries)
+      .where(and(eq(sceneEntries.gameId, snap.game.id), eq(sceneEntries.speakerKind, 'background')))
+    for (const row of backgrounds) refs.push({ ref: row.text, use: 'background', place: `Změna pozadí ve scéně: ${snap.byId.get(row.sceneId)?.row.name ?? '?'}` })
     return refs
   }
 
@@ -424,18 +443,25 @@ export class PostgresProvider implements StorageProvider {
       .from(assets)
       .where(and(eq(assets.gameId, snap.game.id), inArray(assets.kind, [...PostgresProvider.PROSE_ASSET_KINDS])))
       .orderBy(desc(assets.createdAt))
-    const usage = new Map<string, number>()
     const paths = await this.assetPaths(this.db, snap.game.id)
-    for (const ref of await this.proseReferences(this.db, snap, paths)) usage.set(ref, (usage.get(ref) ?? 0) + 1)
+    const byRef = new Map<string, { uses: Record<ImageUse, number>; places: string[] }>()
+    for (const { ref, use, place } of await this.imageReferences(this.db, snap, paths)) {
+      const entry = byRef.get(ref) ?? { uses: { portrait: 0, background: 0, prose: 0, notes: 0 }, places: [] }
+      entry.uses[use]++
+      if (!entry.places.includes(place)) entry.places.push(place)
+      byRef.set(ref, entry)
+    }
     return rows.map(r => {
       const path = `${ASSET_PATH_PREFIX}${r.id}${r.ext}`
-      return { path, name: r.originalName ?? `${r.id}${r.ext}`, size: r.size, createdAt: ms(r.createdAt), usage: usage.get(path) ?? 0 }
+      const found = byRef.get(path)
+      const uses = found?.uses ?? { portrait: 0, background: 0, prose: 0, notes: 0 }
+      return { path, name: r.originalName ?? `${r.id}${r.ext}`, size: r.size, createdAt: ms(r.createdAt), usage: uses.portrait + uses.background + uses.prose + uses.notes, uses, places: found?.places ?? [] }
     })
   }
 
   /**
    * Přepíše odkazy na obrázky v celé hře podle `map` (starý ImageRef → nový; null = odstranit): uzly v dokumentech
-   * prózy, pozadí prózy, obrázky scén i změny pozadí uvnitř scén. Vrací počet zasažených odkazů.
+   * prózy a poznámek, pozadí prózy, obrázky scén, změny pozadí uvnitř scén i portréty postav. Vrací počet zasažených odkazů.
    */
   private async remapProseReferences(tx: Tx, snap: Snapshot, paths: ReadonlyMap<string, string>, map: ReadonlyMap<string, string | null>): Promise<number> {
     let changed = 0
@@ -476,6 +502,15 @@ export class PostgresProvider implements StorageProvider {
       if (next) await tx.update(sceneEntries).set({ text: next }).where(target)
       else await tx.delete(sceneEntries).where(target)
       await tx.update(entities).set({ updatedAt: now }).where(eq(entities.id, row.sceneId))
+    }
+    // Portréty postav (sloupec `image_asset_id`): nahrazený obrázek přepsat, smazaný odebrat
+    for (const character of snap.list('character')) {
+      const image = character.row.imageAssetId ? paths.get(character.row.imageAssetId) : undefined
+      if (!image || !map.has(image)) continue
+      changed++
+      const next = map.get(image) ?? null
+      const imageAssetId = next ? next.slice(ASSET_PATH_PREFIX.length).replace(/\.[a-z0-9]+$/i, '') : null
+      await this.updateEntity(tx, character.row.id, { image: { imageAssetId, imageUrl: null } })
     }
     return changed
   }
