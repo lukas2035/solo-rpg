@@ -393,7 +393,7 @@ export default function CharacterBar({
             <button
               type="button"
               onClick={onOpenAiProviders}
-              title="AI provideři – přes koho a jakým modelem se AI volá"
+              title="Nastavení AI – provideři a modely, jazyková korekce textů, historie a spotřeba"
               className="w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
             >
               🧠

@@ -1410,10 +1410,26 @@ export const AiProviderInfoSchema = z.object({
 })
 export type AiProviderInfo = z.infer<typeof AiProviderInfoSchema>
 
+/**
+ * Jazyková korekce textů od AI: text, který vygeneruje AI vypravěč nebo AI v próze, se před zobrazením pošle
+ * jinému modelu („korektorovi“), který opraví gramatiku, skloňování a neexistující slova. Společné pro všechny hry.
+ */
+export const AiCorrectionSettingsSchema = z.object({
+  enabled: z.boolean(),
+  /** Přes kterého providera se korektor volá */
+  provider: AiProviderIdSchema,
+  /** Model korektora (id v katalogu providera) */
+  model: z.string().trim().min(1).max(200),
+})
+export type AiCorrectionSettings = z.infer<typeof AiCorrectionSettingsSchema>
+
 export const AiSettingsSchema = z.object({
   /** Provider, kterého aplikace používá pro všechny AI funkce */
   activeProvider: AiProviderIdSchema,
   providers: z.array(AiProviderInfoSchema),
+  correction: AiCorrectionSettingsSchema,
+  /** Výchozí korektor (pro tlačítko „výchozí“) */
+  defaultCorrection: AiCorrectionSettingsSchema.pick({ provider: true, model: true }),
 })
 export type AiSettings = z.infer<typeof AiSettingsSchema>
 
@@ -1421,6 +1437,7 @@ export type AiSettings = z.infer<typeof AiSettingsSchema>
 export const AiSettingsUpdateSchema = z.object({
   activeProvider: AiProviderIdSchema.optional(),
   models: z.partialRecord(AiProviderIdSchema, z.string().trim().max(200)).optional(),
+  correction: z.object({ enabled: z.boolean(), provider: AiProviderIdSchema, model: z.string().trim().max(200) }).partial().optional(),
 })
 export type AiSettingsUpdate = z.infer<typeof AiSettingsUpdateSchema>
 
@@ -1434,10 +1451,10 @@ export const AiModelInfoSchema = z.object({
 export type AiModelInfo = z.infer<typeof AiModelInfoSchema>
 
 /** K čemu požadavek na AI sloužil */
-export const AiRequestPurposeSchema = z.enum(['narrator', 'summary', 'context', 'prose', 'prose-rewrite'])
+export const AiRequestPurposeSchema = z.enum(['narrator', 'summary', 'context', 'prose', 'prose-rewrite', 'correction'])
 export type AiRequestPurpose = z.infer<typeof AiRequestPurposeSchema>
 
-/** Jeden požadavek na AI v historii (jen metadata – texty se neukládají) */
+/** Jeden požadavek na AI v historii (metadata; text odpovědi jen u neúspěšných požadavků) */
 export const AiRequestSchema = z.object({
   id: z.number().int(),
   /** Čas odeslání (ms) */
@@ -1447,8 +1464,11 @@ export const AiRequestSchema = z.object({
   purpose: z.string(),
   game: z.string().nullable(),
   scene: z.string().nullable(),
-  status: z.enum(['ok', 'error']),
+  /** `error` = požadavek selhal (síť, chyba providera); `rejected` = odpověď přišla, ale nešla použít (odmítnutí, nečekaná podoba) */
+  status: z.enum(['ok', 'error', 'rejected']),
   error: z.string().nullable(),
+  /** Celá odpověď providera / modelu u neúspěšného požadavku; u úspěšného null */
+  responseText: z.string().nullable(),
   durationMs: z.number(),
   /** Spotřeba hlášená providerem; null = neuvedl ji */
   promptTokens: z.number().nullable(),

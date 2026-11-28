@@ -38,6 +38,10 @@ export interface ChatUsage {
 export interface ChatResult {
   content: string
   usage: ChatUsage
+  /** Důvod ukončení odpovědi podle providera (`stop`, `length` = useknuto limitem, `content_filter`…); null = neuvedl */
+  finishReason: string | null
+  /** Text odmítnutí, pokud ho model vrátil ve vyhrazeném poli (OpenAI `message.refusal`) */
+  refusal: string | null
 }
 
 /** Chyba AI vrstvy s HTTP stavem pro klienta (502 = provider, 503 = AI nenakonfigurovaná, 400 = chybí vypravěč…) */
@@ -45,9 +49,12 @@ export class AiError extends Error {
   readonly status: number
   /** Spotřeba, pokud ji provider i přes chybu nahlásil (např. prázdná odpověď po vyčerpání limitu uvažováním) */
   readonly usage?: ChatUsage
-  constructor(status: number, message: string, usage?: ChatUsage) {
+  /** Celá odpověď providera / modelu, která k chybě vedla (tělo chybové odpovědi, odmítnutí, nezpracovatelný text) – do historie */
+  readonly responseText?: string
+  constructor(status: number, message: string, extra: { usage?: ChatUsage; responseText?: string } = {}) {
     super(message)
     this.status = status
-    this.usage = usage
+    this.usage = extra.usage
+    this.responseText = extra.responseText
   }
 }

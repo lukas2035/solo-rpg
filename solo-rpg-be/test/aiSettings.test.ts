@@ -13,6 +13,7 @@ const makeConfig = (): Config =>
       provider: 'mistral',
       apiKey: 'mistral-key',
       model: 'mistral-env',
+      correction: { enabled: false, provider: 'openrouter', model: 'openai/gpt-6.2-sol' },
       providers: {
         openrouter: { apiKey: null, model: 'or-env', defaultModel: 'or-env' },
         mistral: { apiKey: 'mistral-key', model: 'mistral-env', defaultModel: 'mistral-env' },
@@ -59,6 +60,30 @@ describe('AiSettingsStore', () => {
     await store.update({ activeProvider: 'mistral', models: { mistral: '', openrouter: 'or-env' } })
     expect(config.ai).toMatchObject({ provider: 'mistral', model: 'mistral-env' })
     expect(config.ai.providers.openrouter.model).toBe('or-env')
+    expect(await saved()).toEqual({})
+  })
+
+  it('korekce: výchozí vypnutá s GPT přes OpenRouter; zapnutí a změna modelu se uloží, prázdný model vrátí výchozí', async () => {
+    const config = makeConfig()
+    const store = await AiSettingsStore.load(config, dir)
+    expect(store.get().correction).toEqual({ enabled: false, provider: 'openrouter', model: 'openai/gpt-6.2-sol' })
+    expect(config.ai.correction).toEqual({ enabled: false, provider: 'openrouter', model: 'openai/gpt-6.2-sol' })
+
+    await store.update({ correction: { enabled: true } })
+    expect(config.ai.correction).toEqual({ enabled: true, provider: 'openrouter', model: 'openai/gpt-6.2-sol' })
+    expect(await saved()).toEqual({ correction: { enabled: true } })
+
+    await store.update({ correction: { provider: 'mistral', model: ' mistral-large ' } })
+    expect(config.ai.correction).toEqual({ enabled: true, provider: 'mistral', model: 'mistral-large' })
+    const reloaded = makeConfig()
+    await AiSettingsStore.load(reloaded, dir)
+    expect(reloaded.ai.correction).toEqual({ enabled: true, provider: 'mistral', model: 'mistral-large' })
+
+    // Jiná změna nastavení korekci nezruší; návrat k výchozím hodnotám ji ze souboru odstraní
+    await store.update({ models: { mistral: 'jiný' } })
+    expect(config.ai.correction.enabled).toBe(true)
+    await store.update({ correction: { enabled: false, provider: 'openrouter', model: '' }, models: { mistral: '' } })
+    expect(config.ai.correction).toEqual({ enabled: false, provider: 'openrouter', model: 'openai/gpt-6.2-sol' })
     expect(await saved()).toEqual({})
   })
 

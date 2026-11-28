@@ -304,6 +304,17 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   tokeny vstup/výstup/uvažování, cena USD, limit, počty znaků – texty se neukládají). Spotřebu čte `parseUsage` z odpovědi providera
   (cena: OpenRouter `usage.cost`, Venice `cost.usd`, Mistral žádná → `null`). Nové volání AI musí předat `meta`, jinak má účel `other`.
   `AI_MAX_TOKENS` = společný limit délky odpovědi (default 10000).
+  Neúspěšné požadavky: stav `error` (požadavek selhal) / `rejected` (odpověď přišla, ale nešla použít) a sloupec `response_text`
+  (migrace `0011`) s **celou** odpovědí providera / modelu – tělo chybové odpovědi (`AiError.responseText`), odmítnutí, nezpracovatelný
+  text. Volající, který odpověď parsuje, má použít `chatCompletionWith(provider, messages, options, process)`: když `process` vyhodí,
+  zapíše se `rejected` + celý text (takhle to dělá vypravěč i korekce). V historii se řádek rozbalí klikem.
+- **Jazyková korekce textů od AI** (záložka „✍️ Korekce“ v dialogu 🧠 → `AiCorrectionTab`; `config.ai.correction { enabled, provider, model }`,
+  ukládá `AiSettingsStore`; výchozí vypnuto, korektor `openrouter` / `openai/gpt-6.2-sol` = `DEFAULT_CORRECTION` v registru):
+  `ai/correction.ts correctText()` pošle vygenerovaný text korektorovi se systémovým promptem `prompts/correction-prompt.md`
+  (`AI_CORRECTION_PROMPT_PATH`) a vrátí opravený text. Volá se v `sceneAi.draftSceneReply` (celá surová odpověď vypravěče; opravený
+  text musí mít stejné mluvčí ve stejném pořadí) a v `proseAi.runProseAi` (pokračování i přepis). Shrnutí a výběr kontextu se neopravují.
+  Korekce nikdy neshodí generování: při chybě, odmítnutí (`message.refusal`, `finish_reason`, typický začátek odpovědi), useknutí nebo
+  výrazně jiné délce (`checkCorrection`) se použije původní text; v historii je požadavek s účelem `correction`.
 - **Datový model:** `Narrator.aiPrompt` (tělo souboru za `<!-- ai-prompt -->`, `NarratorInput.aiPrompt?`), `SceneMeta.ai` +
   `SceneMeta.aiCharacters` (frontmatter `ai`, `aiCharacters` wikilinky; `SceneInput.ai?/aiCharacters?`, undefined = beze změny).
 - **Režim AI per scéna** (`SceneMeta.aiMode: AiMode = 'basic' | 'advanced'`, `SceneMeta.rulesInAi: boolean`; scene schema v4,

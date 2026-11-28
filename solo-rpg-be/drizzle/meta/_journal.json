@@ -78,6 +78,13 @@
       "when": 1795888711608,
       "tag": "0010_ai_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795898611002,
+      "tag": "0011_ai_request_response",
+      "breakpoints": true
     }
   ]
 }

@@ -7,7 +7,7 @@ import { AiError, type ChatMessage, type ChatOptions, type ChatResult } from './
 import { parseUsage } from './usage.js'
 
 interface MistralChatResponse {
-  choices?: { message?: { content?: string | null } }[]
+  choices?: { message?: { content?: string | null; refusal?: string | null }; finish_reason?: string | null }[]
   /** Mistral vrací chybu buď jako `message` na nejvyšší úrovni, zabalenou v `error`, nebo (422) jako `detail` */
   message?: string
   error?: { message?: string } | string
@@ -49,12 +49,13 @@ export async function mistralChatCompletion(messages: ChatMessage[], options: Ch
   }
   if (!response.ok) {
     const detail = data ? describeError(data, text) : text
-    throw new AiError(502, `Mistral AI odpověděl HTTP ${response.status}: ${detail.slice(0, 500)}`)
+    throw new AiError(502, `Mistral AI odpověděl HTTP ${response.status}: ${detail.slice(0, 500)}`, { responseText: text })
   }
   const usage = parseUsage(data)
-  const content = data?.choices?.[0]?.message?.content
+  const choice = data?.choices?.[0]
+  const content = choice?.message?.content
   if (typeof content !== 'string' || !content.trim()) {
-    throw new AiError(502, describeError(data, 'Mistral AI vrátil prázdnou odpověď.'), usage)
+    throw new AiError(502, describeError(data, 'Mistral AI vrátil prázdnou odpověď.'), { usage, responseText: text })
   }
-  return { content, usage }
+  return { content, usage, finishReason: choice?.finish_reason ?? null, refusal: choice?.message?.refusal?.trim() || null }
 }

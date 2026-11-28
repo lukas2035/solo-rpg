@@ -7,7 +7,7 @@ import { AiError, type ChatMessage, type ChatOptions, type ChatResult } from './
 import { parseUsage } from './usage.js'
 
 interface ChatCompletionResponse {
-  choices?: { message?: { content?: string | null } }[]
+  choices?: { message?: { content?: string | null; refusal?: string | null }; finish_reason?: string | null }[]
   error?: { message?: string; metadata?: { raw?: string; provider_name?: string } }
 }
 
@@ -41,19 +41,21 @@ export async function openRouterChatCompletion(messages: ChatMessage[], options:
     signal: AbortSignal.timeout(options.timeoutMs ?? 120_000),
   })
 
+  const text = await response.text()
   let data: ChatCompletionResponse | null = null
   try {
-    data = (await response.json()) as ChatCompletionResponse
+    data = JSON.parse(text) as ChatCompletionResponse
   } catch {
     // tělo není JSON – ošetří se níže
   }
   if (!response.ok) {
-    throw new AiError(502, describeError(data, `OpenRouter odpověděl HTTP ${response.status}.`))
+    throw new AiError(502, describeError(data, `OpenRouter odpověděl HTTP ${response.status}.`), { responseText: text })
   }
   const usage = parseUsage(data)
-  const content = data?.choices?.[0]?.message?.content
+  const choice = data?.choices?.[0]
+  const content = choice?.message?.content
   if (typeof content !== 'string' || !content.trim()) {
-    throw new AiError(502, describeError(data, 'OpenRouter vrátil prázdnou odpověď.'), usage)
+    throw new AiError(502, describeError(data, 'OpenRouter vrátil prázdnou odpověď.'), { usage, responseText: text })
   }
-  return { content, usage }
+  return { content, usage, finishReason: choice?.finish_reason ?? null, refusal: choice?.message?.refusal?.trim() || null }
 }

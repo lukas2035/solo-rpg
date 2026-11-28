@@ -1,19 +1,20 @@
-import { useEffect, useState } from 'react'
-import type { AiModelInfo, AiProviderId, AiSettings } from '@solo-rpg/shared'
+import { useCallback, useEffect, useState } from 'react'
+import type { AiCorrectionSettings, AiProviderId, AiSettings } from '@solo-rpg/shared'
 import * as api from '../utils/api'
 import { inputClass } from '../utils/forms'
+import AiCorrectionTab, { type AiModelList } from './AiCorrectionTab'
 import AiRequestHistory from './AiRequestHistory'
 
 interface AiProvidersModalProps {
   onClose: () => void
 }
 
-type ModelList = { status: 'loading' } | { status: 'ready'; models: AiModelInfo[] } | { status: 'error'; message: string }
+type ModelList = AiModelList
 
 const formatContext = (tokens: number) => `${Math.round(tokens / 1000)}k tokenů`
 
 /**
- * Dialog „AI provideři“: seznam providerů daných natvrdo v aplikaci. U každého je vidět připojení (adresa API,
+AI„AI provideři“: seznam providerů daných natvrdo v aplikaci. U každého je vidět připojení (adresa API,
  * stav klíče z `.env`) a dá se u něj zvolit model; jeden provider je aktivní a používají ho všechny AI funkce.
  * Nastavení je společné pro všechny hry.
  */
@@ -25,7 +26,8 @@ export default function AiProvidersModal({ onClose }: AiProvidersModalProps) {
   const [lists, setLists] = useState<Partial<Record<AiProviderId, ModelList>>>({})
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [tab, setTab] = useState<'providers' | 'history'>('providers')
+  const [tab, setTab] = useState<'providers' | 'correction' | 'history'>('providers')
+  const [correction, setCorrection] = useState<AiCorrectionSettings | null>(null)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -33,12 +35,12 @@ export default function AiProvidersModal({ onClose }: AiProvidersModalProps) {
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const loadModels = (id: AiProviderId) => {
+  const loadModels = useCallback((id: AiProviderId) => {
     setLists(prev => ({ ...prev, [id]: { status: 'loading' } }))
     api.listAiModels(id)
       .then(found => setLists(prev => ({ ...prev, [id]: { status: 'ready', models: found } })))
       .catch((err: unknown) => setLists(prev => ({ ...prev, [id]: { status: 'error', message: err instanceof Error ? err.message : 'Seznam modelů se nepodařilo načíst.' } })))
-  }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -49,11 +51,12 @@ export default function AiProvidersModal({ onClose }: AiProvidersModalProps) {
         setActive(loaded.activeProvider)
         setModels(Object.fromEntries(loaded.providers.map(p => [p.id, p.model])))
         setExpanded(loaded.activeProvider)
+        setCorrection(loaded.correction)
         loadModels(loaded.activeProvider)
       })
       .catch((err: unknown) => { if (!cancelled) setError(err instanceof Error ? err.message : 'Nastavení AI se nepodařilo načíst.') })
     return () => { cancelled = true }
-  }, [])
+  }, [loadModels])
 
   const toggle = (id: AiProviderId) => {
     const next = expanded === id ? null : id
@@ -61,7 +64,8 @@ export default function AiProvidersModal({ onClose }: AiProvidersModalProps) {
     if (next && !lists[next]) loadModels(next)
   }
 
-  const dirty = settings !== null && (active !== settings.activeProvider || settings.providers.some(p => (models[p.id] ?? '').trim() !== p.model))
+  const correctionDirty = settings !== null && correction !== null && (correction.enabled !== settings.correction.enabled || correction.provider !== settings.correction.provider || correction.model.trim() !== settings.correction.model)
+  const dirty = settings !== null && (active !== settings.activeProvider || settings.providers.some(p => (models[p.id] ?? '').trim() !== p.model) || correctionDirty)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -69,7 +73,7 @@ export default function AiProvidersModal({ onClose }: AiProvidersModalProps) {
     setSaving(true)
     setError(null)
     try {
-      await api.saveAiSettings({ activeProvider: active, models })
+      await api.saveAiSettings({ activeProvider: active, models, correction: correction ?? undefined })
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Uložení nastavení AI selhalo.')
@@ -86,9 +90,9 @@ export default function AiProvidersModal({ onClose }: AiProvidersModalProps) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-4 flex-wrap">
-          <h2 className="text-xl font-bold text-[var(--accent)]">🧠 AI provideři</h2>
+          <h2 className="text-xl font-bold text-[var(--accent)]">🧠 Nastavení AI</h2>
           <div className="flex gap-1 text-sm">
-            {([['providers', 'Provideři'], ['history', '📊 Historie a spotřeba']] as const).map(([value, label]) => (
+            {([['providers', 'Provideři'], ['correction', `✍️ Korekce${settings?.correction.enabled ? ' ●' : ''}`], ['history', '📊 Historie a spotřeba']] as const).map(([value, label]) => (
               <button
                 key={value}
                 type="button"
@@ -104,6 +108,11 @@ export default function AiProvidersModal({ onClose }: AiProvidersModalProps) {
         </div>
 
         {tab === 'history' && <AiRequestHistory />}
+
+        {tab === 'correction' && settings && correction && (
+          <AiCorrectionTab settings={settings} value={correction} onChange={setCorrection} lists={lists} onLoadModels={loadModels} />
+        )}
+        {tab === 'correction' && !settings && !error && <p className="text-sm text-[var(--text)] opacity-70">Načítám…</p>}
 
         {tab === 'providers' && (
         <p className="text-sm text-[var(--text)] opacity-80">

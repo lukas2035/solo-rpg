@@ -8,7 +8,7 @@ import { AiError, type ChatMessage, type ChatOptions, type ChatResult } from './
 import { parseUsage } from './usage.js'
 
 interface VeniceChatResponse {
-  choices?: { message?: { content?: string | null } }[]
+  choices?: { message?: { content?: string | null; refusal?: string | null }; finish_reason?: string | null }[]
   /** Venice vrací chybu jako řetězec, nebo zabalenou v objektu; podrobnosti validace bývají v `details` */
   error?: { message?: string } | string
   message?: string
@@ -49,12 +49,13 @@ export async function veniceChatCompletion(messages: ChatMessage[], options: Cha
   }
   if (!response.ok) {
     const detail = data ? describeError(data, text) : text
-    throw new AiError(502, `Venice AI odpověděl HTTP ${response.status}: ${detail.slice(0, 500)}`)
+    throw new AiError(502, `Venice AI odpověděl HTTP ${response.status}: ${detail.slice(0, 500)}`, { responseText: text })
   }
   const usage = parseUsage(data)
-  const content = data?.choices?.[0]?.message?.content
+  const choice = data?.choices?.[0]
+  const content = choice?.message?.content
   if (typeof content !== 'string' || !content.trim()) {
-    throw new AiError(502, describeError(data, 'Venice AI vrátil prázdnou odpověď.'), usage)
+    throw new AiError(502, describeError(data, 'Venice AI vrátil prázdnou odpověď.'), { usage, responseText: text })
   }
-  return { content, usage }
+  return { content, usage, finishReason: choice?.finish_reason ?? null, refusal: choice?.message?.refusal?.trim() || null }
 }

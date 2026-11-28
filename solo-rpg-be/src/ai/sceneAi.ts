@@ -6,7 +6,8 @@ import { buildBriefSection } from '../director/briefPrompt.js'
 import type { StorageProvider } from '../vault/StorageProvider.js'
 import { NotFoundError } from '../vault/StorageProvider.js'
 import { buildSceneContext, type SceneContext } from '../narrative/contextBuilder.js'
-import { AiError, PROVIDER_LABEL, chatCompletion, requireApiKey } from './provider.js'
+import { correctText } from './correction.js'
+import { AiError, PROVIDER_LABEL, chatCompletionWith, requireApiKey } from './provider.js'
 import { buildMessages, parseAiReply, previousNarratorNames } from './scenePrompt.js'
 import { buildRulesSection } from './rulesPrompt.js'
 
@@ -86,17 +87,36 @@ export async function draftSceneReply(
       `[AI] provider=${PROVIDER_LABEL[config.ai.provider]} model=${config.ai.model} scéna="${scene.title}" režim=${scene.aiMode} hráč=[${playerCharacters.map(c => c.name).join(', ')}] AI=[${aiCharacters.map(c => c.name).join(', ')}] kontext≈${context.tokensUsed} tokenů (${context.included.length} položek, ${context.dropped} vynecháno)${activeBrief ? ` režie=${activeBrief.id}` : ''}${userPrompt.trim() ? ' prompt=ano' : ''}\n${dump}`,
     )
   }
-  const raw = await chatCompletion(config.ai.provider, messages, {
-    apiKey,
-    model: config.ai.model,
-    maxTokens: config.ai.maxTokens,
-    temperature: config.ai.temperature,
-    meta: { purpose: 'narrator', game: gameName, scene: scene.title },
-  })
+  // Řádky uvozené názvem vypravěče kampaně (nebo jménem dřívějšího vypravěče scény) se uloží pod aktuálního
+  const aliases = [narratorName, ...previousNarratorNames(entries, narrator)]
+  const parse = (text: string) => parseAiReply(text, inScene, narrator, aliases)
+  // Odpověď, kterou nejde převést na záznamy (odmítnutí, prázdný text…), se celá uloží do historie AI požadavků
+  const { raw, entries: generated } = await chatCompletionWith(
+    config.ai.provider,
+    messages,
+    {
+      apiKey,
+      model: config.ai.model,
+      maxTokens: config.ai.maxTokens,
+      temperature: config.ai.temperature,
+      meta: { purpose: 'narrator', game: gameName, scene: scene.title },
+    },
+    result => {
+      const parsed = parse(result.content)
+      if (parsed.length === 0) throw new AiError(502, 'Odpověď AI se nepodařilo převést na záznamy scény.')
+      return { raw: result.content, entries: parsed }
+    },
+  )
   if (config.ai.debug) log?.info(`[AI] odpověď modelu:\n${raw}`)
 
-  // Řádky uvozené názvem vypravěče kampaně (nebo jménem dřívějšího vypravěče scény) se uloží pod aktuálního
-  const newEntries = parseAiReply(raw, inScene, narrator, [narratorName, ...previousNarratorNames(entries, narrator)])
-  if (newEntries.length === 0) throw new AiError(502, 'Odpověď AI se nepodařilo převést na záznamy scény.')
-  return { entries: newEntries, raw, context }
+  // Jazyková korekce (je-li zapnutá): opravený text musí mít stejné mluvčí ve stejném pořadí, jinak platí původní
+  const speakers = (list: StoryEntry[]) => list.map(e => e.characterName ?? `\u0000${e.narratorName ?? ''}`).join('\n')
+  const correction = await correctText(config, raw, {
+    game: gameName,
+    scene: scene.title,
+    log,
+    validate: corrected => (speakers(parse(corrected)) === speakers(generated) ? null : 'Korektor změnil rozdělení textu na repliky nebo jejich mluvčí.'),
+  })
+  const newEntries = correction.corrected ? parse(correction.text) : generated
+  return { entries: newEntries, raw: correction.text, context }
 }

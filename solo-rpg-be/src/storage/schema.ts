@@ -188,7 +188,8 @@ export const events = pgTable(
 )
 
 /**
- * Historie všech požadavků na AI (úspěšných i neúspěšných) – jen metadata, texty promptů a odpovědí se neukládají.
+ * Historie všech požadavků na AI (úspěšných i neúspěšných) – jen metadata; text odpovědi se ukládá pouze u neúspěšných
+ * požadavků (`response_text`), texty promptů nikdy.
  * Hra a scéna jsou zapsané názvem (ne cizím klíčem), aby historie přežila jejich přejmenování či smazání.
  */
 export const aiRequests = pgTable(
@@ -203,9 +204,11 @@ export const aiRequests = pgTable(
     purpose: text('purpose').notNull(),
     gameName: text('game_name'),
     sceneTitle: text('scene_title'),
-    /** `ok` | `error` */
+    /** `ok` | `error` (požadavek selhal) | `rejected` (odpověď přišla, ale nešla použít) */
     status: text('status').notNull(),
     error: text('error'),
+    /** Celá odpověď providera / modelu u neúspěšného požadavku (tělo chyby, odmítnutí, nezpracovatelný text); u úspěšného null */
+    responseText: text('response_text'),
     durationMs: integer('duration_ms').notNull(),
     /** Spotřeba hlášená providerem; null = provider ji neuvedl (např. požadavek selhal) */
     promptTokens: integer('prompt_tokens'),

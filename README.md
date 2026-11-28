@@ -54,7 +54,9 @@ AI_PROMPT_PATH=prompts/scene-prompt.md   # výchozí prompt pro vedení scény (
 ```
 
 `AI_PROVIDER` a `*_MODEL` jsou jen výchozí hodnoty – aktivního providera a model lze za běhu přepnout v aplikaci
-tlačítkem 🧠 **AI provideři** (uloží se do `DATA_DIR/ai-settings.json` a má přednost před `.env`). API klíče se zadávají jen v `.env`.
+tlačítkem 🧠 **Nastavení AI** (uloží se do `DATA_DIR/ai-settings.json` a má přednost před `.env`). API klíče se zadávají jen v `.env`.
+Tamtéž se zapíná **jazyková korekce** textů od AI (záložka Korekce): vygenerovaný text opraví druhý model (výchozí GPT-6.2 Sol přes
+OpenRouter) podle pokynu v `solo-rpg-be/prompts/correction-prompt.md`; záložka Historie a spotřeba ukazuje každý požadavek na AI.
 
 ### Složka pro export, zálohy
 

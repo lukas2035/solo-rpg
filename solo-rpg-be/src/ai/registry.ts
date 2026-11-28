@@ -25,6 +25,9 @@ export interface AiProviderDef {
 
 export const AI_PROVIDER_IDS: readonly AiProvider[] = AiProviderIdSchema.options
 
+/** Výchozí korektor textů od AI: GPT přes OpenRouter (pro čistou jazykovou úpravu se osvědčil i u explicitního obsahu) */
+export const DEFAULT_CORRECTION: { provider: AiProvider; model: string } = { provider: 'openrouter', model: 'openai/gpt-6.2-sol' }
+
 export const AI_PROVIDER_DEFS: Record<AiProvider, AiProviderDef> = {
   openrouter: {
     id: 'openrouter',

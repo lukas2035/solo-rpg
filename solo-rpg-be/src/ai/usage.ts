@@ -34,13 +34,16 @@ export interface AiRequestRecord {
   provider: AiProvider
   model: string
   meta: ChatMeta | undefined
-  status: 'ok' | 'error'
+  /** `error` = požadavek selhal (síť, chyba providera); `rejected` = odpověď přišla, ale nešla použít (odmítnutí, nečekaná podoba) */
+  status: 'ok' | 'error' | 'rejected'
   error: string | null
   durationMs: number
   usage: ChatUsage
   maxTokens: number
   promptChars: number
   responseChars: number
+  /** Celá odpověď providera / modelu u neúspěšného požadavku; u úspěšného null (text se neukládá) */
+  responseText: string | null
 }
 
 type Recorder = (record: AiRequestRecord) => void

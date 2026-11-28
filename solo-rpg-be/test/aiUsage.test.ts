@@ -43,6 +43,7 @@ describe('AiRequestLog', () => {
     maxTokens: 10000,
     promptChars: 400,
     responseChars: 200,
+    responseText: null,
     ...overrides,
   })
 
@@ -75,5 +76,11 @@ describe('AiRequestLog', () => {
     // Stránkování: starší než novější z dvojice
     const older = await log.list({ limit: 1, before: ids[1] })
     expect(older.items.map(r => r.id)).toEqual([ids[0]])
+
+    // Odpověď, kterou nešlo použít (odmítnutí…): stav `rejected` a celý text odpovědi
+    ids.push(await log.record(record({ status: 'rejected', error: 'Odpověď vypadá jako odmítnutí.', meta: { purpose: 'correction' }, responseText: 'I’m sorry, but I can’t help with that.' })))
+    const rejected = (await log.list({ limit: 1 })).items[0]
+    expect(rejected).toMatchObject({ status: 'rejected', purpose: 'correction', error: 'Odpověď vypadá jako odmítnutí.', responseText: 'I’m sorry, but I can’t help with that.' })
+    expect(page.items[1].responseText).toBeNull()
   })
 })

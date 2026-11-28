@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { AI_PROVIDER_DEFS, AI_PROVIDER_IDS } from './ai/registry.js'
+import { AI_PROVIDER_DEFS, AI_PROVIDER_IDS, DEFAULT_CORRECTION } from './ai/registry.js'
 import type { AiProvider } from './ai/types.js'
 
 /** Připojení jednoho providera: klíč z `.env` a model (výchozí z `.env`, za běhu ho mění AiSettingsStore) */
@@ -34,6 +34,10 @@ export interface Config {
     model: string
     /** Všichni provideři (klíč + model) */
     providers: Record<AiProvider, AiProviderConfig>
+    /** Jazyková korekce textů od AI (zapíná a nastavuje se v dialogu „Nastavení AI“; ukládá AiSettingsStore) */
+    correction: { enabled: boolean; provider: AiProvider; model: string }
+    /** Absolutní cesta k souboru se systémovým promptem pro korektora (AI_CORRECTION_PROMPT_PATH) */
+    correctionPromptPath: string
     /** Absolutní cesta k souboru s výchozím promptem pro vedení scény */
     promptPath: string
     /** Absolutní cesta k souboru s promptem pro AI shrnutí děje scény */
@@ -85,6 +89,8 @@ export function loadConfig(): Config {
   const rulesPromptPath = path.resolve(process.cwd(), process.env.AI_RULES_PROMPT_PATH ?? 'prompts/rules-prompt.md')
   const prosePromptPath = path.resolve(process.cwd(), process.env.AI_PROSE_PROMPT_PATH ?? 'prompts/prose-prompt.md')
   const proseRewritePromptPath = path.resolve(process.cwd(), process.env.AI_PROSE_REWRITE_PROMPT_PATH ?? 'prompts/prose-rewrite-prompt.md')
+  const correctionPromptPath = path.resolve(process.cwd(), process.env.AI_CORRECTION_PROMPT_PATH ?? 'prompts/correction-prompt.md')
+  const correction = { enabled: false, ...DEFAULT_CORRECTION }
   const maxTokens = Number(process.env.AI_MAX_TOKENS ?? 10000)
   const temperature = Number(process.env.AI_TEMPERATURE ?? 0.9)
   const contextTokens = Number(process.env.AI_CONTEXT_TOKENS ?? 12000)
@@ -97,6 +103,6 @@ export function loadConfig(): Config {
     port,
     databaseUrl,
     dataDir,
-    ai: { provider, apiKey, model, providers, promptPath, summaryPromptPath, contextPromptPath, rulesPromptPath, prosePromptPath, proseRewritePromptPath, maxTokens, temperature, contextTokens, transcriptTokens, debug },
+    ai: { provider, apiKey, model, providers, correction, correctionPromptPath, promptPath, summaryPromptPath, contextPromptPath, rulesPromptPath, prosePromptPath, proseRewritePromptPath, maxTokens, temperature, contextTokens, transcriptTokens, debug },
   }
 }

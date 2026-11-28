@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import type { AiRequest, AiRequestsResponse, AiUsageTotals } from '@solo-rpg/shared'
 import * as api from '../utils/api'
 
@@ -10,6 +10,7 @@ const PURPOSE_LABELS: Record<string, string> = {
   context: '🧩 Výběr kontextu',
   prose: '✍️ Próza – pokračování',
   'prose-rewrite': '✍️ Próza – přepis',
+  correction: '🩹 Korekce textu',
 }
 
 const formatTokens = (value: number | null) => (value === null ? '—' : value.toLocaleString('cs-CZ'))
@@ -43,6 +44,8 @@ export default function AiRequestHistory() {
   const [items, setItems] = useState<AiRequest[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  /** Rozbalený neúspěšný požadavek (chyba + celá odpověď AI) */
+  const [expandedId, setExpandedId] = useState<number | null>(null)
 
   const load = (before?: number) => {
     setLoading(true)
@@ -73,7 +76,8 @@ export default function AiRequestHistory() {
     <div className="flex flex-col gap-4 text-sm text-[var(--text)]">
       <p className="opacity-80">
         Každý požadavek, který aplikace poslala na AI – včetně neúspěšných. Tokeny a cenu hlásí provider (OpenRouter a Venice AI
-        posílají i cenu, Mistral AI jen tokeny). Texty promptů a odpovědí se neukládají.
+        posílají i cenu, Mistral AI jen tokeny). Texty promptů a úspěšných odpovědí se neukládají; u neúspěšného požadavku
+        (chyba, odmítnutí, odpověď v nepoužitelné podobě) se uloží celá odpověď AI – zobrazíš ji klikem na řádek.
       </p>
 
       {error && <p className="text-red-300">{error}</p>}
@@ -144,10 +148,18 @@ export default function AiRequestHistory() {
               </tr>
             </thead>
             <tbody>
-              {items.map(r => (
-                <tr key={r.id} className={`border-b border-[var(--accent)]/10 ${r.status === 'error' ? 'text-red-300' : ''}`} title={r.error ?? undefined}>
-                  <td className="py-1 pr-3">{formatTime(r.createdAt)}</td>
-                  <td className="py-1 px-2">{PURPOSE_LABELS[r.purpose] ?? r.purpose}{r.status === 'error' ? ' ⚠️' : ''}</td>
+              {items.map(r => {
+                const failed = r.status !== 'ok'
+                const open = failed && expandedId === r.id
+                return (
+                <Fragment key={r.id}>
+                <tr
+                  className={`border-b border-[var(--accent)]/10 ${r.status === 'error' ? 'text-red-300' : r.status === 'rejected' ? 'text-amber-300' : ''} ${failed ? 'cursor-pointer hover:bg-white/5' : ''}`}
+                  title={failed ? 'Klikni pro zobrazení chyby a celé odpovědi AI' : undefined}
+                  onClick={failed ? () => setExpandedId(open ? null : r.id) : undefined}
+                >
+                  <td className="py-1 pr-3">{failed ? (open ? '▼ ' : '▶ ') : ''}{formatTime(r.createdAt)}</td>
+                  <td className="py-1 px-2">{PURPOSE_LABELS[r.purpose] ?? r.purpose}{r.status === 'error' ? ' ⚠️ chyba' : r.status === 'rejected' ? ' ⚠️ nepoužito' : ''}</td>
                   <td className="py-1 px-2 max-w-[220px] truncate" title={[r.game, r.scene].filter(Boolean).join(' / ')}>
                     {r.game ?? '—'}{r.scene ? <span className="opacity-70"> / {r.scene}</span> : null}
                   </td>
@@ -162,7 +174,23 @@ export default function AiRequestHistory() {
                   <td className="py-1 px-2 text-right">{r.costUsd === null ? '—' : formatCost(r.costUsd)}</td>
                   <td className="py-1 pl-2 text-right">{(r.durationMs / 1000).toFixed(1)} s</td>
                 </tr>
-              ))}
+                {open && (
+                  <tr className="border-b border-[var(--accent)]/10 bg-black/40">
+                    <td colSpan={8} className="p-3 whitespace-normal text-[var(--text)]">
+                      <div className="font-semibold mb-1">{r.status === 'rejected' ? 'Odpověď přišla, ale nešla použít:' : 'Požadavek selhal:'}</div>
+                      <div className="mb-2">{r.error ?? 'bez popisu chyby'}</div>
+                      <div className="font-semibold mb-1">Celá odpověď AI:</div>
+                      {r.responseText ? (
+                        <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-white/15 bg-black/60 p-2 font-mono text-xs select-text">{r.responseText}</pre>
+                      ) : (
+                        <div className="opacity-70">Žádná odpověď nepřišla (požadavek se neodeslal, vypršel čas nebo jde o starší záznam).</div>
+                      )}
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
+                )
+              })}
             </tbody>
           </table>
         </div>

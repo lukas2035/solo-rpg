@@ -5,6 +5,7 @@ import type { Config } from '../config.js'
 import type { StorageProvider } from '../vault/StorageProvider.js'
 import { NotFoundError } from '../vault/StorageProvider.js'
 import { proseDocToMarkdown } from '../vault/proseMarkdown.js'
+import { correctText } from './correction.js'
 import { AiError, PROVIDER_LABEL, chatCompletion, requireApiKey, type ChatMessage } from './provider.js'
 
 /** Maximální počet položek v historii AI scény (nejnovější první) */
@@ -84,7 +85,8 @@ export async function runProseAi(storage: StorageProvider, config: Config, gameN
   })
   if (config.ai.debug) log?.info(`[AI próza/${request.mode}] odpověď modelu:\n${raw}`)
 
-  const text = raw.trim()
+  // Jazyková korekce (je-li zapnutá); když se nepovede, zůstává původní text
+  const text = (await correctText(config, raw.trim(), { game: gameName, scene: scene.title, log })).text
   const prompts = addEntry(scene.prosePrompts, { mode: request.mode, prompt: request.prompt.trim(), response: text, createdAt: Date.now() })
   const updated = await storage.updateScene(gameName, sceneId, { title: scene.title, prosePrompts: prompts })
 
