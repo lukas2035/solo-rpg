@@ -17,6 +17,7 @@ import NarratorModal, { type NarratorFormValues } from '../components/NarratorMo
 import AiSceneModal, { type AiSceneSettings } from '../components/AiSceneModal'
 import AiPromptModal from '../components/AiPromptModal'
 import AiSettingsModal from '../components/AiSettingsModal'
+import ProseImageLibraryModal from '../components/ProseImageLibraryModal'
 import InteractiveBackdrop from '../components/InteractiveBackdrop'
 import AiSuggestionPanel from '../components/AiSuggestionPanel'
 import AiInlineReview from '../components/AiInlineReview'
@@ -274,6 +275,8 @@ export default function StoryEditor() {
   const [activeBackgroundId, setActiveBackgroundId] = useState<string | null>(null)
   /** Zapnutý interaktivní pohled (tlačítko 📺); skutečně se použije jen u hrané scény – viz `interactiveView` */
   const [interactive, setInteractive] = useState(false)
+  /** Knihovna obrázků kampaně otevřená tlačítkem 🗂 v horní liště */
+  const [imageLibraryOpen, setImageLibraryOpen] = useState(false)
   /** Dialog výběru obrázku pro změnu pozadí: nový záznam na konec scény, nebo úprava existujícího */
   const [backgroundEntryModal, setBackgroundEntryModal] = useState<{ mode: 'create' } | { mode: 'edit'; id: string } | null>(null)
   const handleProseFontPresets = async (presets: ProseFontPreset[]) => {
@@ -1811,6 +1814,7 @@ export default function StoryEditor() {
         onOpenRules={() => setShowRulesModal(true)}
         onOpenAiProviders={() => setShowAiProvidersModal(true)}
         onOpenBackground={currentScene ? () => setSceneBackgroundOpen(true) : undefined}
+        onOpenImageLibrary={() => setImageLibraryOpen(true)}
         aiEnabled={currentScene?.ai ?? false}
         aiBusy={aiBusy}
         onOpenSession={() => setShowSessionModal(true)}
@@ -2391,6 +2395,10 @@ export default function StoryEditor() {
           onDelete={editingScene ? () => deleteScene(editingScene.id) : undefined}
           onClose={() => setSceneModal(null)}
         />
+      )}
+      {/* Knihovna obrázků kampaně otevřená z horní lišty (jen prohlížení a správa, bez výběru) */}
+      {imageLibraryOpen && (
+        <ProseImageLibraryModal game={gameName} onChanged={handleProseLibraryChanged} onClose={() => setImageLibraryOpen(false)} />
       )}
       {backgroundEntryModal && currentScene && !isProse && (
         <ProseBackgroundModal

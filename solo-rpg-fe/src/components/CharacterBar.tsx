@@ -78,6 +78,8 @@ interface CharacterBarProps {
   onImportTranscript?: () => void
   /** Ikona 🌄 → dialog výběru pozadí aktuální scény (soubor, URL, knihovna obrázků kampaně) */
   onOpenBackground?: () => void
+  /** Ikona 🗂 → knihovna obrázků kampaně (prohlížení, filtry podle použití, nahrazení a mazání obrázků) */
+  onOpenImageLibrary?: () => void
   /** Ikona 📺 → interaktivní pohled (obrázek pozadí celý vlevo, scéna v úzkém sloupci vpravo); jen u hrané scény */
   onToggleInteractive?: () => void
   onShowBackground?: () => void
@@ -131,6 +133,7 @@ export default function CharacterBar({
   onClearStory,
   onImportTranscript,
   onOpenBackground,
+  onOpenImageLibrary,
   onToggleInteractive,
   onShowBackground,
   onFloatBackground,
@@ -452,6 +455,16 @@ export default function CharacterBar({
               className="w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
             >
               📺
+            </button>
+          )}
+          {onOpenImageLibrary && (
+            <button
+              type="button"
+              onClick={onOpenImageLibrary}
+              title="Knihovna obrázků kampaně – portréty, pozadí, ilustrace; filtry podle použití"
+              className="w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
+            >
+              🗂
             </button>
           )}
           {onOpenBackground && (
