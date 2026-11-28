@@ -19,11 +19,32 @@ interface SceneSummariesModalProps {
   onClose: () => void
 }
 
+/**
+ * Po kolika scénách se přehled vykresluje: po otevření / výběru scény se vykreslí tato scéna a tolik scén nad ní i pod ní,
+ * při doscrollování na okraj vykresleného úseku se tímto směrem přidá dalších tolik scén.
+ */
+export const SCENE_SUMMARIES_CHUNK = 5
+
+/** Vykreslený úsek seřazených scén: indexy `[start, end)` */
+interface RenderRange {
+  start: number
+  end: number
+}
+
+/** Úsek kolem scény na daném indexu: scéna + `SCENE_SUMMARIES_CHUNK` scén nahoru a dolů */
+const rangeAround = (index: number, count: number): RenderRange => ({
+  start: Math.max(0, index - SCENE_SUMMARIES_CHUNK),
+  end: Math.min(count, index + SCENE_SUMMARIES_CHUNK + 1),
+})
+
 const sceneLabel = (scene: SceneMeta) => `${String(scene.order).padStart(2, '0')} · ${scene.title}`
 
 /**
  * Přehled shrnutí scén: jeden dlouhý posuvný seznam všech scén za sebou (název + shrnutí děje). Výběr nahoře ukazuje
  * scénu, která je právě u horního okraje seznamu, a zvolením jiné scény se na ni seznam posune.
+ *
+ * Kvůli výkonu (markdown desítek scén) se nevykresluje vše najednou, ale jen úsek kolem zvolené scény, který se při
+ * scrollování k jeho okraji rozšiřuje nahoru i dolů – viz `SCENE_SUMMARIES_CHUNK`.
  */
 export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScene, onEditScene, suspended = false, onClose }: SceneSummariesModalProps) {
   const sorted = [...scenes].sort((a, b) => a.order - b.order)
@@ -38,30 +59,81 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose, suspended])
 
-  const scrollToScene = (sceneId: string) => {
+  /** Vykreslený úsek scén – po otevření kolem aktuální scény */
+  const [range, setRange] = useState<RenderRange>(() => rangeAround(Math.max(0, sorted.findIndex(s => s.id === currentSceneId)), sorted.length))
+  /** Scéna, na kterou se má seznam posunout, jakmile je vykreslená (po otevření / výběru nahoře) */
+  const pendingScrollRef = useRef<string | null>(currentSceneId)
+  /** Výška obsahu a pozice před přidáním scén nahoru – po vykreslení se o rozdíl posune scroll, aby obsah neposkočil */
+  const prependRef = useRef<{ scrollHeight: number; scrollTop: number } | null>(null)
+  const start = Math.min(range.start, sorted.length)
+  const end = Math.min(range.end, sorted.length)
+  const visible = sorted.slice(start, end)
+
+  /** Rozšíří vykreslený úsek, když je vidět jeho poslední (→ další scény dolů) nebo první scéna (→ další scény nahoru) */
+  const extendIfAtEdge = () => {
     const list = listRef.current
-    const section = sectionRefs.current.get(sceneId)
-    if (!list || !section) return
-    list.scrollTo({ top: section.offsetTop })
+    if (!list || visible.length === 0) return
+    const first = sectionRefs.current.get(visible[0].id)
+    const last = sectionRefs.current.get(visible[visible.length - 1].id)
+    if (end < sorted.length && last && last.offsetTop <= list.scrollTop + list.clientHeight) {
+      setRange({ start, end: Math.min(sorted.length, end + SCENE_SUMMARIES_CHUNK) })
+    } else if (start > 0 && first && list.scrollTop < first.offsetTop + first.offsetHeight) {
+      prependRef.current = { scrollHeight: list.scrollHeight, scrollTop: list.scrollTop }
+      setRange({ start: Math.max(0, start - SCENE_SUMMARIES_CHUNK), end })
+    }
   }
 
-  // Po otevření rovnou na aktuální scénu
+  // Po vykreslení (změně) úseku: dorovnat scroll a případně hned načíst další scény, když úsek nezaplní okno
   useLayoutEffect(() => {
-    if (currentSceneId) scrollToScene(currentSceneId)
+    const list = listRef.current
+    if (!list) return
+    const prepend = prependRef.current
+    prependRef.current = null
+    if (prepend) list.scrollTop = prepend.scrollTop + (list.scrollHeight - prepend.scrollHeight)
+    const pending = pendingScrollRef.current
+    const section = pending ? sectionRefs.current.get(pending) : undefined
+    if (section) {
+      list.scrollTop = section.offsetTop
+      // Krátké scény pod ní nemusí stačit na doscrollování k hornímu okraji – zkusit znovu po načtení dalších
+      if (list.scrollTop >= section.offsetTop - 1 || end >= sorted.length) pendingScrollRef.current = null
+    } else if (pending) {
+      pendingScrollRef.current = null
+    }
+    extendIfAtEdge()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [start, end])
 
-  /** Scéna u horního okraje seznamu = poslední, jejíž začátek už je nad ním (nebo na něm) */
+  /** Výběr scény nahoře: vykreslí scénu s okolím a posune se na ni */
+  const jumpToScene = (sceneId: string) => {
+    const index = sorted.findIndex(s => s.id === sceneId)
+    if (index < 0) return
+    setTopSceneId(sceneId)
+    pendingScrollRef.current = sceneId
+    const next = rangeAround(index, sorted.length)
+    if (next.start === start && next.end === end) {
+      const section = sectionRefs.current.get(sceneId)
+      if (section && listRef.current) listRef.current.scrollTop = section.offsetTop
+      pendingScrollRef.current = null
+    } else {
+      setRange(next)
+    }
+  }
+
+  /** Scéna u horního okraje seznamu = poslední, jejíž začátek už je nad ním (nebo na něm); u okraje úseku načíst další scény */
   const handleScroll = () => {
     const list = listRef.current
     if (!list) return
-    let top: string | null = sorted[0]?.id ?? null
-    for (const scene of sorted) {
-      const section = sectionRefs.current.get(scene.id)
-      if (section && section.offsetTop <= list.scrollTop + 8) top = scene.id
-      else if (section) break
+    // Během posunu na vybranou scénu se výběr nahoře nepřepisuje
+    if (!pendingScrollRef.current) {
+      let top: string | null = visible[0]?.id ?? null
+      for (const scene of visible) {
+        const section = sectionRefs.current.get(scene.id)
+        if (section && section.offsetTop <= list.scrollTop + 8) top = scene.id
+        else if (section) break
+      }
+      setTopSceneId(top)
     }
-    setTopSceneId(top)
+    extendIfAtEdge()
   }
 
   const withSummary = sorted.filter(s => s.summary.trim()).length
@@ -79,7 +151,7 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
           <h2 className="text-xl font-bold text-[var(--accent)] whitespace-nowrap">Shrnutí scén</h2>
           <select
             value={topSceneId ?? ''}
-            onChange={(e) => { setTopSceneId(e.target.value); scrollToScene(e.target.value) }}
+            onChange={(e) => jumpToScene(e.target.value)}
             title="Scéna u horního okraje seznamu – výběrem se na scénu posuneš"
             className={`${inputClass} flex-1 min-w-0 py-1`}
           >
@@ -101,15 +173,15 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
           </button>
         </div>
 
-        {/* `relative` – offsetTop sekcí se počítá vůči tomuto posuvnému seznamu */}
-        <div ref={listRef} onScroll={handleScroll} className="relative flex-1 min-h-0 overflow-y-auto pr-2">
+        {/* `relative` – offsetTop sekcí se počítá vůči tomuto posuvnému seznamu; scroll při přidání scén nahoru dorovnává komponenta sama */}
+        <div ref={listRef} onScroll={handleScroll} className="relative flex-1 min-h-0 overflow-y-auto pr-2 [overflow-anchor:none]">
           {sorted.length === 0 && <p className="opacity-60">Hra zatím nemá žádné scény.</p>}
-          {sorted.map((scene, index) => (
+          {visible.map((scene, index) => (
             <section
               key={scene.id}
               ref={(el) => { if (el) sectionRefs.current.set(scene.id, el); else sectionRefs.current.delete(scene.id) }}
               // Poslední scéna dostane výšku seznamu, aby šla doscrollovat až k hornímu okraji
-              className={`pb-6 ${index === sorted.length - 1 ? 'min-h-full' : ''}`}
+              className={`pb-6 ${start + index === sorted.length - 1 ? 'min-h-full' : ''}`}
             >
               <header className="sticky top-0 z-10 flex items-center gap-2 py-2 bg-[#111] border-b border-[var(--accent)]/40">
                 <h3 className={`flex-1 min-w-0 truncate text-base font-bold ${scene.id === currentSceneId ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`} title={scene.title}>
