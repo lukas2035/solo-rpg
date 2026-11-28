@@ -1,4 +1,9 @@
 import type {
+  AiModelInfo,
+  AiProviderId,
+  AiRequestsResponse,
+  AiSettings,
+  AiSettingsUpdate,
   AiGenerateRequest,
   AiSuggestion,
   AiSuggestionAcceptRequest,
@@ -48,6 +53,7 @@ import type {
   SessionDraft,
   SessionDraftResponse,
   VaultInfo,
+  UiConfig,
   PickResponse,
   BackupGameResponse,
   BriefPatch,
@@ -127,6 +133,21 @@ export const pickFolder = (options: { title?: string; initialPath?: string } = {
 /** Nativní dialog „Uložit jako“; vrací cestu, null při zrušení. Vyhodí ApiError 501, kde není dostupný. */
 export const pickSaveFile = (options: { title?: string; fileName: string; initialDir?: string; extension?: string }) =>
   request<PickResponse>('POST', '/api/system/pick-save-file', options).then(r => r.path)
+
+// ---------- nastavení vzhledu z .env ----------
+
+export const getUiConfig = () => request<UiConfig>('GET', '/api/ui-config')
+
+// ---------- AI provideři (společné pro všechny hry) ----------
+
+export const getAiSettings = () => request<AiSettings>('GET', '/api/ai/settings')
+/** Uloží aktivního providera a modely; prázdný model = vrátit se k výchozímu */
+export const saveAiSettings = (update: AiSettingsUpdate) => request<AiSettings>('PUT', '/api/ai/settings', update)
+/** Katalog modelů providera (nápověda k výběru modelu) */
+export const listAiModels = (provider: AiProviderId) => request<AiModelInfo[]>('GET', `/api/ai/providers/${provider}/models`)
+/** Historie požadavků na AI od nejnovějšího (`before` = id, od kterého pokračovat ke starším) + souhrny spotřeby */
+export const listAiRequests = (options: { limit?: number; before?: number } = {}) =>
+  request<AiRequestsResponse>('GET', `/api/ai/requests?limit=${options.limit ?? 100}${options.before ? `&before=${options.before}` : ''}`)
 
 // ---------- záloha hry ----------
 

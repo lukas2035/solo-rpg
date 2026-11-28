@@ -2,7 +2,9 @@
  * Minimální klient Mistral AI Chat Completions API (https://api.mistral.ai/v1/chat/completions).
  * Formát požadavku i odpovědi je kompatibilní s OpenAI; bez streamování.
  */
-import { AiError, type ChatMessage, type ChatOptions } from './types.js'
+import { AI_PROVIDER_DEFS } from './registry.js'
+import { AiError, type ChatMessage, type ChatOptions, type ChatResult } from './types.js'
+import { parseUsage } from './usage.js'
 
 interface MistralChatResponse {
   choices?: { message?: { content?: string | null } }[]
@@ -21,8 +23,8 @@ function describeError(data: MistralChatResponse | null, fallback: string): stri
   return fallback
 }
 
-export async function mistralChatCompletion(messages: ChatMessage[], options: ChatOptions): Promise<string> {
-  const response = await fetch('https://api.mistral.ai/v1/chat/completions', {
+export async function mistralChatCompletion(messages: ChatMessage[], options: ChatOptions): Promise<ChatResult> {
+  const response = await fetch(`${AI_PROVIDER_DEFS.mistral.baseUrl}/chat/completions`, {
     method: 'POST',
     headers: {
       authorization: `Bearer ${options.apiKey}`,
@@ -49,9 +51,10 @@ export async function mistralChatCompletion(messages: ChatMessage[], options: Ch
     const detail = data ? describeError(data, text) : text
     throw new AiError(502, `Mistral AI odpověděl HTTP ${response.status}: ${detail.slice(0, 500)}`)
   }
+  const usage = parseUsage(data)
   const content = data?.choices?.[0]?.message?.content
   if (typeof content !== 'string' || !content.trim()) {
-    throw new AiError(502, describeError(data, 'Mistral AI vrátil prázdnou odpověď.'))
+    throw new AiError(502, describeError(data, 'Mistral AI vrátil prázdnou odpověď.'), usage)
   }
-  return content
+  return { content, usage }
 }

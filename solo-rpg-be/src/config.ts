@@ -1,12 +1,13 @@
 import path from 'node:path'
+import { AI_PROVIDER_DEFS, AI_PROVIDER_IDS } from './ai/registry.js'
 import type { AiProvider } from './ai/types.js'
 
-const AI_PROVIDERS: readonly AiProvider[] = ['openrouter', 'mistral']
-
-/** Výchozí model pro každého providera (id v jeho vlastním katalogu) */
-const DEFAULT_MODEL: Record<AiProvider, string> = {
-  openrouter: 'mistralai/mistral-medium-3-5',
-  mistral: 'mistral-medium-latest',
+/** Připojení jednoho providera: klíč z `.env` a model (výchozí z `.env`, za běhu ho mění AiSettingsStore) */
+export interface AiProviderConfig {
+  apiKey: string | null
+  model: string
+  /** Model z `.env` (jinak vestavěný) – platí, dokud ho uživatel v dialogu providerů nepřepíše */
+  defaultModel: string
 }
 
 export interface Config {
@@ -17,12 +18,22 @@ export interface Config {
   databaseUrl: string
   /** Složka s lokálními daty mimo DB (assety) */
   dataDir: string
+  /** Nastavení vzhledu FE čtená z `.env` (FE si je bere přes `GET /api/ui-config`) */
+  ui: {
+    /** Ukazovat v interaktivním pohledu při zvětšování obrázku procenta (UI_SHOW_ZOOM_PERCENT; výchozí false) */
+    showZoomPercent: boolean
+  }
   /** Nastavení AI vypravěče; `apiKey` null = AI vypnutá (endpoint vrací 503) */
   ai: {
-    /** Zvolený provider (AI_PROVIDER); `apiKey` a `model` jsou už vyřešené pro něj */
+    /**
+     * Aktivní provider; `apiKey` a `model` jsou už vyřešené pro něj. Výchozí je AI_PROVIDER z `.env`,
+     * za běhu tyto tři hodnoty přepisuje AiSettingsStore (dialog „AI provideři“).
+     */
     provider: AiProvider
     apiKey: string | null
     model: string
+    /** Všichni provideři (klíč + model) */
+    providers: Record<AiProvider, AiProviderConfig>
     /** Absolutní cesta k souboru s výchozím promptem pro vedení scény */
     promptPath: string
     /** Absolutní cesta k souboru s promptem pro AI shrnutí děje scény */
@@ -56,28 +67,36 @@ export function loadConfig(): Config {
     throw new Error(`Neplatný PORT: ${process.env.PORT}`)
   }
   const providerRaw = (process.env.AI_PROVIDER?.trim() || 'openrouter').toLowerCase()
-  if (!(AI_PROVIDERS as readonly string[]).includes(providerRaw)) {
-    throw new Error(`Neplatný AI_PROVIDER: ${process.env.AI_PROVIDER} (povolené: ${AI_PROVIDERS.join(', ')})`)
+  if (!(AI_PROVIDER_IDS as readonly string[]).includes(providerRaw)) {
+    throw new Error(`Neplatný AI_PROVIDER: ${process.env.AI_PROVIDER} (povolené: ${AI_PROVIDER_IDS.join(', ')})`)
   }
   const provider = providerRaw as AiProvider
-  const apiKey = (provider === 'mistral' ? process.env.MISTRAL_API_KEY : process.env.OPENROUTER_API_KEY)?.trim() || null
-  const model = (provider === 'mistral' ? process.env.MISTRAL_MODEL : process.env.OPENROUTER_MODEL)?.trim() || DEFAULT_MODEL[provider]
+  const providers = Object.fromEntries(
+    AI_PROVIDER_IDS.map(id => {
+      const def = AI_PROVIDER_DEFS[id]
+      const defaultModel = process.env[def.modelEnv]?.trim() || def.defaultModel
+      return [id, { apiKey: process.env[def.apiKeyEnv]?.trim() || null, model: defaultModel, defaultModel }]
+    }),
+  ) as Record<AiProvider, AiProviderConfig>
+  const { apiKey, model } = providers[provider]
   const promptPath = path.resolve(process.cwd(), process.env.AI_PROMPT_PATH ?? 'prompts/scene-prompt.md')
   const summaryPromptPath = path.resolve(process.cwd(), process.env.AI_SUMMARY_PROMPT_PATH ?? 'prompts/scene-summary-prompt.md')
   const contextPromptPath = path.resolve(process.cwd(), process.env.AI_CONTEXT_PROMPT_PATH ?? 'prompts/scene-context-prompt.md')
   const rulesPromptPath = path.resolve(process.cwd(), process.env.AI_RULES_PROMPT_PATH ?? 'prompts/rules-prompt.md')
   const prosePromptPath = path.resolve(process.cwd(), process.env.AI_PROSE_PROMPT_PATH ?? 'prompts/prose-prompt.md')
   const proseRewritePromptPath = path.resolve(process.cwd(), process.env.AI_PROSE_REWRITE_PROMPT_PATH ?? 'prompts/prose-rewrite-prompt.md')
-  const maxTokens = Number(process.env.AI_MAX_TOKENS ?? 1500)
+  const maxTokens = Number(process.env.AI_MAX_TOKENS ?? 10000)
   const temperature = Number(process.env.AI_TEMPERATURE ?? 0.9)
   const contextTokens = Number(process.env.AI_CONTEXT_TOKENS ?? 12000)
   const transcriptTokens = Number(process.env.AI_TRANSCRIPT_TOKENS ?? 8000)
   const debug = /^(1|true|yes)$/i.test(process.env.AI_DEBUG ?? '')
+  const showZoomPercent = /^(1|true|yes)$/i.test(process.env.UI_SHOW_ZOOM_PERCENT?.trim() ?? '')
   return {
+    ui: { showZoomPercent },
     vaultPath,
     port,
     databaseUrl,
     dataDir,
-    ai: { provider, apiKey, model, promptPath, summaryPromptPath, contextPromptPath, rulesPromptPath, prosePromptPath, proseRewritePromptPath, maxTokens, temperature, contextTokens, transcriptTokens, debug },
+    ai: { provider, apiKey, model, providers, promptPath, summaryPromptPath, contextPromptPath, rulesPromptPath, prosePromptPath, proseRewritePromptPath, maxTokens, temperature, contextTokens, transcriptTokens, debug },
   }
 }

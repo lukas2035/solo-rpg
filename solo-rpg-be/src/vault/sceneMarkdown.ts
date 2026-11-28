@@ -18,7 +18,8 @@ import type { StoryEntry } from '@solo-rpg/shared'
  * Text za dvojtečkou na téže řádce = jednořádkový záznam, text od nové řádky = markdown.
  *
  * Další atributy markeru: `kind="prompt"` (jednorázový prompt hráče pro AI, hlavička `**Prompt AI**:`),
- * `ai="1"` (text vygenerovala AI), `prompt="<id>"` (id promptu, podle kterého AI psala).
+ * `ai="1"` (text vygenerovala AI), `prompt="<id>"` (id promptu, podle kterého AI psala),
+ * `kind="background"` (změna obrázku na pozadí scény, hlavička `**Pozadí**:` a za ní odkaz na obrázek).
  */
 
 const ENTRY_MARKER = /<!--\s*entry\s+([^>]*?)\s*-->/g
@@ -31,6 +32,8 @@ const NARRATOR_FALLBACK = 'Vypravěč'
 const LEGACY_NARRATOR_NAMES = new Set(['DM', NARRATOR_FALLBACK])
 /** Hlavička záznamu typu prompt (jen pro čitelnost v Obsidianu; rozhoduje atribut `kind`) */
 const PROMPT_LABEL = 'Prompt AI'
+/** Hlavička záznamu typu background (změna pozadí scény); text záznamu je odkaz na obrázek */
+const BACKGROUND_LABEL = 'Pozadí'
 
 /** Známí mluvčí scény: celá jména + nicknamy postav, jména vypravěčů a název vypravěče kampaně */
 export interface SceneSpeakers {
@@ -79,6 +82,8 @@ export function serializeEntries(entries: StoryEntry[], nicknames: ReadonlyMap<s
     .map(entry => {
       const speaker = entry.kind === 'prompt'
         ? `**${PROMPT_LABEL}**:`
+        : entry.kind === 'background'
+          ? `**${BACKGROUND_LABEL}**:`
         : entry.characterName !== null
           ? speakerLink(entry.characterName, nicknames.get(entry.characterName))
           : entry.narratorName
@@ -88,7 +93,7 @@ export function serializeEntries(entries: StoryEntry[], nicknames: ReadonlyMap<s
       // Víceřádkový text musí začínat na nové řádce, jinak by se při čtení rozpadl na více záznamů
       const separator = entry.markdown || text.includes('\n') ? '\n' : ' '
       const attrs = [`id="${entry.id}"`, `ts="${entry.timestamp}"`]
-      if (entry.kind === 'prompt') attrs.push('kind="prompt"')
+      if (entry.kind) attrs.push(`kind="${entry.kind}"`)
       if (entry.ai) attrs.push('ai="1"')
       if (entry.promptId) attrs.push(`prompt="${entry.promptId.replace(/"/g, '')}"`)
       return `<!-- entry ${attrs.join(' ')} -->\n${speaker}${separator}${text}`
@@ -115,11 +120,12 @@ export function parseEntries(body: string, known: SceneSpeakers = { characters: 
       id: attrs.id || `md-${fallbackTs}`,
       timestamp: Number.isFinite(timestamp) && timestamp > 0 ? timestamp : fallbackTs,
     }
-    if (attrs.kind === 'prompt') {
-      // Prompt pro AI: hlavička je jen popisek, mluvčího nemá
+    if (attrs.kind === 'prompt' || attrs.kind === 'background') {
+      // Prompt pro AI / změna pozadí: hlavička je jen popisek, mluvčího nemá
       const match = trimmed.match(SPEAKER_LINE)
       const text = (match ? trimmed.slice(match[0].length) : trimmed).replace(/^\n/, '').trim()
-      entries.push({ ...base, characterName: null, narratorName: null, text, timestamp: base.timestamp, kind: 'prompt', markdown: text.includes('\n') || undefined })
+      if (attrs.kind === 'background') entries.push({ ...base, characterName: null, narratorName: null, text, kind: 'background' })
+      else entries.push({ ...base, characterName: null, narratorName: null, text, timestamp: base.timestamp, kind: 'prompt', markdown: text.includes('\n') || undefined })
       return
     }
     const parsed = parseSpeaker(trimmed, characters, narrators, unnamedNarrators)
@@ -138,8 +144,8 @@ export function parseEntries(body: string, known: SceneSpeakers = { characters: 
   const pushChunk = (attrs: Record<string, string>, chunk: string) => {
     const trimmed = chunk.trim()
     if (!trimmed) return
-    // Prompt pro AI se nedělí – může obsahovat libovolný markdown včetně tučných hlaviček
-    if (attrs.kind === 'prompt') {
+    // Prompt pro AI se nedělí – může obsahovat libovolný markdown včetně tučných hlaviček; změna pozadí je jen odkaz
+    if (attrs.kind === 'prompt' || attrs.kind === 'background') {
       pushSingle(attrs, trimmed)
       return
     }

@@ -120,13 +120,20 @@ vault/<Název hry>/
                           ai (bool – AI vypravěč zapnutý), aiMode (`basic` | `advanced`; chybí → `advanced`), rulesInAi (bool – posílat AI
                           kostky/pravidla; chybí → legacy `game.md rulesInAi`), darkBackground (bool – ztmavený obrázek pozadí při přehrávání scény;
                           zapisuje se jen `true`, chybí → legacy `game.md brightBackground === false`; dědí se do nové scény; checkbox 🌙 v `InputArea`,
-                          `StoryEditor.handleDarkBackgroundChange` = optimistický PATCH scény), aiCharacters (wikilinky postav hraných AI), aiPrompt (volitelný doplňující popis
+                          `StoryEditor.handleDarkBackgroundChange` = optimistický PATCH scény), adult (bool – scéna obsahuje obsah pro dospělé / explicitní erotiku;
+                          zapisuje se jen `true`, nedědí se; checkbox 🔞 v `SceneModal`, v seznamech scén značka 🔞 přes `utils/scenes.sceneBadges`; scene schema v11),
+                          aiCharacters (wikilinky postav hraných AI), aiPrompt (volitelný doplňující popis
                           situace jen pro AI; null když prázdný, nedědí se do nové scény), aiReview (`panel` | `inline` | `auto` – způsob schvalování textů
                           od AI; zapisuje se jen jiná hodnota než `panel`, dědí se do nové scény), createdAt, updatedAt
                           tělo: markdown popis scény, pak značka `<!-- entries -->`, pak záznamy
                           záznamy: <!-- entry id="..." ts="..." --> + **[[Celé jméno|nickname]]**: text  |  **[[Jméno vypravěče|jméno vypravěče kampaně]]**:\n víceřádkový text
                           volitelné atributy markeru: `ai="1"` (text vygenerovala AI), `prompt="<id>"` (id promptu hráče, podle kterého AI psala),
-                          `kind="prompt"` = jednorázový pokyn hráče pro AI (bez mluvčího, hlavička `**Prompt AI**:`; do AI přepisu ani exportu nejde)
+                          `kind="prompt"` = jednorázový pokyn hráče pro AI (bez mluvčího, hlavička `**Prompt AI**:`; do AI přepisu ani exportu nejde),
+                          `kind="background"` = změna obrázku na pozadí hrané scény (`StoryEntry.kind = 'background'`, `text` = ImageRef; hlavička `**Pozadí**:`;
+                          Postgres `scene_entries.speaker_kind = 'background'`; bez mluvčího, do AI přepisu ani exportu nejde; počítá se do použití obrázku
+                          v knihovně – nahrazení obrázku odkaz přepíše, smazání obrázku záznam smaže). FE: tlačítko 🎞️ v `InputArea` vloží záznam na konec scény,
+                          `StoryPanel` podle scrollování hlásí platnou změnu (`onActiveBackgroundChange` = poslední záznam `background` s horním okrajem nad
+                          spodním okrajem viditelné části) a `StoryEditor.displayBackground` ji použije místo obrázku scény
                           (soubor bez značky = starý formát, celé tělo jsou záznamy; `**DM**:`/`**Vypravěč**:` = vypravěč bez souboru)
 ```
 Parser scén dělí i ručně dopsané záznamy bez markeru podle řádků `**Jméno**:` – wikilink `[[..]]` vždy,
@@ -280,8 +287,23 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   `OPENROUTER_API_KEY` / `MISTRAL_API_KEY` (podle providera; bez klíče endpoint vrací 503),
   `OPENROUTER_MODEL` (default `mistralai/mistral-medium-3-5`) / `MISTRAL_MODEL` (default `mistral-medium-latest`),
   `AI_PROMPT_PATH` (default `prompts/scene-prompt.md`),
-  `AI_MAX_TOKENS` (1500), `AI_TEMPERATURE` (0.9). **`solo-rpg-be/prompts/scene-prompt.md`** = výchozí prompt pro vedení scény
+  `AI_MAX_TOKENS` (10000 – společný limit délky odpovědi pro vypravěče, prózu i shrnutí), `AI_TEMPERATURE` (0.9). **`solo-rpg-be/prompts/scene-prompt.md`** = výchozí prompt pro vedení scény
   (Lukáš tam vloží svůj text z ChatGPT; je verzovaný v gitu).
+- **AI provideři** (dialog 🧠 v `CharacterBar` → `AiProvidersModal`; společné pro všechny hry): seznam providerů je natvrdo v
+  `solo-rpg-be/src/ai/registry.ts` (`AI_PROVIDER_DEFS`: label, `baseUrl`, env proměnné, výchozí model; id = `AiProviderIdSchema`
+  v shared). Za běhu se nastavuje jen **aktivní provider** a **model** každého providera – `AiSettingsStore` (`ai/settings.ts`)
+  ukládá odchylky od `.env` do `DATA_DIR/ai-settings.json` a propisuje je do `config.ai.provider/apiKey/model` (+ `config.ai.providers`),
+  odkud je čtou všechny AI funkce. Adresa API a klíče se v dialogu nemění (klíče se na FE neposílají, jen `hasApiKey`).
+  Katalog modelů pro nápovědu: `ai/models.ts` (`GET <baseUrl>/models`). Nový provider = záznam v registru + klient + větev v `chatCompletion`.
+  Provideři: OpenRouter, Mistral AI, **Venice AI** (`ai/venice.ts`, `VENICE_API_KEY` / `VENICE_MODEL`, default `venice-uncensored-1-2`;
+  posílá `venice_parameters` – vypnutý systémový prompt Venice a odstranění `<think>` bloků) – zdroj necenzurovaných modelů.
+  Zatím jeden aktivní provider pro všechno; výběr AI podle účelu (vypravěč / shrnutí / adult scény…) je další krok.
+- **Historie AI požadavků** (záložka „📊 Historie a spotřeba“ v dialogu 🧠 → `AiRequestHistory`): `ai/provider.ts chatCompletion` každý
+  požadavek (i neúspěšný) předá přes `ai/usage.ts recordAiRequest` do `storage/AiRequestLog.ts` → tabulka `ai_requests`
+  (migrace `0010_ai_requests.sql`; jen metadata: provider, model, účel = `ChatOptions.meta.purpose`, hra, scéna, stav, doba,
+  tokeny vstup/výstup/uvažování, cena USD, limit, počty znaků – texty se neukládají). Spotřebu čte `parseUsage` z odpovědi providera
+  (cena: OpenRouter `usage.cost`, Venice `cost.usd`, Mistral žádná → `null`). Nové volání AI musí předat `meta`, jinak má účel `other`.
+  `AI_MAX_TOKENS` = společný limit délky odpovědi (default 10000).
 - **Datový model:** `Narrator.aiPrompt` (tělo souboru za `<!-- ai-prompt -->`, `NarratorInput.aiPrompt?`), `SceneMeta.ai` +
   `SceneMeta.aiCharacters` (frontmatter `ai`, `aiCharacters` wikilinky; `SceneInput.ai?/aiCharacters?`, undefined = beze změny).
 - **Režim AI per scéna** (`SceneMeta.aiMode: AiMode = 'basic' | 'advanced'`, `SceneMeta.rulesInAi: boolean`; scene schema v4,
@@ -384,7 +406,7 @@ GET/POST /api/games/:name/factions           PUT/DELETE /api/games/:name/faction
 GET/POST /api/games/:name/quests             PUT/DELETE /api/games/:name/quests/:id      (QuestInput; jen title povinný, type default side)
 POST /api/games/:name/assets (multipart: kind portrait|narrator|faction|background|scene, ownerName?, file)
 POST /api/games/:name/assets/from-url ({ kind, url, ownerName? })
-GET/POST /api/games/:name/scenes ({title, description?, image?, characters?, location?, ai?, aiMode?, rulesInAi?, aiReview?, darkBackground?, aiCharacters?})
+GET/POST /api/games/:name/scenes ({title, description?, image?, characters?, location?, ai?, aiMode?, rulesInAi?, aiReview?, darkBackground?, adult?, aiCharacters?})
 GET(záznamy)/PUT(záznamy)/PATCH(meta)/DELETE /api/games/:name/scenes/:id
 POST /api/games/:name/scenes/:id/ai  ({ prompt? } – jednorázový pokyn hráče; AI vypravěč navrhne pokračování, NEUKLÁDÁ; → AiSuggestion (+ promptEntry); 503 bez klíče, 400 bez vypravěče, 502 chyba providera)
 GET  /api/games/:name/scenes/:id/ai/suggestion  (→ { suggestion | null, rejectedReasons })
@@ -416,6 +438,9 @@ POST /api/games/:name/scenes/:id/summary (AI shrnutí děje scény – `ai/scene
 GET  /api/games/:name/events  (SSE: event `change`, data `{paths: string[]}` – změny souborů hry mimo BE)
 POST /api/games/:name/backup  ({ targetPath: absolutní .zip } → 201 { path, bytes }; 400 pro cíl uvnitř hry / špatnou příponu / chybějící složku)
 GET/PUT /api/vault            (→ { path, defaultPath, nativeDialogs }; PUT { path, create? } přepne složku s hrami, 400 když neexistuje)
+GET/PUT /api/ai/settings      (→ AiSettings { activeProvider, providers[] }; PUT { activeProvider?, models?: { <provider>: model } }, prázdný model = výchozí)
+GET  /api/ai/providers/:id/models  (katalog modelů providera → AiModelInfo[]; 503 bez klíče u Mistralu, 502 při chybě providera)
+GET  /api/ai/requests?limit=&before=  (historie AI požadavků od nejnovějšího + souhrny dnes / celkem / po modelech → AiRequestsResponse)
 POST /api/system/pick-folder, /api/system/pick-save-file  (nativní dialogy; → { path | null }; 501 mimo Windows, 409 když už jeden běží)
 GET  /vault/*  (statické soubory z aktuálně otevřené složky s hrami)
 ```

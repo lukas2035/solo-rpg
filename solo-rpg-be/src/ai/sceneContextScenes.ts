@@ -60,6 +60,7 @@ export async function suggestContextScenes(storage: StorageProvider, config: Con
     model: config.ai.model,
     maxTokens: Math.min(config.ai.maxTokens, 500),
     temperature: 0,
+    meta: { purpose: 'context', game: gameName, scene: scene.title },
   })
   if (config.ai.debug) log?.info(`[AI výběr scén] odpověď modelu:\n${raw}`)
 

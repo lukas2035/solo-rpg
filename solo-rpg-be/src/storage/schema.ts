@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
+import { boolean, doublePrecision, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
 
 /**
  * Schéma Postgresu (v2, viz docs/ARCHITECTURE_V2.md §3).
@@ -116,7 +116,7 @@ export const sceneEntries = pgTable(
       .notNull()
       .references(() => entities.id, { onDelete: 'cascade' }),
     position: integer('position').notNull(),
-    /** 'character' | 'narrator' | 'prompt' (jednorázový prompt hráče pro AI – bez mluvčího) */
+    /** 'character' | 'narrator' | 'prompt' (jednorázový prompt hráče pro AI) | 'background' (změna pozadí scény, `text` = ImageRef) – poslední dva bez mluvčího */
     speakerKind: text('speaker_kind').notNull(),
     /** Entita mluvčího; null = mluvčí bez entity (dočasná postava / starý zápis bez vypravěče) */
     speakerId: text('speaker_id').references(() => entities.id, { onDelete: 'set null' }),
@@ -185,6 +185,41 @@ export const events = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   table => [index('events_game_created_idx').on(table.gameId, table.createdAt)],
+)
+
+/**
+ * Historie všech požadavků na AI (úspěšných i neúspěšných) – jen metadata, texty promptů a odpovědí se neukládají.
+ * Hra a scéna jsou zapsané názvem (ne cizím klíčem), aby historie přežila jejich přejmenování či smazání.
+ */
+export const aiRequests = pgTable(
+  'ai_requests',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    tenantId: text('tenant_id').notNull().default(DEFAULT_TENANT),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    provider: text('provider').notNull(),
+    model: text('model').notNull(),
+    /** K čemu požadavek sloužil (AiRequestPurpose) */
+    purpose: text('purpose').notNull(),
+    gameName: text('game_name'),
+    sceneTitle: text('scene_title'),
+    /** `ok` | `error` */
+    status: text('status').notNull(),
+    error: text('error'),
+    durationMs: integer('duration_ms').notNull(),
+    /** Spotřeba hlášená providerem; null = provider ji neuvedl (např. požadavek selhal) */
+    promptTokens: integer('prompt_tokens'),
+    completionTokens: integer('completion_tokens'),
+    /** Část výstupních tokenů spotřebovaná uvažováním modelu */
+    reasoningTokens: integer('reasoning_tokens'),
+    /** Cena v USD hlášená providerem; null = provider cenu neposílá */
+    costUsd: doublePrecision('cost_usd'),
+    /** Limit délky odpovědi poslaný s požadavkem */
+    maxTokens: integer('max_tokens').notNull(),
+    promptChars: integer('prompt_chars').notNull(),
+    responseChars: integer('response_chars').notNull(),
+  },
+  table => [index('ai_requests_created_idx').on(table.createdAt)],
 )
 
 export type GameRow = typeof games.$inferSelect

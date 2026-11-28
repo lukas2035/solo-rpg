@@ -21,6 +21,11 @@ interface InputAreaProps {
   onDarkBackgroundChange?: (value: boolean) => void
   /** Otevře dialog pozadí scény (obrázek ze souboru / URL / knihovny); bez handleru se tlačítko skryje */
   onOpenBackground?: () => void
+  /** Vloží na konec scény záznam „změna pozadí“ – od něj dál má scéna jiný obrázek na pozadí */
+  onInsertBackground?: () => void
+  /** Zapne / vypne interaktivní pohled (obrázek pozadí celý vlevo, scéna v úzkém sloupci vpravo) */
+  onToggleInteractive?: () => void
+  interactive?: boolean
   /** Jméno aktuálního vypravěče; null = hra vypravěče nemá a text vypravěče nelze zadávat */
   narratorName: string | null
   /** Otevře vytvoření prvního vypravěče (tlačítko „Zadat vypravěče“) */
@@ -38,7 +43,7 @@ interface InputAreaProps {
   briefPending?: boolean
 }
 
-export default function InputArea({ characters, showShortcutNumbers, onAddEntry, darkBackground = false, onDarkBackgroundChange, onOpenBackground, narratorName, onCreateNarrator, onGenerateAi, onPromptAi, aiBusy = false, onToggleDirector, directorOpen = false, briefPending = false }: InputAreaProps) {
+export default function InputArea({ characters, showShortcutNumbers, onAddEntry, darkBackground = false, onDarkBackgroundChange, onOpenBackground, onInsertBackground, onToggleInteractive, interactive = false, narratorName, onCreateNarrator, onGenerateAi, onPromptAi, aiBusy = false, onToggleDirector, directorOpen = false, briefPending = false }: InputAreaProps) {
   const [text, setText] = useState('')
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null)
   const [quoteMode, setQuoteMode] = useState(false)
@@ -259,6 +264,16 @@ export default function InputArea({ characters, showShortcutNumbers, onAddEntry,
         )}
 
         <div className="ml-auto flex items-center gap-3 flex-shrink-0">
+          {onToggleInteractive && (
+            <button
+              type="button"
+              onClick={onToggleInteractive}
+              title={interactive ? 'Ukončit interaktivní pohled' : 'Interaktivní pohled: obrázek pozadí celý vlevo, scéna v úzkém sloupci vpravo'}
+              className={`text-sm cursor-pointer hover:scale-110 transition-transform rounded-md px-1 ${interactive ? 'bg-cyan-500/30 ring-1 ring-cyan-400' : ''}`}
+            >
+              📺
+            </button>
+          )}
           {onOpenBackground && (
             <button
               type="button"
@@ -267,6 +282,16 @@ export default function InputArea({ characters, showShortcutNumbers, onAddEntry,
               className="text-sm cursor-pointer hover:scale-110 transition-transform"
             >
               🖼
+            </button>
+          )}
+          {onInsertBackground && (
+            <button
+              type="button"
+              onClick={onInsertBackground}
+              title="Vložit změnu pozadí: od tohoto místa scény dál bude na pozadí jiný obrázek"
+              className="text-sm cursor-pointer hover:scale-110 transition-transform"
+            >
+              🎞️
             </button>
           )}
           <label

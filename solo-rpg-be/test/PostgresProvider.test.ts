@@ -196,7 +196,7 @@ describe('postavy a scény', () => {
     await storage.saveSceneEntries(G, scene.id, [{ ...entries[0], text: 'Zase jiný' }])
     expect(await find()).toMatchObject({ summaryStale: true })
     const [row] = await database.db.execute(sql`SELECT schema_version FROM entities WHERE id = ${scene.id}`).then(r => r.rows as { schema_version: number }[])
-    expect(row.schema_version).toBe(10)
+    expect(row.schema_version).toBe(11)
 
     // Režim AI, přepínač pravidel a ztmavení pozadí: default basic/false/false, dědí se do nové sousední scény, PATCH bez nich hodnoty zachová
     expect(await find()).toMatchObject({ aiMode: 'basic', rulesInAi: false, darkBackground: false, aiReview: 'panel' })
@@ -206,6 +206,14 @@ describe('postavy a scény', () => {
     expect(await find()).toMatchObject({ aiMode: 'advanced', rulesInAi: true, darkBackground: true, aiReview: 'auto' })
     const inherited = await storage.createScene(G, { title: 'Dědí AI' })
     expect(inherited).toMatchObject({ aiMode: 'advanced', rulesInAi: true, darkBackground: true, aiReview: 'auto' })
+    // Obsah pro dospělé: default false, PATCH bez něj hodnotu zachová, do nové scény se nedědí
+    expect(await find()).toMatchObject({ adult: false })
+    await storage.updateScene(G, scene.id, { title: 'Přejmenovaná', adult: true })
+    await storage.updateScene(G, scene.id, { title: 'Přejmenovaná', description: 'z' })
+    expect(await find()).toMatchObject({ adult: true })
+    const notAdult = await storage.createScene(G, { title: 'Nedědí adult' })
+    expect(notAdult).toMatchObject({ adult: false })
+    await storage.deleteScene(G, notAdult.id)
     await storage.deleteScene(G, inherited.id)
 
     // Kontextové scény: vazba scéna → scéna podle názvu, sama sebe a neznámé vypustí, rename se promítne
@@ -242,6 +250,34 @@ describe('postavy a scény', () => {
     scenes = (await storage.listScenes(G)).filter(s => s.id === a.id || s.id === b.id)
     expect(scenes.map(s => s.image)).toEqual([null, null])
     for (const s of [a, b]) await storage.deleteScene(G, s.id)
+  })
+
+  it('změna pozadí ve scéně: záznam `background` se uloží bez mluvčího, počítá se do použití obrázku, nahrazení ho přemapuje a smazání obrázku záznam odebere', async () => {
+    const scene = await storage.createScene(G, { title: 'Dlouhá scéna' })
+    const image = await storage.saveAsset(G, { kind: 'scene', ownerName: 'Dlouhá scéna – pozadí', filename: 'next.png', mimeType: 'image/png', data: Buffer.from('next-bg') })
+    await storage.saveSceneEntries(G, scene.id, [
+      { id: 't1', characterName: null, narratorName: null, text: 'Začátek.', timestamp: 1 },
+      { id: 'bg', characterName: null, narratorName: null, text: image, timestamp: 2, kind: 'background' },
+      { id: 't2', characterName: null, narratorName: null, text: 'Po změně.', timestamp: 3 },
+    ])
+    const read = async () => (await storage.getSceneEntries(G, scene.id))!
+    expect((await read())[1]).toEqual({ id: 'bg', characterName: null, narratorName: null, text: image, timestamp: 2, kind: 'background' })
+    expect((await storage.listProseImages(G)).find(i => i.path === image)?.usage).toBe(1)
+    // Změna pozadí není obsah scény: nepočítá se do entryCount a její přidání / odebrání nezneplatní shrnutí
+    const meta = async () => (await storage.listScenes(G)).find(s => s.id === scene.id)!
+    expect(await meta()).toMatchObject({ entryCount: 2, summaryStale: true })
+    await storage.updateScene(G, scene.id, { title: scene.title, summary: 'Shrnutí' })
+    await storage.saveSceneEntries(G, scene.id, (await read()).filter(e => e.kind !== 'background'))
+    await storage.saveSceneEntries(G, scene.id, [...(await read()).slice(0, 1), { id: 'bg', characterName: null, narratorName: null, text: image, timestamp: 2, kind: 'background' }, ...(await read()).slice(1)])
+    expect(await meta()).toMatchObject({ entryCount: 2, summaryStale: false })
+
+    const assetId = (path: string) => path.replace(/^assets\//, '').replace(/\.[a-z0-9]+$/i, '')
+    const replaced = await storage.replaceProseImage(G, assetId(image), { kind: 'scene', filename: 'next2.png', mimeType: 'image/png', data: Buffer.from('next-bg-2') })
+    expect((await read()).map(e => [e.id, e.kind, e.text])).toEqual([['t1', undefined, 'Začátek.'], ['bg', 'background', replaced], ['t2', undefined, 'Po změně.']])
+
+    expect(await storage.deleteProseImage(G, assetId(replaced))).toBe(1)
+    expect((await read()).map(e => e.id)).toEqual(['t1', 't2'])
+    await storage.deleteScene(G, scene.id)
   })
 })
 

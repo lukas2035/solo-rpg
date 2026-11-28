@@ -68,6 +68,7 @@ export async function summarizeScene(storage: StorageProvider, config: Config, g
     maxTokens: config.ai.maxTokens,
     // Shrnutí má být věcné a stabilní, ne kreativní
     temperature: Math.min(config.ai.temperature, 0.3),
+    meta: { purpose: 'summary', game: gameName, scene: scene.title },
   })
   if (config.ai.debug) log?.info(`[AI shrnutí] odpověď modelu:\n${raw}`)
 

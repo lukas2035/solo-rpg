@@ -28,6 +28,20 @@ describe('sceneMarkdown – prompt pro AI a značky AI', () => {
     expect(parsed[3].promptId).toBeUndefined()
   })
 
+  it('změna pozadí (kind=background): text je odkaz na obrázek, záznam se nedělí a nemá mluvčího', () => {
+    const entries: StoryEntry[] = [
+      { id: '1', characterName: 'Julia Kreuzová', text: 'Jdeme dovnitř.', timestamp: 1 },
+      { id: '2', characterName: null, narratorName: null, text: 'backgrounds/Sklep – pozadí 1.png', timestamp: 2, kind: 'background' },
+      { id: '3', characterName: null, narratorName: 'Kronikář', text: 'Ve sklepě je tma.', timestamp: 3 },
+    ]
+    const md = serializeEntries(entries)
+    expect(md).toContain('<!-- entry id="2" ts="2" kind="background" -->\n**Pozadí**: backgrounds/Sklep – pozadí 1.png')
+    const parsed = parseEntries(md, known)
+    expect(parsed.map(e => e.kind)).toEqual([undefined, 'background', undefined])
+    expect(parsed[1]).toEqual({ id: '2', timestamp: 2, characterName: null, narratorName: null, text: 'backgrounds/Sklep – pozadí 1.png', kind: 'background' })
+    expect(parsed[2]).toMatchObject({ narratorName: 'Kronikář', text: 'Ve sklepě je tma.' })
+  })
+
   it('prompt se známým mluvčím v textu se nerozdělí na více záznamů', () => {
     const md = serializeEntries([{ id: 'p', characterName: null, narratorName: null, text: '**Kronikář**: ať řekne něco temného', timestamp: 1, kind: 'prompt' }])
     const parsed = parseEntries(md, known)

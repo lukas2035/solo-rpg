@@ -46,8 +46,8 @@ export interface ScenePromptContext {
   userPrompt?: string
 }
 
-/** Jen repliky příběhu – záznamy typu `prompt` (jednorázové pokyny pro AI) do přepisu nepatří */
-export const storyEntries = (entries: StoryEntry[]) => entries.filter(e => e.kind !== 'prompt')
+/** Jen repliky příběhu – záznamy typu `prompt` (jednorázové pokyny pro AI) ani změny pozadí do přepisu nepatří */
+export const storyEntries = (entries: StoryEntry[]) => entries.filter(e => !e.kind)
 
 export const normalize = (s: string) => s.trim().toLocaleLowerCase('cs')
 

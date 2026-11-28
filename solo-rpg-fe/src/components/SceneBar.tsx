@@ -1,5 +1,5 @@
 import type { SceneMeta } from '@solo-rpg/shared'
-import { needsSummary } from '../utils/scenes'
+import { needsSummary, sceneBadges } from '../utils/scenes'
 
 interface SceneBarProps {
   scenes: SceneMeta[]
@@ -35,7 +35,7 @@ export default function SceneBar({ scenes, currentSceneId, onSelect, onCreate, o
         {scenes.length === 0 && <option value="">— žádná scéna —</option>}
         {scenes.map(scene => (
           <option key={scene.id} value={scene.id}>
-            {String(scene.order).padStart(2, '0')} · {scene.title}{needsSummary(scene) ? ' ⚠️' : ''}
+            {String(scene.order).padStart(2, '0')} · {scene.title}{sceneBadges(scene)}
           </option>
         ))}
       </select>

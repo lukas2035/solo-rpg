@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type {
   Character,
@@ -280,10 +280,11 @@ export class PostgresProvider implements StorageProvider {
     // Sekvenčně – uvnitř transakce je jeden klient a pg paralelní dotazy na něm nepodporuje
     const rows = await exec.select().from(entities).where(eq(entities.gameId, game.id))
     const linkRows = await exec.select().from(links).where(eq(links.gameId, game.id))
+    // Změny pozadí (`background`) nejsou obsah scény – do počtu záznamů („má co shrnout“) se nepočítají
     const counts = await exec
       .select({ sceneId: sceneEntries.sceneId, count: sql<number>`count(*)::int` })
       .from(sceneEntries)
-      .where(eq(sceneEntries.gameId, game.id))
+      .where(and(eq(sceneEntries.gameId, game.id), ne(sceneEntries.speakerKind, 'background')))
       .groupBy(sceneEntries.sceneId)
     // Scény v režimu próza nemají záznamy – jako „má co shrnout“ se počítá dokument s textem
     const proseDocs = await exec
@@ -409,6 +410,9 @@ export class PostgresProvider implements StorageProvider {
       const image = scene.row.imageAssetId ? paths.get(scene.row.imageAssetId) : undefined
       if (image) refs.push(image)
     }
+    // Změny pozadí uvnitř hraných scén (záznam `background`, text = ImageRef)
+    const backgrounds = await exec.select({ text: sceneEntries.text }).from(sceneEntries).where(and(eq(sceneEntries.gameId, snap.game.id), eq(sceneEntries.speakerKind, 'background')))
+    for (const row of backgrounds) refs.push(row.text)
     return refs
   }
 
@@ -430,7 +434,7 @@ export class PostgresProvider implements StorageProvider {
 
   /**
    * Přepíše odkazy na obrázky v celé hře podle `map` (starý ImageRef → nový; null = odstranit): uzly v dokumentech
-   * prózy, pozadí prózy i obrázky scén. Vrací počet zasažených odkazů.
+   * prózy, pozadí prózy, obrázky scén i změny pozadí uvnitř scén. Vrací počet zasažených odkazů.
    */
   private async remapProseReferences(tx: Tx, snap: Snapshot, paths: ReadonlyMap<string, string>, map: ReadonlyMap<string, string | null>): Promise<number> {
     let changed = 0
@@ -457,6 +461,20 @@ export class PostgresProvider implements StorageProvider {
       const next = map.get(image) ?? null
       const imageAssetId = next ? next.slice(ASSET_PATH_PREFIX.length).replace(/\.[a-z0-9]+$/i, '') : null
       await this.updateEntity(tx, scene.row.id, { image: { imageAssetId, imageUrl: null } })
+    }
+    // Změny pozadí uvnitř scén: nahrazený obrázek přepsat, smazaný obrázek = smazat i záznam
+    const backgrounds = await tx
+      .select({ id: sceneEntries.id, sceneId: sceneEntries.sceneId, text: sceneEntries.text })
+      .from(sceneEntries)
+      .where(and(eq(sceneEntries.gameId, snap.game.id), eq(sceneEntries.speakerKind, 'background')))
+    for (const row of backgrounds) {
+      if (!map.has(row.text)) continue
+      changed++
+      const next = map.get(row.text) ?? null
+      const target = and(eq(sceneEntries.sceneId, row.sceneId), eq(sceneEntries.id, row.id))
+      if (next) await tx.update(sceneEntries).set({ text: next }).where(target)
+      else await tx.delete(sceneEntries).where(target)
+      await tx.update(entities).set({ updatedAt: now }).where(eq(entities.id, row.sceneId))
     }
     return changed
   }
@@ -527,6 +545,7 @@ export class PostgresProvider implements StorageProvider {
       rulesInAi: e.fields.rulesInAi,
       aiReview: e.fields.aiReview,
       darkBackground: e.fields.darkBackground,
+      adult: e.fields.adult,
       mode: e.fields.mode,
       proseBackground: e.fields.proseBackground,
       proseFont: e.fields.proseFont,
@@ -960,7 +979,7 @@ export class PostgresProvider implements StorageProvider {
       const id = await this.insertEntity(tx, snap.game.id, 'scene', {
         name: title,
         // Doplňující popis situace (aiPrompt) je specifický pro scénu – nedědí se
-        fields: { description: input.description ?? '', ai, aiPrompt: input.aiPrompt ?? '', aiMode, rulesInAi, aiReview, darkBackground, mode, proseBackground, proseFont, prosePrompts: input.prosePrompts ?? [], summary: input.summary ?? '', summaryStale: false, director: null },
+        fields: { description: input.description ?? '', ai, aiPrompt: input.aiPrompt ?? '', aiMode, rulesInAi, aiReview, darkBackground, adult: input.adult ?? false, mode, proseBackground, proseFont, prosePrompts: input.prosePrompts ?? [], summary: input.summary ?? '', summaryStale: false, director: null },
         sortOrder: position,
         image: this.imageColumns(input.image ?? null, paths),
       })
@@ -1014,6 +1033,7 @@ export class PostgresProvider implements StorageProvider {
           rulesInAi: input.rulesInAi ?? current.fields.rulesInAi,
           aiReview: input.aiReview ?? current.fields.aiReview,
           darkBackground: input.darkBackground ?? current.fields.darkBackground,
+          adult: input.adult ?? current.fields.adult,
           mode: input.mode ?? current.fields.mode,
           proseBackground: input.proseBackground ?? current.fields.proseBackground,
           proseFont: input.proseFont ?? current.fields.proseFont,
@@ -1055,9 +1075,9 @@ export class PostgresProvider implements StorageProvider {
         timestamp: ms(r.timestamp),
       }
       if (r.speakerKind === 'narrator') entry.narratorName = speakerName
-      if (r.speakerKind === 'prompt') {
+      if (r.speakerKind === 'prompt' || r.speakerKind === 'background') {
         entry.narratorName = null
-        entry.kind = 'prompt'
+        entry.kind = r.speakerKind
       }
       if (r.markdown) entry.markdown = true
       if (r.ai) entry.ai = true
@@ -1069,17 +1089,23 @@ export class PostgresProvider implements StorageProvider {
   async saveSceneEntries(name: string, sceneId: string, entries: StoryEntry[]): Promise<void> {
     await this.mutate(name, async (tx, snap) => {
       const scene = snap.require('scene', sceneId)
-      // Porovnat obsah před přepisem – no‑op uložení nemá zneplatnit shrnutí
-      const before = await tx.select({ id: sceneEntries.id, text: sceneEntries.text }).from(sceneEntries).where(eq(sceneEntries.sceneId, sceneId)).orderBy(asc(sceneEntries.position))
-      const changed = before.length !== entries.length || before.some((b, i) => b.id !== entries[i].id || b.text !== entries[i].text)
+      // Porovnat obsah před přepisem – no‑op uložení nemá zneplatnit shrnutí; změny pozadí se do obsahu nepočítají
+      const before = await tx
+        .select({ id: sceneEntries.id, text: sceneEntries.text })
+        .from(sceneEntries)
+        .where(and(eq(sceneEntries.sceneId, sceneId), ne(sceneEntries.speakerKind, 'background')))
+        .orderBy(asc(sceneEntries.position))
+      const content = entries.filter(e => e.kind !== 'background')
+      const changed = before.length !== content.length || before.some((b, i) => b.id !== content[i].id || b.text !== content[i].text)
       await tx.delete(sceneEntries).where(eq(sceneEntries.sceneId, sceneId))
       const seen = new Set<string>()
       const values = entries.flatMap((entry, position) => {
         if (seen.has(entry.id)) return []
         seen.add(entry.id)
-        const isPrompt = entry.kind === 'prompt'
-        const isCharacter = !isPrompt && entry.characterName !== null
-        const speakerName = isPrompt ? null : isCharacter ? entry.characterName : (entry.narratorName ?? null)
+        // Prompt pro AI ani změna pozadí nemají mluvčího
+        const special = entry.kind ?? null
+        const isCharacter = !special && entry.characterName !== null
+        const speakerName = special ? null : isCharacter ? entry.characterName : (entry.narratorName ?? null)
         // Dočasné postavy (`tmp-…`) a neznámí mluvčí nemají entitu – zůstane jen jméno
         const speaker = speakerName ? (isCharacter ? snap.byName('character', speakerName) : snap.byName('narrator', speakerName)) : undefined
         return [
@@ -1088,7 +1114,7 @@ export class PostgresProvider implements StorageProvider {
             gameId: snap.game.id,
             sceneId,
             position,
-            speakerKind: isPrompt ? 'prompt' : isCharacter ? 'character' : 'narrator',
+            speakerKind: special ?? (isCharacter ? 'character' : 'narrator'),
             speakerId: speaker?.row.id ?? null,
             speakerName,
             text: entry.text,

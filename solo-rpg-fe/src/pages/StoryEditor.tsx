@@ -16,6 +16,8 @@ import NarratorPickerModal from '../components/NarratorPickerModal'
 import NarratorModal, { type NarratorFormValues } from '../components/NarratorModal'
 import AiSceneModal, { type AiSceneSettings } from '../components/AiSceneModal'
 import AiPromptModal from '../components/AiPromptModal'
+import AiProvidersModal from '../components/AiProvidersModal'
+import InteractiveBackdrop from '../components/InteractiveBackdrop'
 import AiSuggestionPanel from '../components/AiSuggestionPanel'
 import AiInlineReview from '../components/AiInlineReview'
 import DirectorPanel from '../components/DirectorPanel'
@@ -75,8 +77,8 @@ interface StoryEntry {
   timestamp: number
   /** Text je víceřádkový markdown */
   markdown?: boolean
-  /** `prompt` = jednorázový pokyn hráče pro AI (bez mluvčího, není součást příběhu) */
-  kind?: 'prompt'
+  /** `prompt` = jednorázový pokyn hráče pro AI (bez mluvčího, není součást příběhu); `background` = změna pozadí scény (`text` = ImageRef) */
+  kind?: 'prompt' | 'background'
   /** Text vygenerovala AI */
   ai?: boolean
   /** Id záznamu typu prompt, podle kterého AI text napsala */
@@ -130,6 +132,7 @@ export default function StoryEditor() {
   const [narratorModal, setNarratorModal] = useState<NarratorModalState | null>(null)
   const [showAiModal, setShowAiModal] = useState(false)
   const [showRulesModal, setShowRulesModal] = useState(false)
+  const [showAiProvidersModal, setShowAiProvidersModal] = useState(false)
   const [showExportModal, setShowExportModal] = useState(false)
   const [showImportModal, setShowImportModal] = useState(false)
   /** Poznámkové listy hry (nezávislé na scénách; připnutí je uložené u scén) */
@@ -267,6 +270,19 @@ export default function StoryEditor() {
     const saved = await api.updateScene(gameName, currentScene.id, { title: currentScene.title, image })
     setScenes(prev => prev.map(s => (s.id === saved.id ? saved : s)))
   }
+  /** Změna pozadí uvnitř hrané scény (záznam `background`): id právě platné změny hlásí StoryPanel podle scrollování */
+  const [activeBackgroundId, setActiveBackgroundId] = useState<string | null>(null)
+  /** Zapnutý interaktivní pohled (tlačítko 📺); skutečně se použije jen u hrané scény – viz `interactiveView` */
+  const [interactive, setInteractive] = useState(false)
+  /** Procenta při zvětšování obrázku v interaktivním pohledu – zapíná se v `solo-rpg-be/.env` (UI_SHOW_ZOOM_PERCENT) */
+  const [showZoomPercent, setShowZoomPercent] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    api.getUiConfig().then(ui => { if (!cancelled) setShowZoomPercent(ui.showZoomPercent) }).catch(() => { /* bez nastavení zůstává vypnuto */ })
+    return () => { cancelled = true }
+  }, [])
+  /** Dialog výběru obrázku pro změnu pozadí: nový záznam na konec scény, nebo úprava existujícího */
+  const [backgroundEntryModal, setBackgroundEntryModal] = useState<{ mode: 'create' } | { mode: 'edit'; id: string } | null>(null)
   const handleProseFontPresets = async (presets: ProseFontPreset[]) => {
     const next: GameSettings = { ...currentSettings, proseFonts: presets }
     await api.saveSetup(gameName, next)
@@ -278,6 +294,12 @@ export default function StoryEditor() {
     api.bumpAssetVersion()
     setScenes(await api.listScenes(gameName))
     setProseDoc(null)
+    // Hraná scéna: změny pozadí (záznamy `background`) mohly být přemapovány nebo smazány spolu s obrázkem
+    if (currentSceneId && !isProse) {
+      const resolved = resolveEntries(await api.getSceneEntries(gameName, currentSceneId), characters, narrators)
+      setCharacters(resolved.characters)
+      setStoryEntries(resolved.entries)
+    }
   }
   /** AI v editoru prózy: BE uloží pokyn i odpověď do historie scény, text se vrátí editoru (připsání / diff k potvrzení) */
   const handleProseAi = async (body: ProseAiRequest): Promise<string> => {
@@ -347,6 +369,7 @@ export default function StoryEditor() {
         ...e,
         character: e.character ? toDisplay(e.character) : null,
         narrator: e.narrator ? { id: e.narrator.id, name: e.narrator.name, label: narratorDisplayName(campaignNarrator, e.narrator.name), image: assetUrl(gameName, e.narrator.image, assetVersion) } : null,
+        backgroundImage: e.kind === 'background' ? assetUrl(gameName, e.text, assetVersion) : undefined,
       })),
     [storyEntries, showAiPrompts, toDisplay, gameName, assetVersion, campaignNarrator]
   )
@@ -470,8 +493,11 @@ export default function StoryEditor() {
   const threadLore = useMemo(() => (editingThread ? lore.filter(l => l.threads.includes(editingThread.title)) : []), [lore, editingThread])
   const questLore = useMemo(() => (editingQuest ? lore.filter(l => l.quests.includes(editingQuest.title)) : []), [lore, editingQuest])
   const factionLore = useMemo(() => (editingFaction ? lore.filter(l => l.factions.includes(editingFaction.title)) : []), [lore, editingFaction])
-  // Obrázek scény má přednost před pozadím hry
-  const displayBackground = assetUrl(gameName, currentScene?.image ?? backgroundImage, assetVersion)
+  // Obrázek scény má přednost před pozadím hry; uvnitř hrané scény ho přebíjí právě platná změna pozadí (záznam `background`)
+  const activeBackgroundEntry = !isProse && !showNotesInPlace ? storyEntries.find(e => e.kind === 'background' && e.id === activeBackgroundId) : undefined
+  const displayBackground = assetUrl(gameName, activeBackgroundEntry?.text ?? currentScene?.image ?? backgroundImage, assetVersion)
+  /** Interaktivní pohled (jen hraná scéna): obrázek pozadí celý vlevo, scéna v úzkém sloupci vpravo, horní lišty skryté */
+  const interactiveView = interactive && !isProse && !showNotesInPlace && !!currentScene
 
   // Při držení Ctrl nebo Alt zobrazit u jmen postav jejich pořadové číslo (klávesová zkratka)
   useEffect(() => {
@@ -594,9 +620,14 @@ export default function StoryEditor() {
   const persistStory = (entries: StoryEntry[]): Promise<void> => {
     if (!currentSceneId) return Promise.resolve()
     const sceneId = currentSceneId
+    // Obsah scény pro shrnutí = všechny záznamy kromě změn pozadí (ty na děj nemají vliv); BE to počítá stejně
+    const content = (list: StoryEntry[]) => list.filter(e => e.kind !== 'background')
+    const contentKey = (list: StoryEntry[]) => JSON.stringify(content(list).map(e => [e.id, e.text]))
+    const changed = contentKey(entries) !== contentKey(storyEntries)
+    const entryCount = content(entries).length
     const saving = api.saveSceneEntries(gameName, sceneId, toApiEntries(entries))
-      // BE při změně záznamů označí shrnutí za zastaralé – promítnout bez dalšího načítání
-      .then(() => setScenes(prev => prev.map(s => (s.id === sceneId && (s.entryCount !== entries.length || !s.summaryStale) ? { ...s, summaryStale: true, entryCount: entries.length } : s))))
+      // BE při změně obsahu označí shrnutí za zastaralé – promítnout bez dalšího načítání
+      .then(() => { if (changed) setScenes(prev => prev.map(s => (s.id === sceneId && (s.entryCount !== entryCount || !s.summaryStale) ? { ...s, summaryStale: true, entryCount } : s))) })
       .catch(error => console.error('Uložení scény selhalo:', error))
     pendingSaveRef.current = saving
     return saving
@@ -1063,6 +1094,22 @@ export default function StoryEditor() {
     persistStory(newEntries)
   }
 
+  /** Uloží změnu pozadí z dialogu: nový soubor / URL se nahraje do knihovny (druh `scene`), odkaz z knihovny se použije rovnou */
+  const handleBackgroundEntrySave = async (draft: ProseBackgroundDraft) => {
+    const modal = backgroundEntryModal
+    if (!currentScene || !modal) throw new Error('Není vybraná scéna.')
+    if (!draft.image) throw new Error('Vyber obrázek, na který se má pozadí změnit.')
+    const image = draft.image instanceof File || /^https?:/i.test(draft.image)
+      ? await api.storeImage(gameName, 'scene', draft.image, `${currentScene.title} – pozadí`)
+      : draft.image
+    if (!image) throw new Error('Obrázek se nepodařilo uložit.')
+    const newEntries: StoryEntry[] = modal.mode === 'edit'
+      ? storyEntries.map(entry => (entry.id === modal.id ? { ...entry, text: image } : entry))
+      : [...storyEntries, { id: Date.now().toString(), character: null, narrator: null, text: image, timestamp: Date.now(), kind: 'background' }]
+    setStoryEntries(newEntries)
+    await persistStory(newEntries)
+  }
+
   const handleEntryEdit = (entryId: string, newText: string) => {
     const newEntries = storyEntries.map(entry =>
       entry.id === entryId ? { ...entry, text: newText } : entry
@@ -1199,8 +1246,8 @@ export default function StoryEditor() {
     isProse
       ? proseToPlainMarkdown(proseDoc?.sceneId === currentSceneId ? proseDoc.doc : null)
       : storyEntries
-          // Prompty pro AI nejsou součást příběhu
-          .filter(entry => entry.kind !== 'prompt')
+          // Prompty pro AI ani změny pozadí nejsou součást příběhu
+          .filter(entry => !entry.kind)
           // U víceřádkového markdownu začíná text na novém řádku pod jménem mluvčího
           .map(entry => `**${entry.character ? entry.character.nickname : narratorLabel}**:${entry.markdown ? '\n' : ' '}${entry.text}`)
           .join('\n\n')
@@ -1383,6 +1430,7 @@ export default function StoryEditor() {
       order: values.order,
       contextScenes: values.contextScenes,
       mode: values.mode,
+      adult: values.adult,
       notes: values.notes,
     }
 
@@ -1711,6 +1759,7 @@ export default function StoryEditor() {
         id: `pending-${activeSuggestion.id}-${first.id}`,
         character: resolved.character ? toDisplay(resolved.character) : null,
         narrator: resolved.narrator ? { id: resolved.narrator.id, name: resolved.narrator.name, label: narratorDisplayName(campaignNarrator, resolved.narrator.name), image: assetUrl(gameName, resolved.narrator.image, assetVersion) } : null,
+        backgroundImage: undefined,
       },
       footer: (
         <AiInlineReview
@@ -1725,19 +1774,26 @@ export default function StoryEditor() {
   }
 
   return (
-    <div className="flex flex-col h-screen bg-black relative">
-      {/* Pozadí celé aplikace */}
+    // Aplikace je jinak vycentrovaný sloupec (#root má pevnou šířku) – interaktivní pohled zabírá celé okno prohlížeče
+    <div className={`flex flex-col bg-black ${interactiveView ? 'fixed inset-0 z-30' : 'h-screen relative'}`}>
+      {/* Pozadí celé aplikace; v interaktivním pohledu samostatný prohlížeč obrázku vlevo vedle sloupce se scénou (zvětšení kolečkem, posun tažením) */}
+      {interactiveView ? (
+        <InteractiveBackdrop image={displayBackground} showZoomPercent={showZoomPercent} />
+      ) : (
       <div
-        className={`absolute inset-0 bg-no-repeat bg-center bg-cover pointer-events-none ${darkBackground ? 'opacity-40' : 'opacity-90'}`}
+        className={`absolute inset-0 bg-no-repeat bg-center bg-cover pointer-events-none transition-[background-image] duration-700 ${darkBackground ? 'opacity-40' : 'opacity-90'}`}
         style={{
           backgroundImage: displayBackground
             ? `url('${displayBackground}')`
             : `url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600"><rect fill="%23222" width="1200" height="600"/></svg>')`,
         }}
       />
+      )}
 
-      {/* Horní pás s postavami */}
+      {/* Horní pás s postavami (v interaktivním pohledu skrytý – obrázek má celou výšku) */}
+      {!interactiveView && (
       <CharacterBar
+        onToggleInteractive={currentScene && !isProse ? () => setInteractive(true) : undefined}
         characters={displayCharacters}
         showShortcutNumbers={showShortcutNumbers}
         onAddCharacter={handleAddCharacter}
@@ -1753,6 +1809,8 @@ export default function StoryEditor() {
         onSelectNarrator={() => setShowNarratorPicker(true)}
         onOpenAi={() => { if (currentScene) setShowAiModal(true) }}
         onOpenRules={() => setShowRulesModal(true)}
+        onOpenAiProviders={() => setShowAiProvidersModal(true)}
+        onOpenBackground={currentScene ? () => setSceneBackgroundOpen(true) : undefined}
         aiEnabled={currentScene?.ai ?? false}
         aiBusy={aiBusy}
         onOpenSession={() => setShowSessionModal(true)}
@@ -1786,7 +1844,9 @@ export default function StoryEditor() {
         onToggleNotesFloating={() => { setShowNotesFloating(v => !v); setShowNotesInPlace(false) }}
         notesFloatingOpen={showNotesFloating}
       />
+      )}
 
+      {!interactiveView && (
       <SceneBar
         scenes={scenes}
         currentSceneId={currentSceneId}
@@ -1799,6 +1859,7 @@ export default function StoryEditor() {
         showAiPrompts={currentScene?.ai || hasAiPrompts ? showAiPrompts : undefined}
         onShowAiPromptsChange={setShowAiPrompts}
       />
+      )}
 
       {loadError && (
         <div className="relative z-10 mx-4 mt-2 px-4 py-2 rounded-lg bg-red-900/70 border border-red-500 text-sm text-red-100">
@@ -1834,8 +1895,8 @@ export default function StoryEditor() {
         </div>
       )}
 
-      {/* Panel příběhu */}
-      <div className="flex-1 flex overflow-hidden relative">
+      {/* Panel příběhu; v interaktivním pohledu úzký sloupec vpravo bez obrázku pod textem */}
+      <div className={`flex-1 flex overflow-hidden relative ${interactiveView ? 'ml-[80%] bg-black border-l border-[var(--accent)]/40' : ''}`}>
         {/* Obsah */}
         <div className="relative flex-1 min-w-0 flex flex-col">
           {showNotesInPlace ? (
@@ -1872,6 +1933,9 @@ export default function StoryEditor() {
             onEntrySpeakerChange={handleEntrySpeakerChange}
             darkenEntries={!darkBackground}
             pending={inlinePending}
+            onActiveBackgroundChange={setActiveBackgroundId}
+            onBackgroundEntryClick={id => setBackgroundEntryModal({ mode: 'edit', id })}
+            onBackgroundClick={displayBackground ? () => setSelectedPortrait({ image: displayBackground, character: 'Pozadí' }) : undefined}
           />
           {/* Nové questy navržené AI při shrnutí scén – schválit / zamítnout */}
           <QuestProposalsPanel
@@ -1956,13 +2020,16 @@ export default function StoryEditor() {
             darkBackground={darkBackground}
             onDarkBackgroundChange={currentScene ? value => void handleDarkBackgroundChange(value) : undefined}
             onOpenBackground={currentScene ? () => setSceneBackgroundOpen(true) : undefined}
+            onInsertBackground={currentScene ? () => setBackgroundEntryModal({ mode: 'create' }) : undefined}
+            onToggleInteractive={currentScene ? () => setInteractive(v => !v) : undefined}
+            interactive={interactiveView}
           />
           </>
           )}
         </div>
 
         {/* Postranní panel kampaně: dějové nitě | frakce | questy | lokace | lore */}
-        {sidePanel && (
+        {sidePanel && !interactiveView && (
           <SidePanel
             tab={sidePanel}
             onTabChange={setSidePanel}
@@ -2121,6 +2188,8 @@ export default function StoryEditor() {
       )}
 
       {/* Pravidla pod příběhem – uloží se hned (ne přes debounce autosave), aby zavření dialogu potvrdilo zápis */}
+      {showAiProvidersModal && <AiProvidersModal onClose={() => setShowAiProvidersModal(false)} />}
+
       {showRulesModal && (
         <RulesModal
           rules={rules}
@@ -2320,7 +2389,28 @@ export default function StoryEditor() {
           onClose={() => setSceneModal(null)}
         />
       )}
-      {sceneBackgroundOpen && currentScene && (
+      {backgroundEntryModal && currentScene && !isProse && (
+        <ProseBackgroundModal
+          variant="play"
+          title="🎞️ Změna pozadí ve scéně"
+          description="Obrázek, na který se pozadí změní od tohoto místa scény dál – až do další změny pozadí nebo do konce scény. Nad touto položkou zůstává původní pozadí."
+          saveLabel={backgroundEntryModal.mode === 'edit' ? 'Uložit obrázek' : 'Vložit změnu pozadí'}
+          game={gameName}
+          value={{ ...DEFAULT_PROSE_BACKGROUND, image: backgroundEntryModal.mode === 'edit' ? (storyEntries.find(e => e.id === backgroundEntryModal.id)?.text ?? null) : null }}
+          onSave={handleBackgroundEntrySave}
+          onLibraryChanged={handleProseLibraryChanged}
+          onClose={() => setBackgroundEntryModal(null)}
+        />
+      )}
+      {sceneBackgroundOpen && currentScene && (isProse ? (
+        <ProseBackgroundModal
+          game={gameName}
+          value={currentScene.proseBackground}
+          onSave={handleProseBackgroundChange}
+          onLibraryChanged={handleProseLibraryChanged}
+          onClose={() => setSceneBackgroundOpen(false)}
+        />
+      ) : (
         <ProseBackgroundModal
           variant="play"
           game={gameName}
@@ -2329,7 +2419,7 @@ export default function StoryEditor() {
           onLibraryChanged={handleProseLibraryChanged}
           onClose={() => setSceneBackgroundOpen(false)}
         />
-      )}
+      ))}
     </div>
   )
 }

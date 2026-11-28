@@ -172,6 +172,7 @@ export class VaultImporter {
           rulesInAi: s.rulesInAi,
           aiReview: s.aiReview,
           darkBackground: s.darkBackground,
+          adult: s.adult,
           mode: s.mode,
           proseBackground: { ...s.proseBackground, image: await imageRef(s.proseBackground.image, 'texture') },
           proseFont: s.proseFont,
@@ -289,8 +290,15 @@ export class VaultImporter {
     for (const s of detail.scenes) {
       const entries = await reader.getSceneEntries(gameName, s.id)
       if (!entries || entries.length === 0) continue
-      await this.target.saveSceneEntries(detail.meta.name, ids.scene.get(s.title)!, entries)
-      report.entries += entries.length
+      // Změny pozadí odkazují na soubory ve vaultu → naimportovat jako assety; nenalezené vynechat
+      const imported: typeof entries = []
+      for (const entry of entries) {
+        if (entry.kind !== 'background') { imported.push(entry); continue }
+        const ref = await imageRef(entry.text, 'scene')
+        if (ref) imported.push({ ...entry, text: ref })
+      }
+      await this.target.saveSceneEntries(detail.meta.name, ids.scene.get(s.title)!, imported)
+      report.entries += imported.length
     }
 
     // ---- setup (pozadí, pravidla) ----

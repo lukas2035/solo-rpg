@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import type { GameDetail, ProseDoc, ProseNode } from '@solo-rpg/shared'
+import type { GameDetail, ProseDoc, ProseNode, StoryEntry } from '@solo-rpg/shared'
 import { ObsidianVaultProvider } from '../vault/ObsidianVaultProvider.js'
 import type { StorageProvider } from '../vault/StorageProvider.js'
 import { ASSET_PATH_PREFIX, type PostgresProvider } from './PostgresProvider.js'
@@ -98,7 +98,16 @@ export class ObsidianExporter {
         continue
       }
       const entries = await this.source.getSceneEntries(sourceName, scene.id)
-      if (entries && entries.length > 0) await target.saveSceneEntries(game, targetId, entries)
+      if (!entries || entries.length === 0) continue
+      // Změny pozadí odkazují na assety – zkopírovat je do vaultu pod vlastním názvem (ne přes obrázek scény); nenalezené vynechat
+      const exported: StoryEntry[] = []
+      let backgrounds = 0
+      for (const entry of entries) {
+        if (entry.kind !== 'background') { exported.push(entry); continue }
+        const copied = await image(entry.text, 'scene', `${scene.title} – pozadí ${++backgrounds}`)
+        if (copied) exported.push({ ...entry, text: copied })
+      }
+      if (exported.length > 0) await target.saveSceneEntries(game, targetId, exported)
     }
     for (const n of detail.notes) {
       const targetId = noteIds.get(n.id)

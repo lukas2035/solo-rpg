@@ -4,7 +4,7 @@ import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 import type { SceneMeta } from '@solo-rpg/shared'
 import { inputClass } from '../utils/forms'
-import { needsSummary } from '../utils/scenes'
+import { needsSummary, sceneBadges } from '../utils/scenes'
 
 interface SceneSummariesModalProps {
   scenes: SceneMeta[]
@@ -158,7 +158,7 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
             {sorted.length === 0 && <option value="">— žádná scéna —</option>}
             {sorted.map(scene => (
               <option key={scene.id} value={scene.id}>
-                {sceneLabel(scene)}{scene.summary.trim() ? '' : ' (bez shrnutí)'}{needsSummary(scene) ? ' ⚠️' : ''}
+                {sceneLabel(scene)}{scene.summary.trim() ? '' : ' (bez shrnutí)'}{sceneBadges(scene)}
               </option>
             ))}
           </select>

@@ -2,22 +2,30 @@ import path from 'node:path'
 import Fastify from 'fastify'
 import cors from '@fastify/cors'
 import multipart from '@fastify/multipart'
+import type { UiConfig } from '@solo-rpg/shared'
 import { loadConfig } from './config.js'
 import { VaultManager } from './vault/VaultManager.js'
 import { registerGameRoutes } from './routes/games.js'
 import { registerVaultRoutes } from './routes/vault.js'
+import { registerAiRoutes } from './routes/ai.js'
+import { AiSettingsStore } from './ai/settings.js'
+import { setAiRequestRecorder } from './ai/usage.js'
+import { AiRequestLog } from './storage/AiRequestLog.js'
 import { openDatabase } from './storage/db.js'
 import { FsAssetStore } from './storage/AssetStore.js'
 import { PostgresProvider } from './storage/PostgresProvider.js'
 import { ObsidianExporter } from './storage/ObsidianExporter.js'
 
 const config = loadConfig()
+// Aktivní AI provider a modely zvolené v dialogu „AI provideři“ (přepisují výchozí hodnoty z .env)
+const aiSettings = await AiSettingsStore.load(config)
 
 // Úložiště: Postgres (migrace se aplikují při startu) + obrázky na disku v DATA_DIR/assets
 const database = await openDatabase(config.databaseUrl)
 const assetStore = new FsAssetStore(path.join(config.dataDir, 'assets'))
 const storage = new PostgresProvider(database.db, assetStore)
 const exporter = new ObsidianExporter(storage, assetStore)
+const aiRequestLog = new AiRequestLog(database.db)
 
 // Výchozí složka pro export/zálohy do Obsidianu; FE ji může přepnout na složku uloženou v prohlížeči
 const vault = await VaultManager.create(config.vaultPath, storage)
@@ -31,9 +39,21 @@ await app.register(cors, { origin: true })
 await app.register(multipart)
 
 app.get('/api/health', async () => ({ ok: true, vaultPath: vault.path }))
+// Nastavení vzhledu FE z .env
+app.get('/api/ui-config', async (): Promise<UiConfig> => config.ui)
 
 await registerGameRoutes(app, vault, config, exporter)
 await registerVaultRoutes(app, vault, { storage, assetStore })
+await registerAiRoutes(app, config, aiSettings, aiRequestLog)
+
+// Každý požadavek na AI (i neúspěšný) do historie a jedním řádkem do logu
+setAiRequestRecorder(record => {
+  const { usage } = record
+  const tokens = usage.promptTokens === null ? 'tokeny neznámé' : `${usage.promptTokens}→${usage.completionTokens ?? '?'} tokenů${usage.reasoningTokens ? ` (uvažování ${usage.reasoningTokens})` : ''}`
+  const cost = usage.costUsd === null ? '' : ` $${usage.costUsd.toFixed(5)}`
+  app.log.info(`[AI] ${record.provider}/${record.model} ${record.meta?.purpose ?? 'other'} ${record.status} ${tokens}${cost} ${(record.durationMs / 1000).toFixed(1)}s`)
+  aiRequestLog.record(record).catch((error: unknown) => app.log.warn(`[AI] zápis do historie požadavků selhal: ${error instanceof Error ? error.message : String(error)}`))
+})
 app.addHook('onClose', async () => {
   vault.close()
   await database.close()

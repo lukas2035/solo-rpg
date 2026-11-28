@@ -100,8 +100,8 @@ export function proseToPlainMarkdown(doc: ProseDoc | null | undefined): string {
 }
 
 function entryLine(entry: StoryEntry, characters: readonly Character[], narratorName: string): string {
-  // Prompty pro AI nejsou součást příběhu
-  if (entry.kind === 'prompt') return ''
+  // Prompty pro AI ani změny pozadí nejsou součást příběhu
+  if (entry.kind) return ''
   // Vypravěč vystupuje vždy pod názvem vypravěče kampaně, ať text psal kterýkoli konkrétní vypravěč
   const speaker = entry.characterName
     ? (characters.find(c => c.name === entry.characterName)?.nickname ?? entry.characterName)

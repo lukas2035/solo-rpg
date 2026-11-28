@@ -29,8 +29,13 @@ interface StoryEntry {
   timestamp: number
   /** Text je víceřádkový markdown */
   markdown?: boolean
-  /** `prompt` = jednorázový pokyn hráče pro AI (není součást příběhu, bez mluvčího) */
-  kind?: 'prompt'
+  /**
+   * `prompt` = jednorázový pokyn hráče pro AI (není součást příběhu, bez mluvčího);
+   * `background` = změna obrázku na pozadí scény od tohoto místa dál (`backgroundImage` = URL obrázku)
+   */
+  kind?: 'prompt' | 'background'
+  /** URL obrázku u záznamu `background`; null = obrázek se nepodařilo najít */
+  backgroundImage?: string | null
   /** Text vygenerovala AI */
   ai?: boolean
   /** Id záznamu typu prompt, podle kterého AI text napsala */
@@ -54,6 +59,15 @@ interface StoryPanelProps {
   darkenEntries?: boolean
   /** Čekající návrh AI (schvalování „v textu“): vykreslí se jako běžný záznam na konci, pod ním `footer` s tlačítky */
   pending?: { entry: StoryEntry; footer: ReactNode } | null
+  /**
+   * Která změna pozadí právě platí: poslední záznam `background`, který už se při scrollování objevil (je vidět nebo
+   * nad viditelnou částí); null = žádný, platí obrázek scény. Volá se jen při změně.
+   */
+  onActiveBackgroundChange?: (entryId: string | null) => void
+  /** Klik na záznam změny pozadí → výběr jiného obrázku */
+  onBackgroundEntryClick?: (entryId: string) => void
+  /** Klik do prázdného místa mezi záznamy (kde je vidět pozadí scény) → zobrazit pozadí na celou obrazovku */
+  onBackgroundClick?: () => void
 }
 
 const ENTRY_IMAGE_MAX_WIDTH = 140 // Zvětšená šířka pro obrázky
@@ -69,7 +83,7 @@ function aiTooltip(entry: StoryEntry, all: StoryEntry[]): string {
   return prompt ? `Text vygenerovala AI podle promptu: „${promptPreview(prompt.text)}“` : 'Text vygenerovala AI podle promptu, který už byl smazán'
 }
 
-export default function StoryPanel({ entries, allEntries = entries, onPortraitClick, onEntryDelete, onEntryEdit, speakerOptions, narratorName = NARRATOR_FALLBACK, onEntrySpeakerChange, darkenEntries, pending }: StoryPanelProps) {
+export default function StoryPanel({ entries, allEntries = entries, onPortraitClick, onEntryDelete, onEntryEdit, speakerOptions, narratorName = NARRATOR_FALLBACK, onEntrySpeakerChange, darkenEntries, pending, onActiveBackgroundChange, onBackgroundEntryClick, onBackgroundClick }: StoryPanelProps) {
   /** Jméno vypravěče ve scéně; vypravěč bez souboru = jen název vypravěče kampaně */
   const narratorLabel = (narrator: Narrator | null) => (narrator ? narrator.label ?? narrator.name : narratorName)
   const [aspectRatios, setAspectRatios] = useState<Record<string, number>>({})
@@ -88,6 +102,33 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
     }
   }, [entries.length, pending?.entry.id])
 
+  // Platná změna pozadí = poslední záznam `background`, jehož horní okraj je nad spodním okrajem viditelné části
+  // (už se „objevil“). Přepočítá se při scrollování, změně velikosti a změně záznamů.
+  const activeBackgroundRef = useRef<string | null | undefined>(undefined)
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el || !onActiveBackgroundChange) return
+    const update = () => {
+      const bottom = el.getBoundingClientRect().bottom
+      let active: string | null = null
+      for (const node of el.querySelectorAll<HTMLElement>('[data-background-entry]')) {
+        if (node.getBoundingClientRect().top >= bottom) break
+        active = node.dataset.backgroundEntry ?? null
+      }
+      if (active === activeBackgroundRef.current) return
+      activeBackgroundRef.current = active
+      onActiveBackgroundChange(active)
+    }
+    update()
+    el.addEventListener('scroll', update, { passive: true })
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => {
+      el.removeEventListener('scroll', update)
+      observer.disconnect()
+    }
+  }, [entries, onActiveBackgroundChange])
+
   // Výška editační textarey podle skutečného (zalomeného) obsahu, ne jen podle počtu řádků
   useLayoutEffect(() => {
     const el = editRef.current
@@ -104,7 +145,7 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
   const handleEntryContextMenu = (e: React.MouseEvent, entry: StoryEntry) => {
     e.preventDefault()
     if (!onEntryDelete) return
-    if (window.confirm('Opravdu chceš smazat tento text?')) {
+    if (window.confirm(entry.kind === 'background' ? 'Opravdu chceš smazat tuto změnu pozadí?' : 'Opravdu chceš smazat tento text?')) {
       onEntryDelete(entry.id)
     }
   }
@@ -123,7 +164,10 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
     })
   }
 
+  /** Čas konce poslední editace – klik mimo pole, kterým se editace ukončuje, nemá zároveň otevřít pozadí */
+  const editEndedAtRef = useRef(0)
   const cancelEditing = () => {
+    editEndedAtRef.current = Date.now()
     setEditingId(null)
     setEditText('')
   }
@@ -150,6 +194,44 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
 
   /** Jeden záznam scény; `readOnly` = čekající návrh AI (bez editace, mazání a změny mluvčího) */
   const renderEntry = (entry: StoryEntry, readOnly = false) => {
+        if (entry.kind === 'background') {
+          return (
+            <div
+              key={entry.id}
+              data-background-entry={entry.id}
+              data-empty-area
+              className="flex animate-fadeIn gap-4 items-center"
+              onContextMenu={(e) => handleEntryContextMenu(e, entry)}
+            >
+              <div data-empty-area style={{ width: `${ENTRY_IMAGE_MAX_WIDTH}px`, flexShrink: 0 }}>
+                {entry.backgroundImage ? (
+                  <img
+                    src={entry.backgroundImage}
+                    alt="Nové pozadí scény"
+                    title="Zobrazit obrázek na celou obrazovku"
+                    className="w-full h-16 rounded-md object-cover border border-dashed border-amber-400/60 cursor-pointer hover:opacity-80 transition-opacity"
+                    onClick={() => onPortraitClick(entry.backgroundImage!, 'Pozadí')}
+                  />
+                ) : (
+                  <div className="w-full h-16 rounded-md bg-amber-950/40 border border-dashed border-amber-400/50 flex items-center justify-center text-xs text-amber-200/80">
+                    obrázek chybí
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => onBackgroundEntryClick?.(entry.id)}
+                disabled={!onBackgroundEntryClick}
+                title="Od tohoto místa dál má scéna toto pozadí (do další změny pozadí). Klik = vybrat jiný obrázek, pravé tlačítko = smazat změnu."
+                className={`flex-1 flex items-center gap-3 text-left text-sm text-amber-200 rounded-lg px-3 py-2 border border-dashed border-amber-400/50 ${darkenEntries ? 'bg-black/75' : 'bg-black/30'} ${onBackgroundEntryClick ? 'cursor-pointer hover:border-amber-300' : ''}`}
+              >
+                <span className="text-base">🎞️</span>
+                <span className="font-semibold">Změna pozadí</span>
+                <span className="opacity-70">odtud dál platí tento obrázek</span>
+              </button>
+            </div>
+          )
+        }
         const ratio = aspectRatios[entry.id] || 1
         const width = Math.min(ENTRY_IMAGE_HEIGHT * ratio, ENTRY_IMAGE_MAX_WIDTH)
         const isPrompt = entry.kind === 'prompt'
@@ -163,9 +245,9 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
         const editable = Boolean(onEntryEdit) && !readOnly
 
         return (
-          <div key={entry.id} className={`flex animate-fadeIn gap-4 ${isPrompt ? 'opacity-80' : ''}`} style={{ alignItems: 'flex-start' }}>
+          <div key={entry.id} data-empty-area className={`flex animate-fadeIn gap-4 ${isPrompt ? 'opacity-80' : ''}`} style={{ alignItems: 'flex-start' }}>
             {/* Fixní šířka kontejner pro obrázek */}
-            <div style={{ width: `${ENTRY_IMAGE_MAX_WIDTH}px`, flexShrink: 0 }}>
+            <div data-empty-area style={{ width: `${ENTRY_IMAGE_MAX_WIDTH}px`, flexShrink: 0 }}>
               {isPrompt ? (
                 <div
                   title="Prompt zadaný AI vypravěči – není součást příběhu"
@@ -202,13 +284,13 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
             </div>
 
             {/* Text vlevo */}
-            <div className="flex-1 text-left">
+            <div data-empty-area className="flex-1 text-left">
               {speakerEditId === entry.id && speakerOptions && !isPrompt ? (
                 <select
                   autoFocus
                   defaultValue={speakerValue(entry)}
                   onChange={(e) => applySpeaker(entry, e.target.value)}
-                  onBlur={() => setSpeakerEditId(null)}
+                  onBlur={() => { editEndedAtRef.current = Date.now(); setSpeakerEditId(null) }}
                   onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setSpeakerEditId(null) } }}
                   className="mb-1 bg-black/70 border border-[var(--accent)] rounded-md px-2 py-0.5 text-sm font-semibold text-[var(--accent)] focus:outline-none"
                 >
@@ -287,7 +369,12 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
   }
 
   return (
-    <div ref={scrollRef} className="flex-1 overflow-y-auto p-2 pl-6 space-y-4">
+    <div
+      ref={scrollRef}
+      className="flex-1 overflow-y-auto p-2 pl-6 space-y-4"
+      // Jen klik do prázdné plochy (panel sám nebo prázdná místa v řádku záznamu označená `data-empty-area`) – ne na text, jméno či portrét a ne klik, kterým se právě ukončila editace
+      onClick={(e) => { if ((e.target === e.currentTarget || (e.target as HTMLElement).hasAttribute('data-empty-area')) && editingId === null && speakerEditId === null && Date.now() - editEndedAtRef.current > 500) onBackgroundClick?.() }}
+    >
       {entries.map((entry) => renderEntry(entry))}
       {pending && (
         <>

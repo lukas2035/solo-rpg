@@ -65,6 +65,8 @@ export const SceneFields = z.object({
   aiReview: AiReviewSchema,
   /** Ztmavený obrázek na pozadí scény (výchozí false = původní jas) */
   darkBackground: z.boolean(),
+  /** Scéna obsahuje obsah pro dospělé (explicitní erotiku) */
+  adult: z.boolean(),
   /** Režim scény: hraná (repliky) / próza (dokument editoru v `scene_documents`) */
   mode: SceneModeSchema,
   /** Pozadí stránky prózy (obrázek jako ImageRef `assets/<id><ext>` nebo URL, způsob vykreslení, barva podkladu) */
@@ -185,8 +187,9 @@ export const KIND_VERSIONS: Record<EntityKind, { current: number; migrations: Re
   // v8: historie promptů pro AI pokračování prózy
   // v9: historie prózy ukládá i odpověď modelu a režim (continue / rewrite); staré řetězce → položky bez odpovědi
   // v10: textura + přepínač barvy písma → pozadí (obrázek, režim, barva podkladu) a písmo (rodina, velikost, barva, stín)
+  // v11: příznak obsahu pro dospělé (stávající scény ho nemají)
   scene: {
-    current: 10,
+    current: 11,
     migrations: {
       1: old => ({ ...(old as object), summaryStale: false }),
       2: old => ({ ...(old as object), director: null }),
@@ -204,6 +207,7 @@ export const KIND_VERSIONS: Record<EntityKind, { current: number; migrations: Re
         const texture = typeof proseTexture === 'string' && proseTexture ? proseTexture : null
         return { ...rest, ...proseAppearanceFromLegacy(texture, ProseTextColorSchema.catch('light').parse(proseTextColor)) }
       },
+      10: old => ({ ...(old as object), adult: false }),
     },
   },
   thread: { current: 1, migrations: {} },

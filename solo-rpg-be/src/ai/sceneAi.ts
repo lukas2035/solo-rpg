@@ -91,6 +91,7 @@ export async function draftSceneReply(
     model: config.ai.model,
     maxTokens: config.ai.maxTokens,
     temperature: config.ai.temperature,
+    meta: { purpose: 'narrator', game: gameName, scene: scene.title },
   })
   if (config.ai.debug) log?.info(`[AI] odpověď modelu:\n${raw}`)
 

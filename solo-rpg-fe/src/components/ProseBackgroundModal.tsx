@@ -24,6 +24,9 @@ interface ProseBackgroundModalProps {
   variant?: 'prose' | 'play'
   /** Text potvrzovacího tlačítka (výchozí „Uložit pozadí“) */
   saveLabel?: string
+  /** Vlastní nadpis a úvodní text dialogu (výchozí podle varianty) */
+  title?: string
+  description?: string
   onClose: () => void
 }
 
@@ -32,7 +35,7 @@ interface ProseBackgroundModalProps {
  * (dlaždice v původní velikosti / originál / roztažení na šířku či výšku se zachováním poměru stran)
  * a barva podkladu. Náhled ukazuje výsledek v poměru stránky. Ve variantě `play` (hraná scéna) se vybírá jen obrázek.
  */
-export default function ProseBackgroundModal({ game, value, onSave, onLibraryChanged, variant = 'prose', saveLabel = 'Uložit pozadí', onClose }: ProseBackgroundModalProps) {
+export default function ProseBackgroundModal({ game, value, onSave, onLibraryChanged, variant = 'prose', saveLabel = 'Uložit pozadí', title, description, onClose }: ProseBackgroundModalProps) {
   const play = variant === 'play'
   const version = useAssetVersion()
   const [image, setImage] = useState<ImageRef | File>(value.image)
@@ -40,6 +43,14 @@ export default function ProseBackgroundModal({ game, value, onSave, onLibraryCha
   const [color, setColor] = useState(value.color)
   const [url, setUrl] = useState('')
   const [libraryOpen, setLibraryOpen] = useState(false)
+  /** Celý obrázek přes obrazovku (klik na náhled) */
+  const [zoomed, setZoomed] = useState(false)
+  useEffect(() => {
+    if (!zoomed) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setZoomed(false) } }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [zoomed])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
@@ -66,6 +77,49 @@ export default function ProseBackgroundModal({ game, value, onSave, onLibraryCha
     setError(null)
   }
 
+  /** Obrázek ze schránky jako soubor (schránka dává jen `image.png` bez smysluplného názvu) */
+  const clipboardFile = (blob: Blob) => new File([blob], `schranka-${Date.now()}.${blob.type.split('/')[1]?.replace('jpeg', 'jpg') ?? 'png'}`, { type: blob.type })
+
+  /** Tlačítko „Ze schránky“: obrázek (např. výřez obrazovky nebo zkopírovaný obrázek z webu), případně zkopírovaná URL obrázku */
+  const pasteFromClipboard = async () => {
+    setError(null)
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find(t => t.startsWith('image/'))
+        if (type) { setImage(clipboardFile(await item.getType(type))); return }
+      }
+      const text = (await navigator.clipboard.readText()).trim()
+      if (/^https?:\/\/\S+$/i.test(text)) { setImage(text); return }
+      setError('Ve schránce není obrázek ani URL obrázku.')
+    } catch {
+      setError('Schránku se nepodařilo přečíst – povol prohlížeči přístup ke schránce, nebo obrázek vlož přes Ctrl+V.')
+    }
+  }
+
+  // Ctrl+V kdekoli v dialogu: obrázek ze schránky; text (URL) jen mimo textová pole, ať jde dál normálně vkládat do pole URL
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (libraryOpen) return
+      const file = [...(e.clipboardData?.files ?? [])].find(f => f.type.startsWith('image/'))
+      if (file) {
+        e.preventDefault()
+        setImage(clipboardFile(file))
+        setError(null)
+        return
+      }
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
+      const text = e.clipboardData?.getData('text/plain').trim() ?? ''
+      if (/^https?:\/\/\S+$/i.test(text)) {
+        e.preventDefault()
+        setImage(text)
+        setError(null)
+      }
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [libraryOpen])
+
   const handleSave = async () => {
     setSaving(true)
     setError(null)
@@ -87,11 +141,11 @@ export default function ProseBackgroundModal({ game, value, onSave, onLibraryCha
         className="bg-[#111] border-2 border-cyan-500/60 rounded-xl p-6 w-[860px] max-w-full max-h-full overflow-y-auto flex flex-col gap-4"
         onClick={e => e.stopPropagation()}
       >
-        <h2 className="text-xl font-bold text-cyan-300">🖼 {play ? 'Pozadí scény' : 'Pozadí stránky'}</h2>
+        <h2 className="text-xl font-bold text-cyan-300">{title ?? `🖼 ${play ? 'Pozadí scény' : 'Pozadí stránky'}`}</h2>
         <p className="text-sm text-[var(--text)] opacity-80">
-          {play
+          {description ?? (play
             ? 'Obrázek na pozadí této scény – ze souboru, z URL, nebo z knihovny obrázků kampaně. Roztáhne se přes celou plochu; bez obrázku se použije pozadí hry.'
-            : 'Pozadí je buď opakující se textura v původní velikosti, nebo velký obrázek roztažený na šířku či výšku stránky (poměr stran se vždy zachová, přesah se ořízne). Pod obrázkem – a bez obrázku – se zobrazí barva podkladu.'}
+            : 'Pozadí je buď opakující se textura v původní velikosti, nebo velký obrázek roztažený na šířku či výšku stránky (poměr stran se vždy zachová, přesah se ořízne). Pod obrázkem – a bez obrázku – se zobrazí barva podkladu.')}
         </p>
 
         <div className="flex flex-col sm:flex-row gap-5">
@@ -99,7 +153,9 @@ export default function ProseBackgroundModal({ game, value, onSave, onLibraryCha
           <div className="sm:w-80 flex-shrink-0 flex flex-col gap-2">
             <div className="text-sm">Náhled</div>
             <div
-              className={`w-full rounded-lg border border-white/15 overflow-hidden ${play ? 'aspect-video bg-[#222] bg-cover bg-center' : 'aspect-[3/4]'}`}
+              className={`w-full rounded-lg border border-white/15 overflow-hidden ${play ? 'aspect-video bg-[#222] bg-cover bg-center' : 'aspect-[3/4]'} ${previewUrl ? 'cursor-zoom-in hover:border-cyan-400/60' : ''}`}
+              title={previewUrl ? 'Klikni pro zobrazení celého obrázku' : undefined}
+              onClick={() => { if (previewUrl) setZoomed(true) }}
               style={play ? (previewUrl ? { backgroundImage: `url('${previewUrl}')` } : undefined) : proseBackgroundStyle({ image: previewUrl ? 'x' : null, mode, color }, previewUrl)}
             >
               <div className="h-full flex items-end justify-center p-3">
@@ -115,6 +171,7 @@ export default function ProseBackgroundModal({ game, value, onSave, onLibraryCha
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => fileRef.current?.click()} className={button}>📁 Ze souboru</button>
                 <button type="button" onClick={() => setLibraryOpen(true)} className={button}>🗂 Z knihovny</button>
+                <button type="button" onClick={() => void pasteFromClipboard()} title="Vložit obrázek ze schránky (funguje i Ctrl+V kdekoli v tomto dialogu)" className={button}>📋 Ze schránky</button>
                 {image && <button type="button" onClick={() => setImage(null)} className={`${button} hover:border-red-400/60 hover:bg-red-500/20`}>✕ Bez obrázku</button>}
               </div>
               <div className="flex gap-2">
@@ -202,6 +259,16 @@ export default function ProseBackgroundModal({ game, value, onSave, onLibraryCha
           onChanged={onLibraryChanged}
           onClose={() => setLibraryOpen(false)}
         />
+      )}
+
+      {/* Celý obrázek po kliknutí na náhled; klik nebo Esc zavře */}
+      {zoomed && previewUrl && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/95 flex items-center justify-center p-4 cursor-zoom-out"
+          onClick={e => { e.stopPropagation(); setZoomed(false) }}
+        >
+          <img src={previewUrl} alt="Obrázek pozadí" className="max-w-full max-h-full object-contain" draggable={false} />
+        </div>
       )}
     </div>
   )

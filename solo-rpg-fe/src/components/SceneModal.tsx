@@ -26,6 +26,8 @@ export interface SceneFormValues {
   contextScenes: string[]
   /** Režim scény: hraná (repliky postav) nebo próza (textový editor); vzhled prózy (pozadí, písmo) se nastavuje v editoru */
   mode: SceneMode
+  /** Scéna obsahuje obsah pro dospělé (explicitní erotiku) – v seznamu scén se značí 🔞 */
+  adult: boolean
   /** Názvy poznámkových listů připnutých ke scéně (výchozí v poznámkách, přikládají se k exportu) */
   notes: string[]
 }
@@ -84,6 +86,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
   const [title, setTitle] = useState(scene?.title ?? defaultTitle)
   const [mode, setMode] = useState<SceneMode>(scene?.mode ?? defaultMode)
   const isProse = mode === 'prose'
+  const [adult, setAdult] = useState(scene?.adult ?? false)
   const [order, setOrder] = useState(currentPosition)
   const [description, setDescription] = useState(scene?.description ?? '')
   const [summary, setSummary] = useState(scene?.summary ?? '')
@@ -189,6 +192,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
         order,
         contextScenes: contextSelected.map(s => s.title),
         mode,
+        adult,
         notes: notesSelected.map(n => n.title),
       })
       onClose()
@@ -261,6 +265,13 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
                 ))}
               </div>
             </fieldset>
+            <label
+              title="Scéna obsahuje explicitní erotiku a popis sexuálních scén. V seznamu scén se označí 🔞."
+              className="flex items-center gap-2 text-left text-sm text-[var(--text)] cursor-pointer select-none"
+            >
+              <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} className="w-4 h-4 accent-[var(--accent)] cursor-pointer" />
+              🔞 Obsah pro dospělé <span className="opacity-60">(explicitní erotika)</span>
+            </label>
             {positionCount > 1 && (
               <label className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">
                 Pozice v příběhu <span className="opacity-60">(následující scény se přečíslují)</span>

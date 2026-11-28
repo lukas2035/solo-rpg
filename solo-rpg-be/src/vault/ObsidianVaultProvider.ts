@@ -1155,6 +1155,7 @@ export class ObsidianVaultProvider implements StorageProvider {
           rulesInAi: typeof data.rulesInAi === 'boolean' ? data.rulesInAi : (gameRulesInAi ?? false),
           aiReview: AiReviewSchema.catch('panel').parse(data.aiReview ?? 'panel'),
           darkBackground: typeof data.darkBackground === 'boolean' ? data.darkBackground : (gameDarkBackground ?? false),
+          adult: data.adult === true,
           mode: SceneModeSchema.catch('play').parse(data.mode ?? 'play'),
           ...readProseAppearance(data),
           prosePrompts: legacyProsePrompts(data.prosePrompts),
@@ -1217,6 +1218,7 @@ export class ObsidianVaultProvider implements StorageProvider {
       // Výchozí hodnoty (panel, původní jas) se do frontmatteru nezapisují
       aiReview: meta.aiReview === 'panel' ? null : meta.aiReview,
       darkBackground: meta.darkBackground ? true : null,
+      adult: meta.adult ? true : null,
       // Próza: režim a vzhled (výchozí hraná scéna se nezapisuje; pozadí a písmo jen u prózy)
       mode: meta.mode === 'prose' ? 'prose' : null,
       // Starší klíče (textura + barva písma) nahrazeny `proseBackground` / `proseFont`
@@ -1330,6 +1332,8 @@ export class ObsidianVaultProvider implements StorageProvider {
       rulesInAi,
       aiReview,
       darkBackground,
+      // Obsah pro dospělé je vlastnost konkrétní scény – nedědí se
+      adult: input.adult ?? false,
       mode,
       proseBackground,
       proseFont,
@@ -1397,6 +1401,7 @@ export class ObsidianVaultProvider implements StorageProvider {
       rulesInAi: input.rulesInAi ?? previous.rulesInAi,
       aiReview: input.aiReview ?? previous.aiReview,
       darkBackground: input.darkBackground ?? previous.darkBackground,
+      adult: input.adult ?? previous.adult,
       mode: input.mode ?? previous.mode,
       proseBackground: input.proseBackground ?? previous.proseBackground,
       proseFont: input.proseFont ?? previous.proseFont,

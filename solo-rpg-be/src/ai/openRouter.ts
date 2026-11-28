@@ -2,7 +2,9 @@
  * Minimální klient OpenRouter Chat Completions API (kompatibilní s OpenAI formátem).
  * Bez streamování – odpověď se vrací celá, FE zatím zobrazuje jen indikátor „AI píše…“.
  */
-import { AiError, type ChatMessage, type ChatOptions } from './types.js'
+import { AI_PROVIDER_DEFS } from './registry.js'
+import { AiError, type ChatMessage, type ChatOptions, type ChatResult } from './types.js'
+import { parseUsage } from './usage.js'
 
 interface ChatCompletionResponse {
   choices?: { message?: { content?: string | null } }[]
@@ -20,8 +22,8 @@ function describeError(data: ChatCompletionResponse | null, fallback: string): s
   return provider ? `${message} (${provider}): ${raw}` : `${message}: ${raw}`
 }
 
-export async function openRouterChatCompletion(messages: ChatMessage[], options: ChatOptions): Promise<string> {
-  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+export async function openRouterChatCompletion(messages: ChatMessage[], options: ChatOptions): Promise<ChatResult> {
+  const response = await fetch(`${AI_PROVIDER_DEFS.openrouter.baseUrl}/chat/completions`, {
     method: 'POST',
     headers: {
       authorization: `Bearer ${options.apiKey}`,
@@ -48,9 +50,10 @@ export async function openRouterChatCompletion(messages: ChatMessage[], options:
   if (!response.ok) {
     throw new AiError(502, describeError(data, `OpenRouter odpověděl HTTP ${response.status}.`))
   }
+  const usage = parseUsage(data)
   const content = data?.choices?.[0]?.message?.content
   if (typeof content !== 'string' || !content.trim()) {
-    throw new AiError(502, describeError(data, 'OpenRouter vrátil prázdnou odpověď.'))
+    throw new AiError(502, describeError(data, 'OpenRouter vrátil prázdnou odpověď.'), usage)
   }
-  return content
+  return { content, usage }
 }

@@ -80,6 +80,7 @@ export async function runProseAi(storage: StorageProvider, config: Config, gameN
     model: config.ai.model,
     maxTokens: config.ai.maxTokens,
     temperature: config.ai.temperature,
+    meta: { purpose: request.mode === 'rewrite' ? 'prose-rewrite' : 'prose', game: gameName, scene: scene.title },
   })
   if (config.ai.debug) log?.info(`[AI próza/${request.mode}] odpověď modelu:\n${raw}`)
 

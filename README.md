@@ -43,13 +43,18 @@ DATABASE_URL=postgres://solo:solo@localhost:5432/solo_rpg   # Postgres z docker-
 DATA_DIR=../data      # obrázky (assets/) – vedle dat DB
 VAULT_PATH=../vault   # výchozí složka pro export/zálohy do Obsidianu – lze ji přepnout v prohlížeči (viz níže)
 PORT=3001
-AI_PROVIDER=openrouter   # `openrouter` nebo `mistral` (přímo Mistral AI API)
+AI_PROVIDER=openrouter   # `openrouter`, `mistral` (přímo Mistral AI API) nebo `venice` (Venice AI – necenzurované modely)
 OPENROUTER_API_KEY=   # klíč z https://openrouter.ai/keys – bez něj je AI vypravěč vypnutý (při AI_PROVIDER=openrouter)
 OPENROUTER_MODEL=mistralai/mistral-medium-3-5
 MISTRAL_API_KEY=      # klíč z https://console.mistral.ai/api-keys (při AI_PROVIDER=mistral)
 MISTRAL_MODEL=mistral-medium-latest
+VENICE_API_KEY=       # klíč z https://venice.ai/settings/api (při AI_PROVIDER=venice nebo po přepnutí v dialogu 🧠)
+VENICE_MODEL=venice-uncensored-1-2
 AI_PROMPT_PATH=prompts/scene-prompt.md   # výchozí prompt pro vedení scény (uprav si ho podle sebe)
 ```
+
+`AI_PROVIDER` a `*_MODEL` jsou jen výchozí hodnoty – aktivního providera a model lze za běhu přepnout v aplikaci
+tlačítkem 🧠 **AI provideři** (uloží se do `DATA_DIR/ai-settings.json` a má přednost před `.env`). API klíče se zadávají jen v `.env`.
 
 ### Složka pro export, zálohy
 
@@ -334,6 +339,9 @@ POST          /api/games/:game/scenes/:scene/summary (AI shrnutí děje scény, 
 GET           /api/games/:game/events            (SSE – změny souborů hry provedené mimo aplikaci)
 POST          /api/games/:game/backup            ({ targetPath } – zip celé složky hry; → { path, bytes })
 GET/PUT       /api/vault                         (aktuální složka s hrami; PUT { path, create? } ji přepne)
+GET/PUT       /api/ai/settings                   (AI provideři: aktivní provider a model každého; PUT { activeProvider?, models? })
+GET           /api/ai/providers/:id/models       (katalog modelů providera – nápověda k výběru modelu)
+GET           /api/ai/requests                   (historie všech AI požadavků: tokeny, cena, doba + souhrny spotřeby; ?limit=&before=)
 POST          /api/system/pick-folder            ({ title?, initialPath? } – nativní výběr složky, jen Windows; → { path | null })
 POST          /api/system/pick-save-file         ({ title?, fileName, initialDir?, extension? } – nativní „Uložit jako“; → { path | null })
 GET           /vault/<Hra>/<cesta>                (statické soubory z aktuální složky s hrami)

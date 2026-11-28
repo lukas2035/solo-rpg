@@ -384,6 +384,8 @@ export const SceneMetaSchema = z.object({
   aiReview: AiReviewSchema,
   /** Ztmavený obrázek na pozadí při přehrávání scény (frontmatter `darkBackground`; dědí se do nové scény). Výchozí false = původní jas */
   darkBackground: z.boolean(),
+  /** Scéna obsahuje obsah pro dospělé – explicitní erotiku (frontmatter `adult`; nedědí se). V seznamu scén se značí 🔞 */
+  adult: z.boolean(),
   /** Režim scény (frontmatter `mode`); výchozí `play`. Prózu (`prose`) tvoří dokument editoru místo replik */
   mode: SceneModeSchema,
   /** Pozadí stránky prózy – obrázek, způsob vykreslení, barva podkladu (frontmatter `proseBackground`; dědí se do nové scény) */
@@ -431,6 +433,8 @@ export const SceneInputSchema = z.object({
   rulesInAi: z.boolean().optional(),
   aiReview: AiReviewSchema.optional(),
   darkBackground: z.boolean().optional(),
+  /** Scéna obsahuje obsah pro dospělé; při vytvoření undefined = false (nedědí se) */
+  adult: z.boolean().optional(),
   /** Režim scény; při vytvoření undefined = `play` */
   mode: SceneModeSchema.optional(),
   /** Pozadí prózy; undefined při vytvoření = převzít ze sousední scény */
@@ -925,10 +929,13 @@ export const StoryEntrySchema = z.object({
   /** Text je víceřádkový markdown */
   markdown: z.boolean().optional(),
   /**
-   * Druh záznamu; chybí = replika příběhu. `prompt` = jednorázový pokyn hráče pro AI („Zadat prompt“): není součástí
-   * příběhu (AI ho v přepisu nedostává, do exportu nejde), `characterName` i `narratorName` jsou null.
+   * Druh záznamu; chybí = replika příběhu. Ostatní druhy nejsou součástí příběhu (AI je v přepisu nedostává, do exportu
+   * nejdou) a `characterName` i `narratorName` mají null:
+   * - `prompt` = jednorázový pokyn hráče pro AI („Zadat prompt“)
+   * - `background` = změna obrázku na pozadí hrané scény: `text` je `ImageRef` (asset z knihovny nebo URL) a platí od
+   *   tohoto místa do další změny pozadí / konce scény; nad první změnou platí obrázek scény
    */
-  kind: z.literal('prompt').optional(),
+  kind: z.enum(['prompt', 'background']).optional(),
   /** Text vygenerovala AI (nastavuje se při přijetí návrhu) */
   ai: z.boolean().optional(),
   /** Id záznamu typu `prompt`, podle kterého AI text napsala; chybí/null = bez promptu */
@@ -1367,6 +1374,118 @@ export type BackupGameRequest = z.infer<typeof BackupGameRequestSchema>
 
 export const BackupGameResponseSchema = z.object({ path: z.string().min(1), bytes: z.number().int().nonnegative() })
 export type BackupGameResponse = z.infer<typeof BackupGameResponseSchema>
+
+/** Nastavení vzhledu FE čtená z `solo-rpg-be/.env` (`GET /api/ui-config`) */
+export const UiConfigSchema = z.object({
+  /** Ukazovat v interaktivním pohledu při zvětšování obrázku procenta (UI_SHOW_ZOOM_PERCENT) */
+  showZoomPercent: z.boolean(),
+})
+export type UiConfig = z.infer<typeof UiConfigSchema>
+
+// ---------- AI provideři ----------
+
+/**
+ * Provideři AI jsou dané natvrdo v aplikaci (připojení, formát API); za běhu se u nich nastavuje jen model
+ * a to, který z nich je aktivní. API klíče zůstávají v `solo-rpg-be/.env` a na FE se nikdy neposílají.
+ */
+export const AiProviderIdSchema = z.enum(['openrouter', 'mistral', 'venice'])
+export type AiProviderId = z.infer<typeof AiProviderIdSchema>
+
+export const AiProviderInfoSchema = z.object({
+  id: AiProviderIdSchema,
+  label: z.string(),
+  description: z.string(),
+  /** Adresa API providera (daná natvrdo, jen pro zobrazení) */
+  baseUrl: z.string(),
+  /** Název env proměnné s API klíčem v `solo-rpg-be/.env` */
+  apiKeyEnv: z.string(),
+  /** Je API klíč vyplněný? (samotný klíč se neposílá) */
+  hasApiKey: z.boolean(),
+  /** Aktuálně nastavený model (id v katalogu providera) */
+  model: z.string(),
+  /** Výchozí model – z `.env`, jinak vestavěný; použije se, když model v dialogu není nastavený */
+  defaultModel: z.string(),
+  /** Stránka s katalogem modelů providera */
+  modelsUrl: z.string(),
+})
+export type AiProviderInfo = z.infer<typeof AiProviderInfoSchema>
+
+export const AiSettingsSchema = z.object({
+  /** Provider, kterého aplikace používá pro všechny AI funkce */
+  activeProvider: AiProviderIdSchema,
+  providers: z.array(AiProviderInfoSchema),
+})
+export type AiSettings = z.infer<typeof AiSettingsSchema>
+
+/** Tělo `PUT /api/ai/settings`; prázdný model = vrátit se k výchozímu */
+export const AiSettingsUpdateSchema = z.object({
+  activeProvider: AiProviderIdSchema.optional(),
+  models: z.partialRecord(AiProviderIdSchema, z.string().trim().max(200)).optional(),
+})
+export type AiSettingsUpdate = z.infer<typeof AiSettingsUpdateSchema>
+
+/** Model z katalogu providera (`GET /api/ai/providers/:id/models`) */
+export const AiModelInfoSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  /** Velikost kontextového okna v tokenech; null = provider ji neuvádí */
+  contextLength: z.number().nullable(),
+})
+export type AiModelInfo = z.infer<typeof AiModelInfoSchema>
+
+/** K čemu požadavek na AI sloužil */
+export const AiRequestPurposeSchema = z.enum(['narrator', 'summary', 'context', 'prose', 'prose-rewrite'])
+export type AiRequestPurpose = z.infer<typeof AiRequestPurposeSchema>
+
+/** Jeden požadavek na AI v historii (jen metadata – texty se neukládají) */
+export const AiRequestSchema = z.object({
+  id: z.number().int(),
+  /** Čas odeslání (ms) */
+  createdAt: z.number(),
+  provider: z.string(),
+  model: z.string(),
+  purpose: z.string(),
+  game: z.string().nullable(),
+  scene: z.string().nullable(),
+  status: z.enum(['ok', 'error']),
+  error: z.string().nullable(),
+  durationMs: z.number(),
+  /** Spotřeba hlášená providerem; null = neuvedl ji */
+  promptTokens: z.number().nullable(),
+  completionTokens: z.number().nullable(),
+  /** Část výstupních tokenů spotřebovaná uvažováním modelu */
+  reasoningTokens: z.number().nullable(),
+  /** Cena v USD hlášená providerem; null = provider cenu neposílá */
+  costUsd: z.number().nullable(),
+  maxTokens: z.number(),
+  promptChars: z.number(),
+  responseChars: z.number(),
+})
+export type AiRequest = z.infer<typeof AiRequestSchema>
+
+export const AiUsageTotalsSchema = z.object({
+  requests: z.number(),
+  errors: z.number(),
+  promptTokens: z.number(),
+  completionTokens: z.number(),
+  /** Součet známých cen; požadavky bez ceny do něj nevstupují (viz `pricedRequests`) */
+  costUsd: z.number(),
+  /** Kolik požadavků má cenu od providera */
+  pricedRequests: z.number(),
+})
+export type AiUsageTotals = z.infer<typeof AiUsageTotalsSchema>
+
+/** Odpověď `GET /api/ai/requests` */
+export const AiRequestsResponseSchema = z.object({
+  /** Od nejnovějšího */
+  items: z.array(AiRequestSchema),
+  /** Existují starší záznamy (další stránka: `before` = id posledního) */
+  hasMore: z.boolean(),
+  today: AiUsageTotalsSchema,
+  total: AiUsageTotalsSchema,
+  byModel: z.array(AiUsageTotalsSchema.extend({ provider: z.string(), model: z.string() })),
+})
+export type AiRequestsResponse = z.infer<typeof AiRequestsResponseSchema>
 
 /** Znaky, které nesmí být v názvu hry (název = složka ve vaultu). */
 export const INVALID_GAME_NAME_CHARS = /[\\/:*?"<>|#^[\]]/

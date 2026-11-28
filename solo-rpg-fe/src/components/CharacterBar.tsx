@@ -40,6 +40,8 @@ interface CharacterBarProps {
   onSelectNarrator?: () => void
   /** Otevře nastavení AI vypravěče pro aktuální scénu */
   onOpenAi?: () => void
+  /** Otevře dialog AI providerů (přes koho a jakým modelem se AI volá; společné pro všechny hry) */
+  onOpenAiProviders?: () => void
   /** Otevře dialog pravidel pod příběhem (popis systému + systém pro režii) */
   onOpenRules?: () => void
   /** AI je pro aktuální scénu zapnutá (zvýraznění tlačítka) */
@@ -74,6 +76,10 @@ interface CharacterBarProps {
   onClearStory?: () => Promise<boolean>
   /** Ikona 📥 → dialog pro vložení odehraného přepisu do aktuální scény */
   onImportTranscript?: () => void
+  /** Ikona 🌄 → dialog výběru pozadí aktuální scény (soubor, URL, knihovna obrázků kampaně) */
+  onOpenBackground?: () => void
+  /** Ikona 📺 → interaktivní pohled (obrázek pozadí celý vlevo, scéna v úzkém sloupci vpravo); jen u hrané scény */
+  onToggleInteractive?: () => void
   onShowBackground?: () => void
   /** Ikona 🗗 vedle 🖼️ → otevřít obrázek pozadí v plovoucím okně */
   onFloatBackground?: () => void
@@ -100,6 +106,7 @@ export default function CharacterBar({
   onRenameGame,
   onSelectNarrator,
   onOpenAi,
+  onOpenAiProviders,
   onOpenRules,
   aiEnabled = false,
   aiBusy = false,
@@ -123,6 +130,8 @@ export default function CharacterBar({
   loreCount = 0,
   onClearStory,
   onImportTranscript,
+  onOpenBackground,
+  onToggleInteractive,
   onShowBackground,
   onFloatBackground,
   onToggleNotesInPlace,
@@ -380,6 +389,16 @@ export default function CharacterBar({
               <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_6px_rgba(34,211,238,0.9)] pointer-events-none" />
             )}
           </button>
+          {onOpenAiProviders && (
+            <button
+              type="button"
+              onClick={onOpenAiProviders}
+              title="AI provideři – přes koho a jakým modelem se AI volá"
+              className="w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
+            >
+              🧠
+            </button>
+          )}
           {onOpenRules && (
             <button
               type="button"
@@ -423,6 +442,26 @@ export default function CharacterBar({
               className="w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
             >
               📥
+            </button>
+          )}
+          {onToggleInteractive && (
+            <button
+              type="button"
+              onClick={onToggleInteractive}
+              title="Interaktivní pohled: obrázek pozadí celý vlevo, scéna v úzkém sloupci vpravo (ukončíš ho tlačítkem 📺 ve spodní liště)"
+              className="w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
+            >
+              📺
+            </button>
+          )}
+          {onOpenBackground && (
+            <button
+              type="button"
+              onClick={onOpenBackground}
+              title="Vybrat pozadí scény (u prózy pozadí stránky): obrázek ze souboru, z URL nebo z knihovny obrázků kampaně"
+              className="w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
+            >
+              🌄
             </button>
           )}
           <button
