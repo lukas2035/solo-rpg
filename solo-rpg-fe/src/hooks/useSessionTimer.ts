@@ -7,7 +7,7 @@ import * as api from '../utils/api'
  * (per hra), takže přežije obnovení stránky i restart aplikace. Uběhlý čas se neukládá – dopočítává
  * se z historie stopek; běžící stopky se po návratu dopočítají od posledního spuštění.
  */
-const EMPTY: SessionDraft = { events: [], fun: 5, description: '' }
+const EMPTY: SessionDraft = { events: [], fun: 5, description: '', adult: false }
 
 /** Běží-li stopky při načtení bez přerušení déle než tohle, nabídne se rozdělení času na hraní a pauzu */
 const OVERRUN_MS = 60 * 60 * 1000
@@ -33,7 +33,7 @@ interface SaveItem {
   draft: SessionDraft
 }
 
-const isEmpty = (draft: SessionDraft) => draft.events.length === 0 && draft.fun === EMPTY.fun && draft.description === ''
+const isEmpty = (draft: SessionDraft) => draft.events.length === 0 && draft.fun === EMPTY.fun && draft.description === '' && !draft.adult
 
 // ---------- převod starého stavu z localStorage (před ukládáním na BE) ----------
 
@@ -54,7 +54,7 @@ function readLegacy(game: string): SessionDraft | null {
     }
     if (runningSince !== null) events.push({ type: 'start', at: Math.max(runningSince, events.at(-1)?.at ?? 0) })
     const fun = typeof old.fun === 'number' && old.fun >= 0 && old.fun <= 10 && Number.isInteger(old.fun * 2) ? old.fun : EMPTY.fun
-    const draft: SessionDraft = { events, fun, description: typeof old.description === 'string' ? old.description.slice(0, 10000) : '' }
+    const draft: SessionDraft = { events, fun, description: typeof old.description === 'string' ? old.description.slice(0, 10000) : '', adult: false }
     return isEmpty(draft) ? null : draft
   } catch {
     return null
@@ -232,6 +232,8 @@ export function useSessionTimer(game: string) {
   const setFun = useCallback((fun: number) => update(prev => (prev.fun === fun ? prev : { ...prev, fun }), false), [update])
   const setDescription = useCallback((description: string) => update(prev => (prev.description === description ? prev : { ...prev, description }), false), [update])
 
+  const setAdult = useCallback((adult: boolean) => update(prev => (prev.adult === adult ? prev : { ...prev, adult }), false), [update])
+
   const overrun: SessionOverrun | null = overrunEntry && overrunEntry.game === game && overrunEntry.since === runningSince ? overrunEntry : null
 
   const dismissOverrun = useCallback(() => setOverrunEntry(null), [])
@@ -264,5 +266,5 @@ export function useSessionTimer(game: string) {
   /** Kdy sezení začalo (první spuštění); null = stopky vynulované */
   const startedAt = state.events[0]?.at ?? null
 
-  return { state, loaded, error, running, elapsed, startedAt, overrun, start, pause, reset, clear, setFun, setDescription, resolveOverrun, dismissOverrun }
+  return { state, loaded, error, running, elapsed, startedAt, overrun, start, pause, reset, clear, setFun, setDescription, setAdult, resolveOverrun, dismissOverrun }
 }

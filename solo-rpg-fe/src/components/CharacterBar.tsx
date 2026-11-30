@@ -80,7 +80,7 @@ interface CharacterBarProps {
   onOpenBackground?: () => void
   /** Ikona 🗂 → knihovna obrázků kampaně (prohlížení, filtry podle použití, nahrazení a mazání obrázků) */
   onOpenImageLibrary?: () => void
-  /** Ikona 📺 → interaktivní pohled (obrázek pozadí celý vlevo, scéna v úzkém sloupci vpravo); jen u hrané scény */
+  /** Ikona 📺 → interaktivní pohled (obrázek celý vlevo, scéna ve sloupci vpravo) */
   onToggleInteractive?: () => void
   onShowBackground?: () => void
   /** Ikona 🗗 vedle 🖼️ → otevřít obrázek pozadí v plovoucím okně */
@@ -451,7 +451,7 @@ export default function CharacterBar({
             <button
               type="button"
               onClick={onToggleInteractive}
-              title="Interaktivní pohled: obrázek pozadí celý vlevo, scéna v úzkém sloupci vpravo (ukončíš ho tlačítkem 📺 ve spodní liště)"
+              title="Interaktivní pohled: obrázek celý vlevo, scéna ve sloupci vpravo – u prózy se vlevo zobrazí obrázek, na který v textu klikneš (ukončíš ho tlačítkem 📺 ve spodní liště, u prózy v liště editoru)"
               className="w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
             >
               📺

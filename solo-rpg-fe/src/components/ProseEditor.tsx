@@ -66,6 +66,14 @@ interface ProseEditorProps {
    * 1–9 = postavy. Zkratka vloží nový odstavec s „Jméno: “ a kurzorem za mezerou.
    */
   speakers?: (string | null)[]
+  /** Zapne / vypne interaktivní pohled (tlačítko 📺 v liště); bez handleru se tlačítko skryje */
+  onToggleInteractive?: () => void
+  /**
+   * Interaktivní pohled: klik na obrázek v textu ho pošle rodiči (zobrazí se velký vedle textu) a lišta nad obrázkem
+   * (obtékání, nahrazení, smazání…) se skryje – obrázky se v tomto pohledu neupravují.
+   */
+  interactive?: boolean
+  onImageClick?: (url: string) => void
 }
 
 /** Úsek dokumentu k přepracování AI: pozice v ProseMirroru + markdown úseku a textu kolem (kontext pro model) */
@@ -92,8 +100,11 @@ interface ProseImageContextValue {
   onFloat: (src: ImageRef) => void
   /** Zobrazit obrázek na celou obrazovku (⛶ v jeho liště) */
   onFullscreen: (url: string) => void
+  /** Interaktivní pohled: klik na obrázek volá `onShow`, lišta nad obrázkem se nezobrazuje */
+  interactive: boolean
+  onShow: (url: string) => void
 }
-const ProseImageContext = createContext<ProseImageContextValue>({ game: '', onReplace: () => {}, onFloat: () => {}, onFullscreen: () => {} })
+const ProseImageContext = createContext<ProseImageContextValue>({ game: '', onReplace: () => {}, onFloat: () => {}, onFullscreen: () => {}, interactive: false, onShow: () => {} })
 
 /** Obrázek s rozložením: přes celou šířku / vlevo vedle textu / vpravo vedle textu */
 const ProseImage = Image.extend({
@@ -145,15 +156,16 @@ function ProseImageView({ node, updateAttributes, deleteNode, selected, editor, 
         <img
           src={url}
           alt={typeof node.attrs.alt === 'string' ? node.attrs.alt : ''}
-          title="Dvojklik = otevřít v plovoucím okně"
-          onDoubleClick={e => { e.preventDefault(); if (src) storage.onFloat(src) }}
-          className="block w-full h-auto rounded-lg select-none"
+          title={storage.interactive ? 'Klik = zobrazit obrázek vlevo vedle textu' : 'Dvojklik = otevřít v plovoucím okně'}
+          onClick={storage.interactive ? () => storage.onShow(url) : undefined}
+          onDoubleClick={storage.interactive ? undefined : e => { e.preventDefault(); if (src) storage.onFloat(src) }}
+          className={`block w-full h-auto rounded-lg select-none ${storage.interactive ? 'cursor-pointer' : ''}`}
           draggable={false}
         />
       ) : (
         <div className="w-full aspect-video rounded-lg bg-black/40 flex items-center justify-center text-sm opacity-60">Obrázek chybí</div>
       )}
-      {editor.isEditable && (
+      {editor.isEditable && !storage.interactive && (
         <div
           contentEditable={false}
           className={`absolute top-2 left-1/2 -translate-x-1/2 flex gap-1 px-1.5 py-1 rounded-lg bg-black/80 border border-white/20 text-sm text-white shadow-lg transition-opacity ${
@@ -301,7 +313,7 @@ const HIGHLIGHT_COLORS: { value: string; title: string }[] = [
 ]
 const HIGHLIGHT_COLOR_KEY = 'prose.highlightColor'
 
-export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, placeholder, className, toolbarStart, speakers }: ProseEditorProps) {
+export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick }: ProseEditorProps) {
   const version = useAssetVersion()
   const [status, setStatus] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved')
   const [uploading, setUploading] = useState(0)
@@ -324,7 +336,7 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
   const timerRef = useRef<number | null>(null)
   const dirtyRef = useRef(false)
   // Aktuální hodnoty pro callbacky z TipTapu (ty se registrují jednou)
-  const latest = useRef({ sceneId, onSave, onUploadImage, speakers })
+  const latest = useRef({ sceneId, onSave, onUploadImage, speakers, onImageClick })
   const editorRef = useRef<Editor | null>(null)
   /** Zkratky Alt/Ctrl+číslo pro jméno mluvčího – uživatelská volba (localStorage), výchozí zapnuto */
   const [speakerShortcuts, setSpeakerShortcuts] = useState(() => localStorage.getItem(SPEAKER_SHORTCUTS_KEY) !== 'off')
@@ -494,7 +506,7 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
     },
   })
   useEffect(() => {
-    latest.current = { sceneId, onSave, onUploadImage, speakers }
+    latest.current = { sceneId, onSave, onUploadImage, speakers, onImageClick }
     editorRef.current = editor
     aiDraftRef.current = aiDraft
   })
@@ -522,7 +534,9 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
     },
     onFloat: src => setFloatingImages(prev => [...prev.filter(s => s !== src), src]),
     onFullscreen: url => setFullscreenImage({ url, name: 'Ilustrace' }),
-  }), [game])
+    interactive,
+    onShow: url => latest.current.onImageClick?.(url),
+  }), [game, interactive])
 
   const floatingWindows = useMemo(
     () => floatingImages.flatMap((src, i) => {
@@ -802,6 +816,16 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
             className={`${toolButton} ${speakerShortcuts ? 'bg-[var(--accent)]/40' : 'opacity-60'}`}
           >
             ⌨ 1–9
+          </button>
+        )}
+        {onToggleInteractive && (
+          <button
+            type="button"
+            onClick={onToggleInteractive}
+            title={interactive ? 'Ukončit interaktivní pohled' : 'Interaktivní pohled: text v užším sloupci vpravo, obrázek z textu se po kliknutí zobrazí velký vlevo'}
+            className={`${toolButton} ${interactive ? 'bg-cyan-500/30 ring-1 ring-cyan-400' : ''}`}
+          >
+            📺
           </button>
         )}
         <span className={`ml-auto text-xs ${status === 'error' ? 'text-red-300' : 'opacity-60'}`}>{statusLabel}</span>

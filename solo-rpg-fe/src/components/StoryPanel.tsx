@@ -269,16 +269,18 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
                   onClick={() => onPortraitClick(speaker.image!, speaker.name)}
                 />
               ) : (
+                // Mluvčí bez portrétu: jen malá ikona místo prázdného boxu (sloupec si drží šířku kvůli zarovnání textu)
+                // Ikona vycentrovaná ve čtverci o výšce portrétu, aby osa seděla s postavami s obrázkem
                 <div
-                  className="rounded-md bg-gray-800 flex items-center justify-center flex-shrink-0 border border-[var(--accent)]/30"
-                  style={{
-                    height: `${ENTRY_IMAGE_HEIGHT}px`,
-                    width: `${ENTRY_IMAGE_MAX_WIDTH}px`,
-                  }}
+                  className="flex items-center justify-center"
+                  style={{ height: `${ENTRY_IMAGE_HEIGHT}px`, width: `${ENTRY_IMAGE_HEIGHT}px` }}
                 >
-                  <span className="text-xs text-[var(--text)]">
-                    {speaker.label.charAt(0)}
-                  </span>
+                  <div
+                    title={`${speaker.name} – bez obrázku`}
+                    className="w-14 h-14 rounded-full bg-black/50 border border-[var(--accent)]/40 flex items-center justify-center text-2xl opacity-80 select-none"
+                  >
+                    {entry.character ? '👤' : '🎭'}
+                  </div>
                 </div>
               )}
             </div>

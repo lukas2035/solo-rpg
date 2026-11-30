@@ -19,6 +19,7 @@ interface EditState {
   id: string
   fun: number
   description: string
+  adult: boolean
   useCustomDuration: boolean
   customHours: string
   customMinutes: string
@@ -30,6 +31,7 @@ function toEditState(session: GameSession): EditState {
     id: session.id,
     fun: session.fun,
     description: session.description,
+    adult: session.adult,
     useCustomDuration: session.customDurationSeconds !== undefined,
     customHours: String(Math.floor(custom / 3600)),
     customMinutes: String(Math.round((custom % 3600) / 60)),
@@ -81,6 +83,19 @@ function FunRating({ value, onChange }: { value: number; onChange: (fun: number)
   )
 }
 
+/** Zaškrtávátko „obsah pro dospělé“ – stejná značka 🔞 jako u scén */
+function AdultCheckbox({ checked, onChange, disabled }: { checked: boolean; onChange: (adult: boolean) => void; disabled?: boolean }) {
+  return (
+    <label
+      className={`flex items-center gap-2 text-sm select-none w-fit ${disabled ? 'opacity-50' : 'cursor-pointer'}`}
+      title="Sezení obsahovalo erotiku a sex. V přehledu sezení se označí 🔞."
+    >
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="w-4 h-4 accent-[var(--accent)] cursor-pointer" />
+      🔞 Obsah pro dospělé <span className="opacity-60">(erotika a sex)</span>
+    </label>
+  )
+}
+
 /** Dialog herního sezení: stopky (start / pauza / reset), hodnocení zábavnosti, popis a historie sezení hry */
 export default function SessionModal({ game, timer, onClose }: SessionModalProps) {
   const { state, running, elapsed, loaded } = timer
@@ -119,6 +134,7 @@ export default function SessionModal({ game, timer, onClose }: SessionModalProps
         durationSeconds: elapsedSeconds,
         fun: state.fun,
         description: state.description,
+        adult: state.adult,
       })
       setSessions(prev => [...(prev ?? []), saved])
       timer.clear()
@@ -148,6 +164,7 @@ export default function SessionModal({ game, timer, onClose }: SessionModalProps
         customDurationSeconds: customSecondsFrom(editing),
         fun: editing.fun,
         description: editing.description,
+        adult: editing.adult,
       })
       setSessions(prev => (prev ?? []).map(s => (s.id === session.id ? saved : s)))
       setEditing(null)
@@ -210,6 +227,7 @@ export default function SessionModal({ game, timer, onClose }: SessionModalProps
               placeholder="Např. skvělá scéna v klubu, ale vypravěč moc opakoval popisy…"
             />
           </label>
+          <AdultCheckbox checked={state.adult} onChange={timer.setAdult} disabled={!loaded} />
           <div className="flex items-center gap-3">
             <button type="button" onClick={() => void handleSave()} disabled={!canSave} className="px-5 py-2 rounded-lg bg-[var(--accent)] text-white font-bold hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity">
               🏁 Ukončit a uložit sezení
@@ -262,8 +280,9 @@ export default function SessionModal({ game, timer, onClose }: SessionModalProps
                       </span>
                     )}
                     <span className="text-amber-300 font-bold">★ {formatFun(session.fun)}</span>
+                    {session.adult && <span title="Obsah pro dospělé (erotika a sex)">🔞</span>}
                     <span className="ml-auto flex gap-1">
-                      <button type="button" title="Upravit hodnocení, popis a dobu" onClick={() => setEditing(editing?.id === session.id ? null : toEditState(session))} className="px-2 py-0.5 rounded-md border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors">✏️</button>
+                      <button type="button" title="Upravit hodnocení, popis, dobu a označení 🔞" onClick={() => setEditing(editing?.id === session.id ? null : toEditState(session))} className="px-2 py-0.5 rounded-md border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors">✏️</button>
                       <button type="button" title="Smazat sezení" onClick={() => void handleDelete(session)} className="px-2 py-0.5 rounded-md border border-red-400/40 text-red-300 hover:border-red-400 transition-colors">✕</button>
                     </span>
                   </div>
@@ -271,7 +290,8 @@ export default function SessionModal({ game, timer, onClose }: SessionModalProps
                     <div className="mt-3 flex flex-col gap-2">
                       <FunRating value={editing.fun} onChange={(fun) => setEditing(prev => (prev ? { ...prev, fun } : prev))} />
                       <textarea value={editing.description} onChange={(e) => setEditing(prev => (prev ? { ...prev, description: e.target.value } : prev))} rows={3} className={`${inputClass} resize-y text-sm`} />
-                      {/* Doba: naměřená zůstává, vlastní ji jen překryje */}
+                                            <AdultCheckbox checked={editing.adult} onChange={(adult) => setEditing(prev => (prev ? { ...prev, adult } : prev))} />
+                                            {/* Doba: naměřená zůstává, vlastní ji jen překryje */}
                       <div className="flex flex-col gap-2 p-2 rounded-md border border-[var(--accent)]/20 bg-black/30">
                         <label className="flex items-center gap-2 cursor-pointer select-none">
                           <input

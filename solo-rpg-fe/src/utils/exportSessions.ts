@@ -31,7 +31,7 @@ export function buildSessionsMarkdown(gameName: string, sessions: GameSession[],
 
   for (const s of sorted) {
     const duration = sessionDurationSeconds(s)
-    out.push(`## ${formatSessionDate(s.startedAt)} · ${formatSessionDuration(duration)} · ${formatSessionFun(s.fun)}/10`)
+    out.push(`## ${formatSessionDate(s.startedAt)} · ${formatSessionDuration(duration)} · ${formatSessionFun(s.fun)}/10${s.adult ? ' · 🔞' : ''}`)
     out.push(`- Začátek: ${formatSessionDate(s.startedAt)}`)
     out.push(`- Uloženo: ${formatSessionDate(s.endedAt)}`)
     if (s.customDurationSeconds !== undefined) {
@@ -41,6 +41,7 @@ export function buildSessionsMarkdown(gameName: string, sessions: GameSession[],
       out.push(`- Doba: ${formatSessionDuration(duration)}`)
     }
     out.push(`- Zábavnost: ${formatSessionFun(s.fun)}/10`)
+    if (s.adult) out.push('- Obsah pro dospělé: ano 🔞')
     const description = s.description.trim()
     if (description) out.push('', description)
     out.push('')

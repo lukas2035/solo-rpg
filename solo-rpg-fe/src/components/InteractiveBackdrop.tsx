@@ -1,14 +1,47 @@
 import ZoomableImage from './ZoomableImage'
+import { INTERACTIVE_TEXT_WIDTH_DEFAULT, clampInteractiveTextWidth } from '../utils/interactiveView'
 
 interface InteractiveBackdropProps {
-  /** URL obrázku pozadí; null = žádný obrázek */
+  /** URL obrázku; null = žádný obrázek */
   image: string | null
+  /** Šířka sloupce s textem vpravo v procentech okna; obrázek zabírá zbytek vlevo */
+  textWidth: number
+  onTextWidthChange: (width: number) => void
+  /** Text uprostřed plochy, dokud není co zobrazit (próza: obrázek se vybírá klikem v textu) */
+  hint?: string
 }
 
 /**
- * Obrázek pozadí v interaktivním pohledu: levých 80 % okna vedle sloupce se scénou. Zvětšení kolečkem, posun tažením,
- * dvojklik vrátí 100 % (viz `ZoomableImage`).
+ * Obrázek v interaktivním pohledu: levá část okna vedle sloupce s textem. Zvětšení kolečkem, posun tažením,
+ * dvojklik vrátí 100 % (viz `ZoomableImage`). Poměr šířek se mění tažením předělu mezi obrázkem a textem
+ * (dvojklik na předěl vrátí výchozí šířku).
  */
-export default function InteractiveBackdrop({ image }: InteractiveBackdropProps) {
-  return <ZoomableImage image={image} className="absolute inset-y-0 left-0 right-[20%]" />
+export default function InteractiveBackdrop({ image, textWidth, onTextWidthChange, hint }: InteractiveBackdropProps) {
+  const resize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+    const rect = e.currentTarget.parentElement?.getBoundingClientRect()
+    if (!rect || rect.width === 0) return
+    onTextWidthChange(clampInteractiveTextWidth((1 - (e.clientX - rect.left) / rect.width) * 100))
+  }
+
+  return (
+    <>
+      <ZoomableImage image={image} className="absolute inset-y-0 left-0" style={{ right: `${textWidth}%` }} />
+      {!image && hint && (
+        <div className="absolute inset-y-0 left-0 flex items-center justify-center p-8 text-center text-white/40 pointer-events-none" style={{ right: `${textWidth}%` }}>
+          {hint}
+        </div>
+      )}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        title="Tažením změníš poměr šířky obrázku a textu (dvojklik = výchozí šířka)"
+        className="absolute inset-y-0 z-20 w-2 -translate-x-1/2 cursor-col-resize touch-none select-none hover:bg-[var(--accent)]/50 active:bg-[var(--accent)]/70 transition-colors"
+        style={{ left: `${100 - textWidth}%` }}
+        onPointerDown={e => { if (e.button === 0) { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId) } }}
+        onPointerMove={resize}
+        onDoubleClick={() => onTextWidthChange(INTERACTIVE_TEXT_WIDTH_DEFAULT)}
+      />
+    </>
+  )
 }

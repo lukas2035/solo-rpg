@@ -6,6 +6,8 @@ interface ZoomableImageProps {
   image: string | null
   /** Umístění a velikost plochy (např. `absolute inset-0`) */
   className?: string
+  /** Umístění, které nejde vyjádřit třídou (např. šířka měněná tažením) */
+  style?: React.CSSProperties
   /**
    * Klik bez tažení (např. zavření zobrazení přes celou obrazovku). Tažení zvětšeného obrázku se jako klik nepočítá.
    * Bez této funkce dvojklik vrací zvětšení na 100 %.
@@ -37,7 +39,7 @@ const FIT: View = { zoom: 1, x: 0, y: 0 }
  * v procentech, je-li to zapnuté v `.env`), zvětšený obrázek se posouvá tažením levým tlačítkem a nejde odtáhnout
  * z plochy. Při změně obrázku se pohled vrátí na 100 % a obrázky se pozvolna prolnou.
  */
-export default function ZoomableImage({ image, className = '', onClick }: ZoomableImageProps) {
+export default function ZoomableImage({ image, className = '', style, onClick }: ZoomableImageProps) {
   const { showZoomPercent } = useUiConfig()
   const areaRef = useRef<HTMLDivElement | null>(null)
   const [view, setView] = useState<View>(FIT)
@@ -172,6 +174,7 @@ export default function ZoomableImage({ image, className = '', onClick }: Zoomab
     <div
       ref={areaRef}
       className={`overflow-hidden select-none touch-none ${cursor} ${className}`}
+      style={style}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

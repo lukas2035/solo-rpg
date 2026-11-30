@@ -848,6 +848,8 @@ export const GameSessionSchema = z.object({
   /** Zábavnost 0–10 po půl stupních */
   fun: FunRatingSchema,
   description: z.string(),
+  /** Sezení obsahovalo obsah pro dospělé – erotiku a sex. V přehledu sezení se značí 🔞 */
+  adult: z.boolean(),
 })
 export type GameSession = z.infer<typeof GameSessionSchema>
 
@@ -858,6 +860,8 @@ export const GameSessionInputSchema = z.object({
   customDurationSeconds: z.number().int().min(0).optional(),
   fun: FunRatingSchema,
   description: z.string().max(10000).optional(),
+  /** Vynechání při vytvoření = false, při úpravě = beze změny */
+  adult: z.boolean().optional(),
 })
 export type GameSessionInput = z.infer<typeof GameSessionInputSchema>
 
@@ -888,6 +892,8 @@ export const SessionDraftSchema = z.object({
     ),
   fun: FunRatingSchema,
   description: z.string().max(10000),
+  /** Rozepsané označení „obsah pro dospělé“ (starší uložené stavy ho nemají) */
+  adult: z.boolean().default(false),
 })
 export type SessionDraft = z.infer<typeof SessionDraftSchema>
 

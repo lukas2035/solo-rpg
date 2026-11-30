@@ -19,6 +19,7 @@ import AiPromptModal from '../components/AiPromptModal'
 import AiSettingsModal from '../components/AiSettingsModal'
 import ProseImageLibraryModal from '../components/ProseImageLibraryModal'
 import InteractiveBackdrop from '../components/InteractiveBackdrop'
+import { INTERACTIVE_TEXT_WIDTH_DEFAULT, clampInteractiveTextWidth } from '../utils/interactiveView'
 import AiSuggestionPanel from '../components/AiSuggestionPanel'
 import AiInlineReview from '../components/AiInlineReview'
 import DirectorPanel from '../components/DirectorPanel'
@@ -88,6 +89,8 @@ interface StoryEntry {
 
 /** Klíč v localStorage pro zobrazení promptů AI mezi texty scény */
 const SHOW_AI_PROMPTS_KEY = 'solo-rpg:showAiPrompts'
+/** Klíč localStorage: šířka sloupce s textem v interaktivním pohledu (procenta okna) */
+const INTERACTIVE_TEXT_WIDTH_KEY = 'solo-rpg:interactiveTextWidth'
 
 type CharacterModalState = { mode: 'create' } | { mode: 'edit'; id: string }
 /** Zástupné ID v seznamu plovoucích oken pro obrázek pozadí (ID postav začínají jinak) */
@@ -273,8 +276,16 @@ export default function StoryEditor() {
   }
   /** Změna pozadí uvnitř hrané scény (záznam `background`): id právě platné změny hlásí StoryPanel podle scrollování */
   const [activeBackgroundId, setActiveBackgroundId] = useState<string | null>(null)
-  /** Zapnutý interaktivní pohled (tlačítko 📺); skutečně se použije jen u hrané scény – viz `interactiveView` */
+  /** Zapnutý interaktivní pohled (tlačítko 📺); skutečně se použije jen u otevřené scény – viz `interactiveView` */
   const [interactive, setInteractive] = useState(false)
+  /** Interaktivní pohled: šířka sloupce s textem v procentech okna (mění se tažením předělu, pamatuje si ji prohlížeč) */
+  const [interactiveTextWidth, setInteractiveTextWidth] = useState(() => {
+    const stored = localStorage.getItem(INTERACTIVE_TEXT_WIDTH_KEY)
+    return stored === null ? INTERACTIVE_TEXT_WIDTH_DEFAULT : clampInteractiveTextWidth(Number(stored))
+  })
+  useEffect(() => { localStorage.setItem(INTERACTIVE_TEXT_WIDTH_KEY, String(interactiveTextWidth)) }, [interactiveTextWidth])
+  /** Interaktivní pohled prózy: obrázek z textu, na který autor klikl (platí jen pro scénu, ve které byl vybrán) */
+  const [interactiveImage, setInteractiveImage] = useState<{ sceneId: string; url: string } | null>(null)
   /** Knihovna obrázků kampaně otevřená tlačítkem 🗂 v horní liště */
   const [imageLibraryOpen, setImageLibraryOpen] = useState(false)
   /** Dialog výběru obrázku pro změnu pozadí: nový záznam na konec scény, nebo úprava existujícího */
@@ -499,8 +510,12 @@ export default function StoryEditor() {
   // Obrázek scény má přednost před pozadím hry; uvnitř hrané scény ho přebíjí právě platná změna pozadí (záznam `background`)
   const activeBackgroundEntry = !isProse && !showNotesInPlace ? storyEntries.find(e => e.kind === 'background' && e.id === activeBackgroundId) : undefined
   const displayBackground = assetUrl(gameName, activeBackgroundEntry?.text ?? currentScene?.image ?? backgroundImage, assetVersion)
-  /** Interaktivní pohled (jen hraná scéna): obrázek pozadí celý vlevo, scéna v úzkém sloupci vpravo, horní lišty skryté */
-  const interactiveView = interactive && !isProse && !showNotesInPlace && !!currentScene
+  /**
+   * Interaktivní pohled: obrázek celý vlevo, scéna ve sloupci vpravo, horní lišty skryté. Hraná scéna ukazuje pozadí,
+   * próza obrázek z textu, na který autor klikl.
+   */
+  const interactiveView = interactive && !showNotesInPlace && !!currentScene
+  const interactiveViewImage = !isProse ? displayBackground : interactiveImage?.sceneId === currentSceneId ? interactiveImage.url : null
 
   // Při držení Ctrl nebo Alt zobrazit u jmen postav jejich pořadové číslo (klávesová zkratka)
   useEffect(() => {
@@ -1781,7 +1796,12 @@ export default function StoryEditor() {
     <div className={`flex flex-col bg-black ${interactiveView ? 'fixed inset-0 z-30' : 'h-screen relative'}`}>
       {/* Pozadí celé aplikace; v interaktivním pohledu samostatný prohlížeč obrázku vlevo vedle sloupce se scénou (zvětšení kolečkem, posun tažením) */}
       {interactiveView ? (
-        <InteractiveBackdrop image={displayBackground} />
+        <InteractiveBackdrop
+          image={interactiveViewImage}
+          textWidth={interactiveTextWidth}
+          onTextWidthChange={setInteractiveTextWidth}
+          hint={isProse ? 'Klikni na obrázek v textu – zobrazí se tady.' : undefined}
+        />
       ) : (
       <div
         className={`absolute inset-0 bg-no-repeat bg-center bg-cover pointer-events-none transition-[background-image] duration-700 ${darkBackground ? 'opacity-40' : 'opacity-90'}`}
@@ -1796,7 +1816,7 @@ export default function StoryEditor() {
       {/* Horní pás s postavami (v interaktivním pohledu skrytý – obrázek má celou výšku) */}
       {!interactiveView && (
       <CharacterBar
-        onToggleInteractive={currentScene && !isProse ? () => setInteractive(true) : undefined}
+        onToggleInteractive={currentScene ? () => setInteractive(true) : undefined}
         characters={displayCharacters}
         showShortcutNumbers={showShortcutNumbers}
         onAddCharacter={handleAddCharacter}
@@ -1899,8 +1919,11 @@ export default function StoryEditor() {
         </div>
       )}
 
-      {/* Panel příběhu; v interaktivním pohledu úzký sloupec vpravo bez obrázku pod textem */}
-      <div className={`flex-1 flex overflow-hidden relative ${interactiveView ? 'ml-[80%] bg-black border-l border-[var(--accent)]/40' : ''}`}>
+      {/* Panel příběhu; v interaktivním pohledu sloupec vpravo bez obrázku pod textem (šířku mění předěl v InteractiveBackdrop) */}
+      <div
+        className={`flex-1 flex overflow-hidden relative ${interactiveView ? 'bg-black border-l border-[var(--accent)]/40' : ''}`}
+        style={interactiveView ? { marginLeft: `${100 - interactiveTextWidth}%` } : undefined}
+      >
         {/* Obsah */}
         <div className="relative flex-1 min-w-0 flex flex-col">
           {showNotesInPlace ? (
@@ -1923,6 +1946,10 @@ export default function StoryEditor() {
               onGenerateAi={handleProseAi}
               onDeleteAiPrompt={handleProseDeletePrompt}
               speakers={[narratorLabel, ...displayCharacters.map(c => c.nickname)]}
+              onToggleInteractive={() => setInteractive(v => !v)}
+              interactive={interactiveView}
+              onImageClick={url => setInteractiveImage({ sceneId: currentScene.id, url })}
+              className={interactiveView ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : undefined}
             />
           ) : (
           <>

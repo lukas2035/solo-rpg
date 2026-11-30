@@ -14,12 +14,14 @@ import { sessionDurationSeconds, type GameSession } from '@solo-rpg/shared'
  * - Délka (s): 4990
  * - Vlastní délka (s): 5400
  * - Zábavnost: 7.5
+ * - Obsah pro dospělé: ano
  *
  * Volitelný popis, jak sezení bavilo…
  * ```
  *
  * „Délka (s)“ je doba naměřená stopkami; „Vlastní délka (s)“ je nepovinná ručně opravená doba, která má
- * v nadpisu i souhrnu přednost.
+ * v nadpisu i souhrnu přednost. „Obsah pro dospělé: ano“ (sezení s erotikou a sexem) se zapisuje jen u označených
+ * sezení, která mají v nadpisu navíc 🔞.
  * Nadpis a souhrn jsou jen pro čtení, zdrojem pravdy jsou odrážky pod nadpisem. Id sezení = `startedAt` v ms.
  * Sezení jsou řazená od nejnovějšího – nový zápis se objeví hned pod souhrnem.
  */
@@ -59,13 +61,14 @@ export function serializeSessions(sessions: GameSession[]): string {
   const sorted = [...sessions].sort(byNewest)
   const blocks = sorted.map(s => {
     const lines = [
-      `## ${formatDate(s.startedAt)} · ${formatDuration(sessionDurationSeconds(s))} · ${formatFun(s.fun)}`,
+      `## ${formatDate(s.startedAt)} · ${formatDuration(sessionDurationSeconds(s))} · ${formatFun(s.fun)}${s.adult ? ' · 🔞' : ''}`,
       `- Začátek: ${new Date(s.startedAt).toISOString()}`,
       `- Konec: ${new Date(s.endedAt).toISOString()}`,
       `- Délka (s): ${s.durationSeconds}`,
     ]
     if (s.customDurationSeconds !== undefined) lines.push(`- Vlastní délka (s): ${s.customDurationSeconds}`)
     lines.push(`- Zábavnost: ${s.fun}`)
+    if (s.adult) lines.push('- Obsah pro dospělé: ano')
     const description = s.description.trim()
     if (description) lines.push('', description)
     return lines.join('\n')
@@ -106,6 +109,7 @@ export function parseSessions(raw: string): GameSession[] {
       ...(Number.isNaN(customDurationSeconds) ? {} : { customDurationSeconds: Math.max(0, customDurationSeconds) }),
       fun: Number.isNaN(fun) ? 0 : Math.min(10, Math.max(0, Math.round(fun * 2) / 2)),
       description,
+      adult: /^(ano|true|1)$/i.test(fields.get('obsah pro dospělé') ?? ''),
     })
   }
   return sessions.sort(byNewest)

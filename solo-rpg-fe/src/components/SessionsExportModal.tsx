@@ -26,6 +26,15 @@ export default function SessionsExportModal({ game, sessions, onClose }: Session
 
   const isSelection = selected.size < ordered.length
   const chosen = ordered.filter(s => selected.has(s.id))
+  const adultIds = ordered.filter(s => s.adult).map(s => s.id)
+
+  /** Odškrtne sezení označená 🔞; zbytek výběru nechá, jak je */
+  const deselectAdult = () =>
+    setSelected(prev => {
+      const next = new Set(prev)
+      for (const id of adultIds) next.delete(id)
+      return next
+    })
 
   const toggle = (id: string) =>
     setSelected(prev => {
@@ -75,6 +84,17 @@ export default function SessionsExportModal({ game, sessions, onClose }: Session
           <button type="button" onClick={() => setSelected(new Set())} className="px-3 py-1 rounded-lg border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors">
             Zrušit výběr
           </button>
+          {adultIds.length > 0 && (
+            <button
+              type="button"
+              onClick={deselectAdult}
+              disabled={!adultIds.some(id => selected.has(id))}
+              title={`Odškrtne sezení označená jako obsah pro dospělé (${adultIds.length}); ostatní výběr zůstane`}
+              className="px-3 py-1 rounded-lg border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Zrušit výběr 🔞
+            </button>
+          )}
           <span className="ml-auto self-center opacity-70">{selected.size} / {ordered.length} sezení</span>
         </div>
 
@@ -92,6 +112,7 @@ export default function SessionsExportModal({ game, sessions, onClose }: Session
                       <span className="opacity-70">{formatSessionDuration(sessionDurationSeconds(s))}</span>
                       {s.customDurationSeconds !== undefined && <span className="text-xs opacity-60">(vlastní doba)</span>}
                       <span className="text-amber-300 font-bold">★ {formatSessionFun(s.fun)}</span>
+                      {s.adult && <span title="Obsah pro dospělé (erotika a sex)">🔞</span>}
                     </span>
                     {s.description.trim() && <span className="text-xs opacity-60 line-clamp-2 whitespace-pre-wrap">{s.description}</span>}
                   </span>

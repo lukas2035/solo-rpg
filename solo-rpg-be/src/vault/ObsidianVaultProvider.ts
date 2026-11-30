@@ -2764,6 +2764,7 @@ export class ObsidianVaultProvider implements StorageProvider {
       ...(input.customDurationSeconds !== undefined ? { customDurationSeconds: input.customDurationSeconds } : {}),
       fun: input.fun,
       description: input.description?.trim() ?? '',
+      adult: input.adult ?? false,
     }
     await this.writeSessions(dir, [session, ...existing])
     await this.touchGame(dir)
@@ -2788,6 +2789,7 @@ export class ObsidianVaultProvider implements StorageProvider {
       ...(input.customDurationSeconds !== undefined ? { customDurationSeconds: input.customDurationSeconds } : {}),
       fun: input.fun,
       description: input.description?.trim() ?? current.description,
+      adult: input.adult ?? current.adult,
     }
     await this.writeSessions(dir, existing.map(s => (s.id === id ? session : s)))
     await this.touchGame(dir)

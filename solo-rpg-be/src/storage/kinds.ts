@@ -125,6 +125,8 @@ export const SessionFields = z.object({
   customDurationSeconds: z.number().int().min(0).optional(),
   fun: z.number(),
   description: z.string(),
+  /** Obsah pro dospělé; chybí = ne (starší záznamy) */
+  adult: z.boolean().optional(),
   ...legacy,
 })
 /** Poznámkový list: název je ve sloupci `name`, obsah (ProseDoc) v `scene_documents` pod id listu */

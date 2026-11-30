@@ -423,13 +423,18 @@ describe('sezení', () => {
     const upd = await storage.updateSession(G, a.id, { startedAt: 1_600_000_000_000, durationSeconds: 1, fun: 1, description: 'x' })
     expect(upd.id).toBe(a.id)
     expect(upd.description).toBe('x')
+    // Obsah pro dospělé: výchozí ne, úprava bez příznaku ho nemění
+    expect(upd.adult).toBe(false)
+    expect((await storage.updateSession(G, a.id, { startedAt: upd.startedAt, durationSeconds: 1, fun: 1, adult: true })).adult).toBe(true)
+    expect((await storage.updateSession(G, a.id, { startedAt: upd.startedAt, durationSeconds: 1, fun: 2 })).adult).toBe(true)
+    expect((await storage.listSessions(G)).find(s => s.id === a.id)?.adult).toBe(true)
     await storage.deleteSession(G, b.id)
     expect(await storage.listSessions(G)).toHaveLength(1)
   })
 
   it('rozepsané sezení: uloží historii stopek, přepíše ji a null ji zahodí', async () => {
     expect(await storage.getSessionDraft(G)).toBeNull()
-    const draft = { events: [{ type: 'start' as const, at: 1_700_000_000_000 }, { type: 'pause' as const, at: 1_700_000_060_000 }, { type: 'start' as const, at: 1_700_000_120_000 }], fun: 6.5, description: 'rozepsáno' }
+    const draft = { events: [{ type: 'start' as const, at: 1_700_000_000_000 }, { type: 'pause' as const, at: 1_700_000_060_000 }, { type: 'start' as const, at: 1_700_000_120_000 }], fun: 6.5, description: 'rozepsáno', adult: true }
     await storage.saveSessionDraft(G, draft)
     expect(await storage.getSessionDraft(G)).toEqual(draft)
     await storage.saveSessionDraft(G, { ...draft, description: 'dál' })

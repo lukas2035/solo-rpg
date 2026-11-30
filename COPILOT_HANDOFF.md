@@ -136,7 +136,12 @@ vault/<Název hry>/
                           spodním okrajem viditelné části) a `StoryEditor.displayBackground` ji použije místo obrázku scény.
                           Prohlížení obrázků: `ZoomableImage` (zvětšení kolečkem kolem kurzoru 100–800 %, posun tažením, procenta v rohu podle
                           `UI_SHOW_ZOOM_PERCENT` přes `utils/uiConfig.useUiConfig`) používá interaktivní pohled (`InteractiveBackdrop`, dvojklik = 100 %)
-                          i každé zobrazení přes celou obrazovku (`PortraitModal`: klik bez tažení nebo Esc zavře)
+                          i každé zobrazení přes celou obrazovku (`PortraitModal`: klik bez tažení nebo Esc zavře).
+                          Interaktivní pohled (📺) funguje u hrané scény i prózy: obrázek vlevo, text ve sloupci vpravo; poměr šířek se mění tažením
+                          předělu v `InteractiveBackdrop` (šířka textu 15–70 % okna, výchozí 20 %, dvojklik na předěl = výchozí; pamatuje se v localStorage
+                          `solo-rpg:interactiveTextWidth`). Hraná scéna ukazuje vlevo pozadí; próza obrázek z textu, na který autor klikl
+                          (`ProseEditor` props `interactive` + `onImageClick`, do té doby je plocha prázdná s nápovědou) – lišta nad obrázkem v textu
+                          (obtékání, nahrazení, smazání) se v tomto pohledu nezobrazuje; pohled se u prózy ukončuje tlačítkem 📺 v liště editoru
                           (soubor bez značky = starý formát, celé tělo jsou záznamy; `**DM**:`/`**Vypravěč**:` = vypravěč bez souboru)
 ```
 Parser scén dělí i ručně dopsané záznamy bez markeru podle řádků `**Jméno**:` – wikilink `[[..]]` vždy,
@@ -269,6 +274,11 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   `Délka (s)`, `Zábavnost` (tečka), prázdný řádek, popis (volný markdown až k dalšímu `## `). Parser bere odrážky jen do prvního
   ne-odrážkového řádku, takže odrážky v popisu nevadí. `ObsidianVaultProvider.list/create/update/deleteSession` (create posune
   `startedAt` o 1 ms při kolizi, `touchGame`), routy `GET/POST/PUT/DELETE /api/games/:game/sessions[/:session]`.
+- **Obsah pro dospělé (🔞):** `GameSession.adult` (bool – sezení obsahovalo erotiku a sex; stejná značka jako `SceneMeta.adult`),
+  `GameSessionInput.adult` volitelné (vynechání = false při vytvoření, beze změny při úpravě), `SessionDraft.adult` (default false).
+  Postgres `SessionFields.adult` je volitelné (chybí = ne, bez migrace); `sessions.md` má u označených sezení odrážku
+  `Obsah pro dospělé: ano` a 🔞 v nadpisu. FE: zaškrtávátko `AdultCheckbox` v `SessionModal` (rozepsané sezení i úprava uloženého),
+  značka 🔞 v historii, v `SessionsExportModal` (+ tlačítko „Zrušit výběr 🔞“ odškrtne označená sezení) i v exportu (`utils/exportSessions`).
 - **Rozepsané sezení (draft) – na BE:** shared `SessionDraft {events: [{type: 'start'|'pause', at}], fun, description}` (události se
   střídají a jdou vzestupně; uběhlý čas se **neukládá**, dopočítá ho `sessionDraftElapsedMs`, běh = poslední událost `start`).
   Postgres: sloupec `games.session_draft` (JSONB, null = nic; migrace `0008_session_draft`), `get/saveSessionDraft` (nemění `updated_at` hry;
