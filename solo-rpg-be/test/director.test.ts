@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PROSE_BACKGROUND, PROSE_FONT_LIGHT } from '@solo-rpg/shared'
+import { DEFAULT_CAMPAIGN_PREFERENCES, DEFAULT_PROSE_BACKGROUND, PROSE_FONT_LIGHT } from '@solo-rpg/shared'
 import type { DirectorEvent, GameDetail, Quest, SceneMeta, StoryThread } from '@solo-rpg/shared'
 import { applyBriefPatch, buildBrief } from '../src/director/briefBuilder.js'
 import { buildBriefSection } from '../src/director/briefPrompt.js'
@@ -30,7 +30,7 @@ function campaign(p: Partial<GameDetail> = {}): GameDetail {
     meta: { name: 'Test', createdAt: NOW, updatedAt: NOW },
     setup: {
       characters: [character('chr_klara', 'Klára Nováková'), character('chr_julia', 'Julia Kreuzová')],
-      narrators: [], backgroundImage: null, rules: '', rulesSystem: 'dnd5e', pulseOverride: NO_OVERRIDE, narratorName: '', proseFonts: [],
+      narrators: [], backgroundImage: null, rules: '', rulesSystem: 'dnd5e', pulseOverride: NO_OVERRIDE, narratorName: '', proseFonts: [], preferences: DEFAULT_CAMPAIGN_PREFERENCES,
     },
     scenes: [scene({ id: 'scn_1', title: 'Noc', order: 1, characters: ['Klára Nováková'], location: 'Praha' })],
     threads: [

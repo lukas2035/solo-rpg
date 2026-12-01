@@ -44,6 +44,8 @@ interface CharacterBarProps {
   onOpenAiProviders?: () => void
   /** Otevře dialog pravidel pod příběhem (popis systému + systém pro režii) */
   onOpenRules?: () => void
+  /** Otevře dialog nastavení kampaně (přehled všech parametrů ukládaných pro celou kampaň) */
+  onOpenCampaignSettings?: () => void
   /** AI je pro aktuální scénu zapnutá (zvýraznění tlačítka) */
   aiEnabled?: boolean
   /** AI právě generuje odpověď */
@@ -110,6 +112,7 @@ export default function CharacterBar({
   onOpenAi,
   onOpenAiProviders,
   onOpenRules,
+  onOpenCampaignSettings,
   aiEnabled = false,
   aiBusy = false,
   onOpenSession,
@@ -410,6 +413,16 @@ export default function CharacterBar({
               className="w-8 h-8 rounded-md border bg-black/50 flex items-center justify-center cursor-pointer text-sm hover:bg-black/80 transition-all border-[var(--accent)]/60 text-[var(--accent)] hover:border-[var(--accent)]"
             >
               🎲
+            </button>
+          )}
+          {onOpenCampaignSettings && (
+            <button
+              type="button"
+              onClick={onOpenCampaignSettings}
+              title="Nastavení kampaně – přehled všeho, co se ukládá pro celou kampaň"
+              className="w-8 h-8 rounded-md border bg-black/50 flex items-center justify-center cursor-pointer text-sm hover:bg-black/80 transition-all border-[var(--accent)]/60 text-[var(--accent)] hover:border-[var(--accent)]"
+            >
+              ⚙️
             </button>
           )}
           <button

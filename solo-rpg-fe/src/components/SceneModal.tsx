@@ -48,6 +48,8 @@ interface SceneModalProps {
   image: string | null
   /** Výchozí režim nové scény (typicky režim poslední scény) */
   defaultMode?: SceneMode
+  /** Výchozí příznak 🔞 pro novou scénu (předvolba kampaně) */
+  defaultAdult?: boolean
   /** Navržený název pro novou scénu */
   defaultTitle?: string
   /** Předvybrané postavy pro novou scénu (typicky postavy poslední scény) */
@@ -77,7 +79,7 @@ interface SceneModalProps {
 }
 
 /** Dialog pro vytvoření a úpravu scény (název, pozice, obrázek = pozadí scény, markdown popis, shrnutí děje, přítomné postavy) */
-export default function SceneModal({ game, onLibraryChanged, scene, scenes, image, defaultMode = 'play', defaultTitle = '', defaultCharacters = [], defaultLocation = null, allCharacters, allLocations = [], allNotes = [], defaultNotes = [], required = false, onSubmit, onCreateCharacter, onSummarize, onSuggestContextScenes, onDelete, onClose }: SceneModalProps) {
+export default function SceneModal({ game, onLibraryChanged, scene, scenes, image, defaultMode = 'play', defaultAdult = false, defaultTitle = '', defaultCharacters = [], defaultLocation = null, allCharacters, allLocations = [], allNotes = [], defaultNotes = [], required = false, onSubmit, onCreateCharacter, onSummarize, onSuggestContextScenes, onDelete, onClose }: SceneModalProps) {
   const isEdit = scene !== null
   const sorted = [...scenes].sort((a, b) => a.order - b.order)
   // Pozice podle indexu v seřazeném seznamu (soubory ve vaultu mohou mít mezery v číslování)
@@ -86,7 +88,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
   const [title, setTitle] = useState(scene?.title ?? defaultTitle)
   const [mode, setMode] = useState<SceneMode>(scene?.mode ?? defaultMode)
   const isProse = mode === 'prose'
-  const [adult, setAdult] = useState(scene?.adult ?? false)
+  const [adult, setAdult] = useState(scene?.adult ?? defaultAdult)
   const [order, setOrder] = useState(currentPosition)
   const [description, setDescription] = useState(scene?.description ?? '')
   const [summary, setSummary] = useState(scene?.summary ?? '')

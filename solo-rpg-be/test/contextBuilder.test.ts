@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PROSE_BACKGROUND, PROSE_FONT_LIGHT } from '@solo-rpg/shared'
+import { DEFAULT_CAMPAIGN_PREFERENCES, DEFAULT_PROSE_BACKGROUND, PROSE_FONT_LIGHT } from '@solo-rpg/shared'
 import type { Faction, GameDetail, LoreEntry, Quest, SceneMeta, StoryLocation, StoryThread } from '@solo-rpg/shared'
 import { buildSceneContext, estimateTokens, transcriptCutoff } from '../src/narrative/contextBuilder.js'
 import { buildMessages } from '../src/ai/scenePrompt.js'
@@ -40,7 +40,7 @@ function campaign(): GameDetail {
     setup: {
       characters: [character('chr_klara', 'Klára Nováková'), character('chr_julia', 'Julia Kreuzová'), character('chr_marek', 'Marek Horák', 'Starý přítel Kláry.')],
       narrators: [narrator],
-      backgroundImage: null, rules: '', rulesSystem: 'none', pulseOverride: { tension: null, phase: null }, narratorName: '', proseFonts: [],
+      backgroundImage: null, rules: '', rulesSystem: 'none', pulseOverride: { tension: null, phase: null }, narratorName: '', proseFonts: [], preferences: DEFAULT_CAMPAIGN_PREFERENCES,
     },
     scenes: [
       scene({ id: 'scn_1', title: 'Úvod', order: 1, summary: 'Klára přijela do Prahy.' }),

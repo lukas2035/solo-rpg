@@ -125,6 +125,7 @@ export class ObsidianExporter {
       pulseOverride: detail.setup.pulseOverride,
       narratorName: detail.setup.narratorName,
       proseFonts: detail.setup.proseFonts,
+      preferences: detail.setup.preferences,
     })
   }
 

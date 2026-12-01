@@ -1,11 +1,13 @@
 import ZoomableImage from './ZoomableImage'
-import { INTERACTIVE_TEXT_WIDTH_DEFAULT, clampInteractiveTextWidth } from '../utils/interactiveView'
+import { INTERACTIVE_TEXT_WIDTH_DEFAULT } from '@solo-rpg/shared'
+import { clampInteractiveTextWidth } from '../utils/interactiveView'
 
 interface InteractiveBackdropProps {
   /** URL obrázku; null = žádný obrázek */
   image: string | null
-  /** Šířka sloupce s textem vpravo v procentech okna; obrázek zabírá zbytek vlevo */
+  /** Šířka sloupce s textem vpravo v px (už omezená na šířku okna); obrázek zabírá zbytek vlevo */
   textWidth: number
+  /** Nová šířka sloupce s textem v px (tažení předělu, dvojklik = výchozí) */
   onTextWidthChange: (width: number) => void
   /** Text uprostřed plochy, dokud není co zobrazit (próza: obrázek se vybírá klikem v textu) */
   hint?: string
@@ -21,23 +23,23 @@ export default function InteractiveBackdrop({ image, textWidth, onTextWidthChang
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
     const rect = e.currentTarget.parentElement?.getBoundingClientRect()
     if (!rect || rect.width === 0) return
-    onTextWidthChange(clampInteractiveTextWidth((1 - (e.clientX - rect.left) / rect.width) * 100))
+    onTextWidthChange(clampInteractiveTextWidth(rect.right - e.clientX, rect.width))
   }
 
   return (
     <>
-      <ZoomableImage image={image} className="absolute inset-y-0 left-0" style={{ right: `${textWidth}%` }} />
+      <ZoomableImage image={image} className="absolute inset-y-0 left-0" style={{ right: `${textWidth}px` }} />
       {!image && hint && (
-        <div className="absolute inset-y-0 left-0 flex items-center justify-center p-8 text-center text-white/40 pointer-events-none" style={{ right: `${textWidth}%` }}>
+        <div className="absolute inset-y-0 left-0 flex items-center justify-center p-8 text-center text-white/40 pointer-events-none" style={{ right: `${textWidth}px` }}>
           {hint}
         </div>
       )}
       <div
         role="separator"
         aria-orientation="vertical"
-        title="Tažením změníš poměr šířky obrázku a textu (dvojklik = výchozí šířka)"
-        className="absolute inset-y-0 z-20 w-2 -translate-x-1/2 cursor-col-resize touch-none select-none hover:bg-[var(--accent)]/50 active:bg-[var(--accent)]/70 transition-colors"
-        style={{ left: `${100 - textWidth}%` }}
+        title={`Tažením změníš šířku textu (teď ${textWidth} px; kampaň si ji pamatuje) – dvojklik = výchozí šířka ${INTERACTIVE_TEXT_WIDTH_DEFAULT} px`}
+        className="absolute inset-y-0 z-20 w-2 translate-x-1/2 cursor-col-resize touch-none select-none hover:bg-[var(--accent)]/50 active:bg-[var(--accent)]/70 transition-colors"
+        style={{ right: `${textWidth}px` }}
         onPointerDown={e => { if (e.button === 0) { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId) } }}
         onPointerMove={resize}
         onDoubleClick={() => onTextWidthChange(INTERACTIVE_TEXT_WIDTH_DEFAULT)}

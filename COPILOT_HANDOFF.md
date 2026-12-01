@@ -92,6 +92,11 @@ vault/<Název hry>/
                           tělo = volné poznámky hráče + volitelně `<!-- rules -->` + popis pravidel pod příběhem
                           (`GameSettings.rules`; `splitGameBody`/`joinGameBody`, saveSetup poznámky zachová). UI: `RulesModal` přes 🎲 v CharacterBar,
                           StoryEditor.handleRulesSave ukládá hned (ne debounce) a synchronizuje `lastSavedSetupRef`.
+                          frontmatter `preferences` = předvolby kampaně (`CampaignPreferences`: interactiveTextWidth, autoBackground,
+                          interactiveAutoBackground, interactiveAutoProseImage, newSceneAdult; zapisují se jen hodnoty odlišné od výchozích,
+                          neplatné/chybějící → výchozí přes `campaignPreferencesFrom`; Postgres `games.preferences` jsonb). Přehled všeho, co se ukládá
+                          pro kampaň, je v dialogu ⚙️ `CampaignSettingsModal` (CharacterBar) – edituje předvolby, název vypravěče a korekci pulsu,
+                          pravidla/AI otevírá v jejich dialozích, písma a pozadí hry jen ukazuje; `newSceneAdult` předvyplní 🔞 v `SceneModal`.
                           (staré klíče `rulesInAi` a `brightBackground` v game.md jsou legacy – slouží jen jako fallback pro scény bez vlastního
                           `rulesInAi` / `darkBackground` (`brightBackground: false` → `darkBackground: true`), saveSetup je maže)
   characters/<Celé jméno>.md  frontmatter: id, name (celé), firstName, lastName, nickname, portrait, order;
@@ -133,14 +138,20 @@ vault/<Název hry>/
                           Postgres `scene_entries.speaker_kind = 'background'`; bez mluvčího, do AI přepisu ani exportu nejde; počítá se do použití obrázku
                           v knihovně – nahrazení obrázku odkaz přepíše, smazání obrázku záznam smaže). FE: tlačítko 🎞️ v `InputArea` vloží záznam na konec scény,
                           `StoryPanel` podle scrollování hlásí platnou změnu (`onActiveBackgroundChange` = poslední záznam `background` s horním okrajem nad
-                          spodním okrajem viditelné části) a `StoryEditor.displayBackground` ji použije místo obrázku scény.
+                          spodním okrajem viditelné části) a `StoryEditor.displayBackground` ji použije místo obrázku scény – jen když je zapnutá předvolba
+                          kampaně `autoBackground` (mimo interaktivní pohled) / `interactiveAutoBackground` (v něm); vypnuto = `StoryPanel`
+                          `onBackgroundImageClick` přepne pozadí klikem na náhled změny pozadí (klik na zobrazený vrátí obrázek scény; `shownBackgroundId`
+                          zvýrazní zobrazený), zapnuto = klik otevře obrázek na celou obrazovku.
                           Prohlížení obrázků: `ZoomableImage` (zvětšení kolečkem kolem kurzoru 100–800 %, posun tažením, procenta v rohu podle
                           `UI_SHOW_ZOOM_PERCENT` přes `utils/uiConfig.useUiConfig`) používá interaktivní pohled (`InteractiveBackdrop`, dvojklik = 100 %)
                           i každé zobrazení přes celou obrazovku (`PortraitModal`: klik bez tažení nebo Esc zavře).
-                          Interaktivní pohled (📺) funguje u hrané scény i prózy: obrázek vlevo, text ve sloupci vpravo; poměr šířek se mění tažením
-                          předělu v `InteractiveBackdrop` (šířka textu 15–70 % okna, výchozí 20 %, dvojklik na předěl = výchozí; pamatuje se v localStorage
-                          `solo-rpg:interactiveTextWidth`). Hraná scéna ukazuje vlevo pozadí; próza obrázek z textu, na který autor klikl
-                          (`ProseEditor` props `interactive` + `onImageClick`, do té doby je plocha prázdná s nápovědou) – lišta nad obrázkem v textu
+                          Interaktivní pohled (📺) funguje u hrané scény i prózy: obrázek vlevo, text ve sloupci vpravo; šířka sloupce s textem v px
+                          (`CampaignPreferences.interactiveTextWidth`, výchozí 420, 240–4000, v užším okně se zúží tak, aby obrázku zůstalo ≥ 160 px –
+                          `utils/interactiveView`) se mění tažením předělu v `InteractiveBackdrop` (dvojklik = výchozí) i v ⚙️ nastavení kampaně a ukládá
+                          se s nastavením kampaně (autosave). Hraná scéna ukazuje vlevo pozadí; próza obrázek z textu – s předvolbou
+                          `interactiveAutoProseImage` ten, ke kterému čtenář doscrolloval (`ProseEditor.onVisibleImageChange`: poslední obrázek s horním
+                          okrajem nad 60 % výšky stránky, jinak první), vždy i ten, na který autor klikl
+                          (`ProseEditor` props `interactive` + `onImageClick`, bez obrázku je plocha prázdná s nápovědou) – lišta nad obrázkem v textu
                           (obtékání, nahrazení, smazání) se v tomto pohledu nezobrazuje; pohled se u prózy ukončuje tlačítkem 📺 v liště editoru
                           (soubor bez značky = starý formát, celé tělo jsou záznamy; `**DM**:`/`**Vypravěč**:` = vypravěč bez souboru)
 ```

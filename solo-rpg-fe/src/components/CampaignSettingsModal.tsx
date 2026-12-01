@@ -1,0 +1,292 @@
+import { useEffect, useState } from 'react'
+import { DEFAULT_NARRATOR_NAME, INTERACTIVE_TEXT_WIDTH_DEFAULT, INTERACTIVE_TEXT_WIDTH_MIN } from '@solo-rpg/shared'
+import type { CampaignPreferences, GameSettings, PacingPhase, PulseOverride } from '@solo-rpg/shared'
+import { inputClass } from '../utils/forms'
+import { PHASE_LABEL, RULES_SYSTEM_OPTIONS } from '../utils/director'
+import { clampInteractiveTextWidth, maxInteractiveTextWidth, useViewportWidth } from '../utils/interactiveView'
+
+/** Hodnoty, které se v dialogu přímo upravují (pravidla, písma a AI mají vlastní dialogy) */
+export interface CampaignSettingsValues {
+  narratorName: string
+  pulseOverride: PulseOverride
+  preferences: CampaignPreferences
+}
+
+interface CampaignSettingsModalProps {
+  /** Aktuální nastavení kampaně (stejný objekt, který se ukládá do `game.md` / tabulky `games`) */
+  settings: GameSettings
+  /** Pozadí hry (záložní obrázek, když scéna nemá vlastní) jako URL použitelná v <img> */
+  backgroundImageUrl: string | null
+  onSubmit: (values: CampaignSettingsValues) => Promise<void>
+  /** Otevře dialog 🎲 pravidel pod příběhem (nad tímto dialogem) */
+  onOpenRules: () => void
+  /** Otevře dialog 🧠 nastavení AI kampaně (nad tímto dialogem) */
+  onOpenAi: () => void
+  /** Nad dialogem je otevřený jiný dialog – Esc patří jemu */
+  covered?: boolean
+  onClose: () => void
+}
+
+const sectionClass = 'flex flex-col gap-3 rounded-lg border border-[var(--accent)]/25 bg-black/30 p-4'
+const headingClass = 'text-sm font-semibold uppercase tracking-wide text-[var(--accent)]'
+const checkboxClass = 'mt-0.5 w-4 h-4 shrink-0 accent-[var(--accent)] cursor-pointer'
+const secondaryButton = 'px-3 py-1.5 rounded-lg border border-[var(--accent)]/40 text-sm text-[var(--text)] hover:border-[var(--accent)] transition-colors'
+
+function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange: (value: boolean) => void; label: string; hint: string }) {
+  return (
+    <label className="flex gap-3 items-start text-left text-sm text-[var(--text)] cursor-pointer">
+      <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} className={checkboxClass} />
+      <span>
+        <span className="font-semibold">{label}</span>
+        <span className="block opacity-70">{hint}</span>
+      </span>
+    </label>
+  )
+}
+
+/**
+ * Dialog ⚙️ Nastavení kampaně: přehled všeho, co se ukládá pro celou kampaň (ne pro jednotlivou scénu) – předvolby
+ * zobrazení, vypravěč, puls, pravidla, knihovna písem, pozadí hry a odkaz na nastavení AI. Uloží se hned tlačítkem Uložit.
+ */
+export default function CampaignSettingsModal({ settings, backgroundImageUrl, onSubmit, onOpenRules, onOpenAi, covered = false, onClose }: CampaignSettingsModalProps) {
+  const [narratorName, setNarratorName] = useState(settings.narratorName)
+  const [pulseOverride, setPulseOverride] = useState<PulseOverride>(settings.pulseOverride)
+  const [preferences, setPreferences] = useState<CampaignPreferences>(settings.preferences)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const viewportWidth = useViewportWidth()
+  // Posuvník jde do šířky okna (vlevo musí zůstat místo na obrázek); uložená větší šířka z širšího monitoru se neořízne
+  const widthMax = Math.max(maxInteractiveTextWidth(viewportWidth), preferences.interactiveTextWidth)
+
+  useEffect(() => {
+    if (covered) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose, covered])
+
+  const setPreference = <K extends keyof CampaignPreferences>(key: K, value: CampaignPreferences[K]) =>
+    setPreferences(prev => ({ ...prev, [key]: value }))
+  const setWidth = (value: number) => setPreference('interactiveTextWidth', clampInteractiveTextWidth(value))
+
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault()
+    if (saving) return
+    setSaving(true)
+    setError(null)
+    try {
+      await onSubmit({ narratorName: narratorName.trim(), pulseOverride, preferences: { ...preferences, interactiveTextWidth: clampInteractiveTextWidth(preferences.interactiveTextWidth) } })
+      onClose()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Uložení nastavení kampaně selhalo.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const rulesSystemLabel = RULES_SYSTEM_OPTIONS.find(o => o.value === settings.rulesSystem)?.label ?? settings.rulesSystem
+  const rulesPreview = settings.rules.trim()
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={onClose}>
+      <form
+        onSubmit={handleSubmit}
+        className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 w-[760px] max-w-full max-h-full overflow-y-auto flex flex-col gap-4"
+        onClick={e => e.stopPropagation()}
+      >
+        <h2 className="text-xl font-bold text-[var(--accent)]">⚙️ Nastavení kampaně</h2>
+        <p className="text-sm text-[var(--text)] opacity-80">
+          Vše, co se ukládá pro celou kampaň (ne pro jednotlivou scénu). Nastavení jednotlivých scén najdeš v dialogu scény a 🤖 AI.
+        </p>
+
+        <section className={sectionClass}>
+          <h3 className={headingClass}>📺 Interaktivní pohled</h3>
+          <div className="flex flex-col gap-2 text-left text-sm text-[var(--text)]">
+            <span>
+              <span className="font-semibold">Šířka sloupce s textem vpravo</span>
+              <span className="block opacity-70">
+                V pixelech; obrázek vlevo zabere zbytek okna. Mění se i tažením předělu v interaktivním pohledu – kampaň si pamatuje
+                poslední nastavenou šířku. V užším okně se sloupec zúží, aby vlevo zůstal obrázek.
+              </span>
+            </span>
+            <div className="flex items-center gap-3">
+              <input
+                type="range"
+                min={INTERACTIVE_TEXT_WIDTH_MIN}
+                max={widthMax}
+                step={1}
+                value={preferences.interactiveTextWidth}
+                onChange={e => setWidth(Number(e.target.value))}
+                className="flex-1 accent-[var(--accent)] cursor-pointer"
+                aria-label="Šířka sloupce s textem v px"
+              />
+              <input
+                type="number"
+                min={INTERACTIVE_TEXT_WIDTH_MIN}
+                max={widthMax}
+                step={1}
+                value={preferences.interactiveTextWidth}
+                onChange={e => { if (e.target.value !== '') setPreference('interactiveTextWidth', Math.round(Number(e.target.value))) }}
+                onBlur={() => setWidth(preferences.interactiveTextWidth)}
+                className={`${inputClass} w-24 text-right`}
+                aria-label="Šířka sloupce s textem v px (číslo)"
+              />
+              <span className="opacity-70">px</span>
+              <button
+                type="button"
+                onClick={() => setWidth(INTERACTIVE_TEXT_WIDTH_DEFAULT)}
+                disabled={preferences.interactiveTextWidth === INTERACTIVE_TEXT_WIDTH_DEFAULT}
+                title={`Vrátit výchozí šířku ${INTERACTIVE_TEXT_WIDTH_DEFAULT} px`}
+                className={`${secondaryButton} disabled:opacity-40`}
+              >
+                Výchozí
+              </button>
+            </div>
+            <span className="text-xs opacity-60">Okno má teď šířku {viewportWidth} px.</span>
+          </div>
+          <Toggle
+            checked={preferences.interactiveAutoBackground}
+            onChange={v => setPreference('interactiveAutoBackground', v)}
+            label="Hra: automaticky přepínat pozadí"
+            hint="Obrázek vlevo se mění podle změn pozadí ve scéně při scrollování. Vypnuto = změníš ho kliknutím na obrázek změny pozadí v textu."
+          />
+          <Toggle
+            checked={preferences.interactiveAutoProseImage}
+            onChange={v => setPreference('interactiveAutoProseImage', v)}
+            label="Próza: automaticky přepínat obrázek"
+            hint="Obrázek vlevo se mění podle obrázků v textu, ke kterým doscrolluješ. Kliknutím na obrázek v textu ho zobrazíš vždy."
+          />
+        </section>
+
+        <section className={sectionClass}>
+          <h3 className={headingClass}>🖼️ Pozadí hrané scény</h3>
+          <Toggle
+            checked={preferences.autoBackground}
+            onChange={v => setPreference('autoBackground', v)}
+            label="Automaticky přepínat pozadí podle změn pozadí"
+            hint="Platí mimo interaktivní pohled. Zapnuto = pozadí se mění při scrollování a klik na obrázek změny pozadí ho otevře na celou obrazovku. Vypnuto = pozadí přepneš kliknutím na obrázek změny pozadí (klik na zobrazený vrátí obrázek scény)."
+          />
+          <div className="flex gap-3 items-start text-left text-sm text-[var(--text)]">
+            {backgroundImageUrl
+              ? <img src={backgroundImageUrl} alt="Pozadí hry" className="w-24 h-14 shrink-0 rounded-md object-cover border border-[var(--accent)]/40" />
+              : <div className="w-24 h-14 shrink-0 rounded-md border border-dashed border-[var(--accent)]/30 flex items-center justify-center text-xs opacity-50">žádné</div>}
+            <span>
+              <span className="font-semibold">Pozadí hry</span>
+              <span className="block opacity-70">Záložní obrázek pro scény bez vlastního obrázku (pozadí scény nastavíš tlačítkem 🌄 v liště).</span>
+            </span>
+          </div>
+        </section>
+
+        <section className={sectionClass}>
+          <h3 className={headingClass}>🎬 Nové scény</h3>
+          <Toggle
+            checked={preferences.newSceneAdult}
+            onChange={v => setPreference('newSceneAdult', v)}
+            label="🔞 Obsah pro dospělé – výchozí hodnota"
+            hint="Předvyplní příznak 🔞 v dialogu nové scény (shrnutí takové scény dělá AI pro obsah pro dospělé)."
+          />
+        </section>
+
+        <section className={sectionClass}>
+          <h3 className={headingClass}>🎙️ Vypravěč a režie</h3>
+          <label className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">
+            <span>
+              <span className="font-semibold">Název vypravěče kampaně</span>
+              <span className="block opacity-70">Jak vypravěč vystupuje ve scéně a v exportech (DM, Storyteller…); prázdné = „{DEFAULT_NARRATOR_NAME}“.</span>
+            </span>
+            <input
+              value={narratorName}
+              maxLength={60}
+              onChange={e => setNarratorName(e.target.value)}
+              placeholder={DEFAULT_NARRATOR_NAME}
+              className={inputClass}
+            />
+          </label>
+          <div className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">
+            <span>
+              <span className="font-semibold">Ruční korekce pulsu kampaně</span>
+              <span className="block opacity-70">Přebije vypočtené napětí a fázi příběhu v režii (Director); auto = počítá se z průběhu hry.</span>
+            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2">
+                Napětí
+                <select
+                  value={pulseOverride.tension ?? 'auto'}
+                  onChange={e => setPulseOverride(prev => ({ ...prev, tension: e.target.value === 'auto' ? null : Number(e.target.value) }))}
+                  className={inputClass}
+                >
+                  <option value="auto">auto</option>
+                  {Array.from({ length: 11 }, (_, i) => <option key={i} value={i}>{i}/10</option>)}
+                </select>
+              </label>
+              <label className="flex items-center gap-2">
+                Fáze
+                <select
+                  value={pulseOverride.phase ?? 'auto'}
+                  onChange={e => setPulseOverride(prev => ({ ...prev, phase: e.target.value === 'auto' ? null : (e.target.value as PacingPhase) }))}
+                  className={inputClass}
+                >
+                  <option value="auto">auto</option>
+                  {(Object.keys(PHASE_LABEL) as PacingPhase[]).map(p => <option key={p} value={p}>{PHASE_LABEL[p]}</option>)}
+                </select>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <section className={sectionClass}>
+          <div className="flex items-center gap-3">
+            <h3 className={headingClass}>🎲 Pravidla pod příběhem</h3>
+            <button type="button" onClick={onOpenRules} className={`${secondaryButton} ml-auto`}>Upravit pravidla…</button>
+          </div>
+          <div className="text-left text-sm text-[var(--text)]">
+            <span className="font-semibold">Systém pro režii:</span> <span className="opacity-80">{rulesSystemLabel}</span>
+          </div>
+          <div className="text-left text-sm text-[var(--text)]">
+            <span className="font-semibold">Popis pravidel:</span>{' '}
+            {rulesPreview
+              ? <span className="block mt-1 max-h-20 overflow-hidden whitespace-pre-wrap font-mono text-xs opacity-70">{rulesPreview}</span>
+              : <span className="opacity-60">nevyplněn</span>}
+          </div>
+        </section>
+
+        <section className={sectionClass}>
+          <h3 className={headingClass}>🔤 Knihovna písem prózy</h3>
+          <div className="text-left text-sm text-[var(--text)]">
+            {settings.proseFonts.length > 0
+              ? <>Uložená písma ({settings.proseFonts.length}): <span className="opacity-80">{settings.proseFonts.map(f => f.name).join(', ')}</span></>
+              : <span className="opacity-60">Žádná uložená písma.</span>}
+            <span className="block opacity-70 mt-1">Spravuješ je v dialogu písma v editoru prózy.</span>
+          </div>
+        </section>
+
+        <section className={sectionClass}>
+          <div className="flex items-center gap-3">
+            <h3 className={headingClass}>🧠 AI kampaně</h3>
+            <button type="button" onClick={onOpenAi} className={`${secondaryButton} ml-auto`}>Nastavení AI…</button>
+          </div>
+          <p className="text-left text-sm text-[var(--text)] opacity-70">Která AI se k čemu v této kampani používá, seznam AI, provideři, historie a spotřeba.</p>
+        </section>
+
+        {error && <p className="text-sm text-red-300">{error}</p>}
+
+        <div className="flex gap-3 justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-lg border border-[var(--accent)]/40 text-[var(--text)] hover:border-[var(--accent)] transition-colors"
+          >
+            Zrušit
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="px-4 py-2 rounded-lg bg-[var(--accent)] text-white font-semibold hover:opacity-80 transition-opacity disabled:opacity-50"
+          >
+            {saving ? 'Ukládám…' : 'Uložit'}
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}

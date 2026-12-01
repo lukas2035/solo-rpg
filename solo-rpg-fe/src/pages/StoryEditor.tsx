@@ -2,7 +2,8 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { campaignNarratorName, narratorDisplayName } from '@solo-rpg/shared'
 import type { AiReview, AiSuggestion, BriefPatch, Character, CharacterInput, DirectorState, Faction, FactionInput, FactionStance, GameSettings, GameSetup, ImageRef, LocationInput, LocationStatus, LoreEntry, LoreInput, LoreKnowledge, LoreTruth, Narrator, NarratorInput, Note, ProseAiRequest, ProseBackground, ProseDoc, ProseFont, ProseFontPreset, ProsePromptEntry, PulseOverride, Quest, QuestInput, QuestProposal, QuestStatus, RollOutcome, RulesSystem, SceneInput, SceneMeta, StoryEntry as ApiStoryEntry, StoryLocation, StoryThread, ThreadInput, ThreadStatus } from '@solo-rpg/shared'
-import { DEFAULT_PROSE_BACKGROUND, OPEN_THREAD_STATUSES, locationPath } from '@solo-rpg/shared'
+import { DEFAULT_CAMPAIGN_PREFERENCES, DEFAULT_PROSE_BACKGROUND, OPEN_THREAD_STATUSES, locationPath } from '@solo-rpg/shared'
+import type { CampaignPreferences } from '@solo-rpg/shared'
 import CharacterBar from '../components/CharacterBar'
 import StoryPanel from '../components/StoryPanel'
 import InputArea from '../components/InputArea'
@@ -19,7 +20,7 @@ import AiPromptModal from '../components/AiPromptModal'
 import AiSettingsModal from '../components/AiSettingsModal'
 import ProseImageLibraryModal from '../components/ProseImageLibraryModal'
 import InteractiveBackdrop from '../components/InteractiveBackdrop'
-import { INTERACTIVE_TEXT_WIDTH_DEFAULT, clampInteractiveTextWidth } from '../utils/interactiveView'
+import { clampInteractiveTextWidth, useViewportWidth } from '../utils/interactiveView'
 import AiSuggestionPanel from '../components/AiSuggestionPanel'
 import AiInlineReview from '../components/AiInlineReview'
 import DirectorPanel from '../components/DirectorPanel'
@@ -34,6 +35,7 @@ import CharacterModal, { type CharacterFormValues } from '../components/Characte
 import CharacterPickerModal from '../components/CharacterPickerModal'
 import type { CharacterOption } from '../utils/characterOptions'
 import SceneModal, { type SceneFormValues } from '../components/SceneModal'
+import CampaignSettingsModal, { type CampaignSettingsValues } from '../components/CampaignSettingsModal'
 import SceneSummariesModal from '../components/SceneSummariesModal'
 import ProseBackgroundModal, { type ProseBackgroundDraft } from '../components/ProseBackgroundModal'
 import SceneBar from '../components/SceneBar'
@@ -89,8 +91,6 @@ interface StoryEntry {
 
 /** Klíč v localStorage pro zobrazení promptů AI mezi texty scény */
 const SHOW_AI_PROMPTS_KEY = 'solo-rpg:showAiPrompts'
-/** Klíč localStorage: šířka sloupce s textem v interaktivním pohledu (procenta okna) */
-const INTERACTIVE_TEXT_WIDTH_KEY = 'solo-rpg:interactiveTextWidth'
 
 type CharacterModalState = { mode: 'create' } | { mode: 'edit'; id: string }
 /** Zástupné ID v seznamu plovoucích oken pro obrázek pozadí (ID postav začínají jinak) */
@@ -151,6 +151,9 @@ export default function StoryEditor() {
   const [rulesSystem, setRulesSystem] = useState<RulesSystem>('none')
   const [pulseOverride, setPulseOverride] = useState<PulseOverride>({ tension: null, phase: null })
   const [proseFonts, setProseFonts] = useState<ProseFontPreset[]>([])
+  /** Předvolby kampaně (šířka textu v interaktivním pohledu, automatické přepínání pozadí, výchozí 🔞…) – součást nastavení hry */
+  const [preferences, setPreferences] = useState<CampaignPreferences>(DEFAULT_CAMPAIGN_PREFERENCES)
+  const [showCampaignSettings, setShowCampaignSettings] = useState(false)
   /** Jednotný název vypravěče kampaně (DM, Storyteller…) – součást nastavení hry; prázdné = výchozí „Vypravěč“ */
   const [campaignNarrator, setCampaignNarrator] = useState('')
   /** Název, pod kterým vypravěč vystupuje v exportech a jako první část jména ve scéně */
@@ -278,13 +281,17 @@ export default function StoryEditor() {
   const [activeBackgroundId, setActiveBackgroundId] = useState<string | null>(null)
   /** Zapnutý interaktivní pohled (tlačítko 📺); skutečně se použije jen u otevřené scény – viz `interactiveView` */
   const [interactive, setInteractive] = useState(false)
-  /** Interaktivní pohled: šířka sloupce s textem v procentech okna (mění se tažením předělu, pamatuje si ji prohlížeč) */
-  const [interactiveTextWidth, setInteractiveTextWidth] = useState(() => {
-    const stored = localStorage.getItem(INTERACTIVE_TEXT_WIDTH_KEY)
-    return stored === null ? INTERACTIVE_TEXT_WIDTH_DEFAULT : clampInteractiveTextWidth(Number(stored))
-  })
-  useEffect(() => { localStorage.setItem(INTERACTIVE_TEXT_WIDTH_KEY, String(interactiveTextWidth)) }, [interactiveTextWidth])
-  /** Interaktivní pohled prózy: obrázek z textu, na který autor klikl (platí jen pro scénu, ve které byl vybrán) */
+  /**
+   * Interaktivní pohled: šířka sloupce s textem v px – pamatuje si ji kampaň (předvolby, mění se tažením předělu i v nastavení
+   * kampaně); v užším okně se zúží tak, aby vlevo zůstalo místo na obrázek
+   */
+  const viewportWidth = useViewportWidth()
+  const interactiveTextWidth = clampInteractiveTextWidth(preferences.interactiveTextWidth, viewportWidth)
+  const setInteractiveTextWidth = useCallback(
+    (width: number) => setPreferences(prev => (prev.interactiveTextWidth === width ? prev : { ...prev, interactiveTextWidth: width })),
+    []
+  )
+  /** Interaktivní pohled prózy: obrázek z textu, na který autor klikl nebo který je vidět při scrollování (platí jen pro scénu, ve které byl vybrán) */
   const [interactiveImage, setInteractiveImage] = useState<{ sceneId: string; url: string } | null>(null)
   /** Knihovna obrázků kampaně otevřená tlačítkem 🗂 v horní liště */
   const [imageLibraryOpen, setImageLibraryOpen] = useState(false)
@@ -507,14 +514,27 @@ export default function StoryEditor() {
   const threadLore = useMemo(() => (editingThread ? lore.filter(l => l.threads.includes(editingThread.title)) : []), [lore, editingThread])
   const questLore = useMemo(() => (editingQuest ? lore.filter(l => l.quests.includes(editingQuest.title)) : []), [lore, editingQuest])
   const factionLore = useMemo(() => (editingFaction ? lore.filter(l => l.factions.includes(editingFaction.title)) : []), [lore, editingFaction])
-  // Obrázek scény má přednost před pozadím hry; uvnitř hrané scény ho přebíjí právě platná změna pozadí (záznam `background`)
-  const activeBackgroundEntry = !isProse && !showNotesInPlace ? storyEntries.find(e => e.kind === 'background' && e.id === activeBackgroundId) : undefined
-  const displayBackground = assetUrl(gameName, activeBackgroundEntry?.text ?? currentScene?.image ?? backgroundImage, assetVersion)
   /**
    * Interaktivní pohled: obrázek celý vlevo, scéna ve sloupci vpravo, horní lišty skryté. Hraná scéna ukazuje pozadí,
-   * próza obrázek z textu, na který autor klikl.
+   * próza obrázek z textu (podle scrollování, nebo na který autor klikl).
    */
   const interactiveView = interactive && !showNotesInPlace && !!currentScene
+  /** Pozadí hrané scény se přepíná podle scrollování (předvolba kampaně – zvlášť pro běžný a interaktivní pohled) */
+  const autoBackground = interactiveView ? preferences.interactiveAutoBackground : preferences.autoBackground
+  /** Ručně zvolená změna pozadí (automatika vypnutá) – platí jen pro scénu, ve které byla zvolena; null = obrázek scény */
+  const [manualBackground, setManualBackground] = useState<{ sceneId: string | null; id: string | null }>({ sceneId: null, id: null })
+  // Vypnutí automatiky ponechá právě zobrazené pozadí, dokud ho autor klikem nezmění
+  const [prevAutoBackground, setPrevAutoBackground] = useState(autoBackground)
+  if (prevAutoBackground !== autoBackground) {
+    setPrevAutoBackground(autoBackground)
+    if (!autoBackground) setManualBackground({ sceneId: currentSceneId, id: activeBackgroundId })
+  }
+  const shownBackgroundId = autoBackground ? activeBackgroundId : manualBackground.sceneId === currentSceneId ? manualBackground.id : null
+  const handleBackgroundImageClick = (entryId: string) =>
+    setManualBackground({ sceneId: currentSceneId, id: shownBackgroundId === entryId ? null : entryId })
+  // Obrázek scény má přednost před pozadím hry; uvnitř hrané scény ho přebíjí právě platná změna pozadí (záznam `background`)
+  const activeBackgroundEntry = !isProse && !showNotesInPlace ? storyEntries.find(e => e.kind === 'background' && e.id === shownBackgroundId) : undefined
+  const displayBackground = assetUrl(gameName, activeBackgroundEntry?.text ?? currentScene?.image ?? backgroundImage, assetVersion)
   const interactiveViewImage = !isProse ? displayBackground : interactiveImage?.sceneId === currentSceneId ? interactiveImage.url : null
 
   // Při držení Ctrl nebo Alt zobrazit u jmen postav jejich pořadové číslo (klávesová zkratka)
@@ -561,7 +581,8 @@ export default function StoryEditor() {
     setPulseOverride(setup.pulseOverride)
     setProseFonts(setup.proseFonts)
     setCampaignNarrator(setup.narratorName)
-    const settings: GameSettings = { backgroundImage: setup.backgroundImage, rules: setup.rules, rulesSystem: setup.rulesSystem, pulseOverride: setup.pulseOverride, narratorName: setup.narratorName, proseFonts: setup.proseFonts }
+    setPreferences(setup.preferences)
+    const settings: GameSettings = { backgroundImage: setup.backgroundImage, rules: setup.rules, rulesSystem: setup.rulesSystem, pulseOverride: setup.pulseOverride, narratorName: setup.narratorName, proseFonts: setup.proseFonts, preferences: setup.preferences }
     lastSavedSetupRef.current = JSON.stringify(settings)
   }, [])
 
@@ -602,8 +623,8 @@ export default function StoryEditor() {
   }, [gameName, resolveEntries, applySetup])
 
   const currentSettings = useMemo<GameSettings>(
-    () => ({ backgroundImage, rules, rulesSystem, pulseOverride, narratorName: campaignNarrator.trim(), proseFonts }),
-    [backgroundImage, rules, rulesSystem, pulseOverride, campaignNarrator, proseFonts]
+    () => ({ backgroundImage, rules, rulesSystem, pulseOverride, narratorName: campaignNarrator.trim(), proseFonts, preferences }),
+    [backgroundImage, rules, rulesSystem, pulseOverride, campaignNarrator, proseFonts, preferences]
   )
 
   // Automatické ukládání nastavení (pozadí, pravidla) do vaultu – postavy a vypravěči mají vlastní endpointy
@@ -1258,6 +1279,17 @@ export default function StoryEditor() {
     // Popisek obtížnosti v rozpracovaném briefu závisí na systému
     if (currentSceneId && directorState?.brief) void refreshDirector(currentSceneId)
   }
+  /** Nastavení kampaně (⚙️) – uloží se hned; změna korekce pulsu přepočítá režii */
+  const handleCampaignSettingsSave = async (values: CampaignSettingsValues) => {
+    const next: GameSettings = { ...currentSettings, narratorName: values.narratorName, pulseOverride: values.pulseOverride, preferences: values.preferences }
+    await api.saveSetup(gameName, next)
+    lastSavedSetupRef.current = JSON.stringify(next)
+    const pulseChanged = JSON.stringify(values.pulseOverride) !== JSON.stringify(pulseOverride)
+    setCampaignNarrator(values.narratorName)
+    setPulseOverride(values.pulseOverride)
+    setPreferences(values.preferences)
+    if (pulseChanged && currentSceneId) void refreshDirector(currentSceneId)
+  }
 
   const handleExportMarkdown = () =>
     // Próza: souvislý text scény (bez obrázků) místo replik
@@ -1800,7 +1832,7 @@ export default function StoryEditor() {
           image={interactiveViewImage}
           textWidth={interactiveTextWidth}
           onTextWidthChange={setInteractiveTextWidth}
-          hint={isProse ? 'Klikni na obrázek v textu – zobrazí se tady.' : undefined}
+          hint={isProse ? (preferences.interactiveAutoProseImage ? 'Obrázek z textu, ke kterému doscrolluješ, se zobrazí tady.' : 'Klikni na obrázek v textu – zobrazí se tady.') : undefined}
         />
       ) : (
       <div
@@ -1832,6 +1864,7 @@ export default function StoryEditor() {
         onSelectNarrator={() => setShowNarratorPicker(true)}
         onOpenAi={() => { if (currentScene) setShowAiModal(true) }}
         onOpenRules={() => setShowRulesModal(true)}
+        onOpenCampaignSettings={() => setShowCampaignSettings(true)}
         onOpenAiProviders={() => setShowAiProvidersModal(true)}
         onOpenBackground={currentScene ? () => setSceneBackgroundOpen(true) : undefined}
         onOpenImageLibrary={() => setImageLibraryOpen(true)}
@@ -1922,7 +1955,7 @@ export default function StoryEditor() {
       {/* Panel příběhu; v interaktivním pohledu sloupec vpravo bez obrázku pod textem (šířku mění předěl v InteractiveBackdrop) */}
       <div
         className={`flex-1 flex overflow-hidden relative ${interactiveView ? 'bg-black border-l border-[var(--accent)]/40' : ''}`}
-        style={interactiveView ? { marginLeft: `${100 - interactiveTextWidth}%` } : undefined}
+        style={interactiveView ? { marginLeft: `calc(100% - ${interactiveTextWidth}px)` } : undefined}
       >
         {/* Obsah */}
         <div className="relative flex-1 min-w-0 flex flex-col">
@@ -1949,6 +1982,7 @@ export default function StoryEditor() {
               onToggleInteractive={() => setInteractive(v => !v)}
               interactive={interactiveView}
               onImageClick={url => setInteractiveImage({ sceneId: currentScene.id, url })}
+              onVisibleImageChange={preferences.interactiveAutoProseImage ? url => setInteractiveImage(url ? { sceneId: currentScene.id, url } : null) : undefined}
               className={interactiveView ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : undefined}
             />
           ) : (
@@ -1966,6 +2000,8 @@ export default function StoryEditor() {
             pending={inlinePending}
             onActiveBackgroundChange={setActiveBackgroundId}
             onBackgroundEntryClick={id => setBackgroundEntryModal({ mode: 'edit', id })}
+            onBackgroundImageClick={autoBackground ? undefined : handleBackgroundImageClick}
+            shownBackgroundId={shownBackgroundId}
             onBackgroundClick={displayBackground ? () => setSelectedPortrait({ image: displayBackground, character: 'Pozadí' }) : undefined}
           />
           {/* Nové questy navržené AI při shrnutí scén – schválit / zamítnout */}
@@ -2218,6 +2254,19 @@ export default function StoryEditor() {
         />
       )}
 
+      {/* Nastavení kampaně – přehled všeho, co se ukládá pro celou kampaň; pravidla a AI se otevírají nad ním */}
+      {showCampaignSettings && (
+        <CampaignSettingsModal
+          settings={currentSettings}
+          backgroundImageUrl={assetUrl(gameName, backgroundImage, assetVersion)}
+          onSubmit={handleCampaignSettingsSave}
+          onOpenRules={() => setShowRulesModal(true)}
+          onOpenAi={() => setShowAiProvidersModal(true)}
+          covered={showRulesModal || showAiProvidersModal}
+          onClose={() => setShowCampaignSettings(false)}
+        />
+      )}
+
       {/* Pravidla pod příběhem – uloží se hned (ne přes debounce autosave), aby zavření dialogu potvrdilo zápis */}
       {showAiProvidersModal && <AiSettingsModal game={gameName} onClose={() => setShowAiProvidersModal(false)} />}
 
@@ -2407,6 +2456,7 @@ export default function StoryEditor() {
           scenes={scenes}
           image={editingScene ? assetUrl(gameName, editingScene.image, assetVersion) : null}
           defaultMode={scenes.length > 0 ? scenes[scenes.length - 1].mode : 'play'}
+          defaultAdult={preferences.newSceneAdult}
           defaultTitle={`Scéna ${scenes.length + 1}`}
           defaultCharacters={scenes.length > 0 ? scenes[scenes.length - 1].characters : sceneCharacterOptions.map(c => c.name)}
           defaultLocation={scenes.length > 0 ? scenes[scenes.length - 1].location : null}

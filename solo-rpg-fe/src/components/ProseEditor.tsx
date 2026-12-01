@@ -74,6 +74,12 @@ interface ProseEditorProps {
    */
   interactive?: boolean
   onImageClick?: (url: string) => void
+  /**
+   * Interaktivní pohled: automatické přepínání obrázku vlevo podle scrollování – hlásí obrázek z textu, ke kterému čtenář
+   * doscrolloval (poslední, jehož horní okraj je nad 60 % výšky stránky; jinak první v textu); null = text nemá obrázek.
+   * Bez handleru se obrázek přepíná jen kliknutím.
+   */
+  onVisibleImageChange?: (url: string | null) => void
 }
 
 /** Úsek dokumentu k přepracování AI: pozice v ProseMirroru + markdown úseku a textu kolem (kontext pro model) */
@@ -313,7 +319,7 @@ const HIGHLIGHT_COLORS: { value: string; title: string }[] = [
 ]
 const HIGHLIGHT_COLOR_KEY = 'prose.highlightColor'
 
-export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick }: ProseEditorProps) {
+export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick, onVisibleImageChange }: ProseEditorProps) {
   const version = useAssetVersion()
   const [status, setStatus] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved')
   const [uploading, setUploading] = useState(0)
@@ -336,7 +342,7 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
   const timerRef = useRef<number | null>(null)
   const dirtyRef = useRef(false)
   // Aktuální hodnoty pro callbacky z TipTapu (ty se registrují jednou)
-  const latest = useRef({ sceneId, onSave, onUploadImage, speakers, onImageClick })
+  const latest = useRef({ sceneId, onSave, onUploadImage, speakers, onImageClick, onVisibleImageChange })
   const editorRef = useRef<Editor | null>(null)
   /** Zkratky Alt/Ctrl+číslo pro jméno mluvčího – uživatelská volba (localStorage), výchozí zapnuto */
   const [speakerShortcuts, setSpeakerShortcuts] = useState(() => localStorage.getItem(SPEAKER_SHORTCUTS_KEY) !== 'off')
@@ -506,7 +512,7 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
     },
   })
   useEffect(() => {
-    latest.current = { sceneId, onSave, onUploadImage, speakers, onImageClick }
+    latest.current = { sceneId, onSave, onUploadImage, speakers, onImageClick, onVisibleImageChange }
     editorRef.current = editor
     aiDraftRef.current = aiDraft
   })
@@ -572,6 +578,45 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
     dirtyRef.current = false
     setStatus('saved')
   }, [editor, sceneId, doc, flush])
+
+  // Interaktivní pohled s automatickým přepínáním: při scrollování / změně obsahu hlásit obrázek, ke kterému čtenář doscrolloval
+  const pageRef = useRef<HTMLDivElement | null>(null)
+  const autoImage = interactive && !!onVisibleImageChange
+  useEffect(() => {
+    const page = pageRef.current
+    if (!autoImage || !page || !editor) return
+    let reported: string | null | undefined
+    let frame = 0
+    const update = () => {
+      frame = 0
+      // Dokud není načtený dokument této scény, editor ukazuje text předchozí – nehlásit jeho obrázky
+      if (loadedFor.current !== sceneId) return
+      const images = Array.from(page.querySelectorAll<HTMLImageElement>('figure.prose-image img'))
+      const threshold = page.getBoundingClientRect().top + page.clientHeight * 0.6
+      const reached = images.filter(img => img.getBoundingClientRect().top < threshold)
+      const url = (reached[reached.length - 1] ?? images[0])?.getAttribute('src') ?? null
+      if (url === reported) return
+      reported = url
+      latest.current.onVisibleImageChange?.(url)
+    }
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(update) }
+    schedule()
+    page.addEventListener('scroll', schedule, { passive: true })
+    // Načtení obrázku (událost load nebublá → zachytávání) a změny výšky textu posunou polohu obrázků
+    page.addEventListener('load', schedule, true)
+    // Každá změna dokumentu (i načtení scény přes setContent) může obrázky přidat, odebrat nebo posunout
+    editor.on('transaction', schedule)
+    const observer = new ResizeObserver(schedule)
+    observer.observe(page)
+    if (page.firstElementChild) observer.observe(page.firstElementChild)
+    return () => {
+      page.removeEventListener('scroll', schedule)
+      page.removeEventListener('load', schedule, true)
+      editor.off('transaction', schedule)
+      observer.disconnect()
+      if (frame) cancelAnimationFrame(frame)
+    }
+  }, [autoImage, sceneId, editor])
 
   // Uložit při odchodu ze stránky / odpojení komponenty (TipTap editor ničí odloženě, getJSON v cleanupu je bezpečný)
   useEffect(() => {
@@ -833,6 +878,7 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
 
       {/* Stránka */}
       <div
+        ref={pageRef}
         className="prose-page flex-1 min-h-0 overflow-y-auto"
         style={{ ...proseBackgroundStyle(background, backgroundUrl), ...proseFontStyle(font) }}
         onClick={e => { if (e.target === e.currentTarget) editor?.commands.focus('end') }}

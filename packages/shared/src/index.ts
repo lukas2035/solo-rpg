@@ -222,6 +222,41 @@ export type ProseImage = z.infer<typeof ProseImageSchema>
 export const ProseImageDeleteResponseSchema = z.object({ removedReferences: z.number().int().nonnegative() })
 export type ProseImageDeleteResponse = z.infer<typeof ProseImageDeleteResponseSchema>
 
+/** Interaktivní pohled: šířka sloupce s textem vpravo v px (výchozí, rozsah uložené hodnoty) */
+export const INTERACTIVE_TEXT_WIDTH_DEFAULT = 420
+export const INTERACTIVE_TEXT_WIDTH_MIN = 240
+export const INTERACTIVE_TEXT_WIDTH_MAX = 4000
+
+/**
+ * Nastavení zobrazení a výchozích hodnot kampaně (Postgres `games.preferences`, frontmatter `preferences` v game.md).
+ * Chybějící klíč = výchozí hodnota, takže přidání dalšího nastavení nevyžaduje migraci dat.
+ */
+export const CampaignPreferencesSchema = z.object({
+  /** Interaktivní pohled: šířka sloupce s textem vpravo v px (mění se i tažením předělu, kampaň si pamatuje poslední) */
+  interactiveTextWidth: z.number().int().min(INTERACTIVE_TEXT_WIDTH_MIN).max(INTERACTIVE_TEXT_WIDTH_MAX).default(INTERACTIVE_TEXT_WIDTH_DEFAULT),
+  /** Hraná scéna (mimo interaktivní pohled): pozadí se mění podle změn pozadí při scrollování; vypnuto = až klikem na obrázek změny */
+  autoBackground: z.boolean().default(true),
+  /** Interaktivní pohled, hraná scéna: obrázek vlevo se mění podle změn pozadí při scrollování; vypnuto = až klikem na obrázek změny */
+  interactiveAutoBackground: z.boolean().default(true),
+  /** Interaktivní pohled, próza: obrázek vlevo se mění podle obrázků v textu při scrollování; vypnuto = až klikem na obrázek v textu */
+  interactiveAutoProseImage: z.boolean().default(true),
+  /** Výchozí hodnota příznaku 🔞 (`SceneMeta.adult`) pro nové scény */
+  newSceneAdult: z.boolean().default(false),
+})
+export type CampaignPreferences = z.infer<typeof CampaignPreferencesSchema>
+export const DEFAULT_CAMPAIGN_PREFERENCES: CampaignPreferences = CampaignPreferencesSchema.parse({})
+
+/** Nastavení kampaně z úložiště: neplatné nebo chybějící položky dostanou výchozí hodnotu (ostatní zůstanou) */
+export function campaignPreferencesFrom(raw: unknown): CampaignPreferences {
+  const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const result: Record<string, unknown> = {}
+  for (const [key, field] of Object.entries(CampaignPreferencesSchema.shape)) {
+    const parsed = field.safeParse(source[key])
+    result[key] = parsed.success ? parsed.data : DEFAULT_CAMPAIGN_PREFERENCES[key as keyof CampaignPreferences]
+  }
+  return result as CampaignPreferences
+}
+
 /** Nastavení hry bez postav a vypravěčů (ti mají vlastní CRUD endpointy) */
 export const GameSettingsSchema = z.object({
   backgroundImage: ImageRefSchema,
@@ -238,6 +273,8 @@ export const GameSettingsSchema = z.object({
   pulseOverride: PulseOverrideSchema,
   /** Knihovna písem prózy kampaně (frontmatter `proseFonts`) – pojmenovaná nastavení k použití v libovolné scéně */
   proseFonts: z.array(ProseFontPresetSchema).max(100),
+  /** Nastavení zobrazení a výchozích hodnot kampaně (šířka interaktivního pohledu, automatické pozadí, 🔞 nových scén) */
+  preferences: CampaignPreferencesSchema.default(DEFAULT_CAMPAIGN_PREFERENCES),
 })
 export type GameSettings = z.infer<typeof GameSettingsSchema>
 

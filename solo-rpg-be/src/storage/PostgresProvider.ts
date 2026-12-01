@@ -35,7 +35,7 @@ import type {
   StoryThread,
   ThreadInput,
 } from '@solo-rpg/shared'
-import { DEFAULT_PROSE_BACKGROUND, defaultGameAiConfig, GameAiConfigSchema, upgradeGameAiConfig, validateGameAiConfig, fullName, isRemoteImage, isValidGameName, PROSE_FONT_LIGHT, ProseFontPresetSchema, proseImageRefs, PulseOverrideSchema, remapProseImages, RulesSystemSchema, SessionDraftSchema } from '@solo-rpg/shared'
+import { campaignPreferencesFrom, DEFAULT_PROSE_BACKGROUND, defaultGameAiConfig, GameAiConfigSchema, upgradeGameAiConfig, validateGameAiConfig, fullName, isRemoteImage, isValidGameName, PROSE_FONT_LIGHT, ProseFontPresetSchema, proseImageRefs, PulseOverrideSchema, remapProseImages, RulesSystemSchema, SessionDraftSchema } from '@solo-rpg/shared'
 import { ConflictError, NotFoundError, ValidationError, type AssetInput, type GameEvent, type GameEventInput, type StorageProvider } from '../vault/StorageProvider.js'
 import { imageExtension, safeFileName } from '../vault/fsUtils.js'
 import { assetKey, sha256, type AssetStore } from './AssetStore.js'
@@ -730,6 +730,7 @@ export class PostgresProvider implements StorageProvider {
       pulseOverride: PulseOverrideSchema.catch({ tension: null, phase: null }).parse(g.pulseOverride),
       narratorName: g.narratorName,
       proseFonts: z.array(ProseFontPresetSchema).catch([]).parse(g.proseFonts),
+      preferences: campaignPreferencesFrom(g.preferences),
     }
   }
 
@@ -864,6 +865,7 @@ export class PostgresProvider implements StorageProvider {
           pulseOverride: settings.pulseOverride,
           narratorName: settings.narratorName.trim(),
           proseFonts: settings.proseFonts,
+          preferences: settings.preferences,
         })
         .where(eq(games.id, snap.game.id))
         .returning()

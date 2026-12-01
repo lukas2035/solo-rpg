@@ -9,6 +9,9 @@ import {
   PROSE_FONT_LIGHT,
   ProseBackgroundSchema,
   ProseFontPresetSchema,
+  campaignPreferencesFrom,
+  DEFAULT_CAMPAIGN_PREFERENCES,
+  type CampaignPreferences,
   ProseFontSchema,
   ProseTextColorSchema,
   SceneModeSchema,
@@ -433,6 +436,7 @@ export class ObsidianVaultProvider implements StorageProvider {
       }),
       narratorName: typeof file.data.narratorName === 'string' ? file.data.narratorName.trim() : '',
       proseFonts: z.array(ProseFontPresetSchema).catch([]).parse(file.data.proseFonts ?? []),
+      preferences: campaignPreferencesFrom(file.data.preferences),
     }
   }
 
@@ -976,6 +980,12 @@ export class ObsidianVaultProvider implements StorageProvider {
       // Knihovna písem prózy – prázdná se nezapisuje
       if (settings.proseFonts.length === 0) delete file.data.proseFonts
       else file.data.proseFonts = settings.proseFonts
+      // Nastavení kampaně – zapisují se jen hodnoty odlišné od výchozích (prázdné se nezapisuje)
+      const preferences = Object.fromEntries(
+        Object.entries(settings.preferences).filter(([key, value]) => DEFAULT_CAMPAIGN_PREFERENCES[key as keyof CampaignPreferences] !== value),
+      )
+      if (Object.keys(preferences).length === 0) delete file.data.preferences
+      else file.data.preferences = preferences
       // Poznámky hráče v těle zůstávají, mění se jen sekce pravidel
       file.body = joinGameBody(splitGameBody(file.body).notes, settings.rules)
     })

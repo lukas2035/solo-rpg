@@ -66,6 +66,13 @@ interface StoryPanelProps {
   onActiveBackgroundChange?: (entryId: string | null) => void
   /** Klik na záznam změny pozadí → výběr jiného obrázku */
   onBackgroundEntryClick?: (entryId: string) => void
+  /**
+   * Ruční přepínání pozadí (automatické podle scrollování je vypnuté): klik na obrázek změny pozadí ho zobrazí jako pozadí
+   * (klik na právě zobrazený vrátí obrázek scény). Bez handleru klik na obrázek otevře celou obrazovku.
+   */
+  onBackgroundImageClick?: (entryId: string) => void
+  /** Změna pozadí, jejíž obrázek je právě zobrazený jako pozadí (zvýrazní se) */
+  shownBackgroundId?: string | null
   /** Klik do prázdného místa mezi záznamy (kde je vidět pozadí scény) → zobrazit pozadí na celou obrazovku */
   onBackgroundClick?: () => void
 }
@@ -83,7 +90,7 @@ function aiTooltip(entry: StoryEntry, all: StoryEntry[]): string {
   return prompt ? `Text vygenerovala AI podle promptu: „${promptPreview(prompt.text)}“` : 'Text vygenerovala AI podle promptu, který už byl smazán'
 }
 
-export default function StoryPanel({ entries, allEntries = entries, onPortraitClick, onEntryDelete, onEntryEdit, speakerOptions, narratorName = NARRATOR_FALLBACK, onEntrySpeakerChange, darkenEntries, pending, onActiveBackgroundChange, onBackgroundEntryClick, onBackgroundClick }: StoryPanelProps) {
+export default function StoryPanel({ entries, allEntries = entries, onPortraitClick, onEntryDelete, onEntryEdit, speakerOptions, narratorName = NARRATOR_FALLBACK, onEntrySpeakerChange, darkenEntries, pending, onActiveBackgroundChange, onBackgroundEntryClick, onBackgroundImageClick, shownBackgroundId, onBackgroundClick }: StoryPanelProps) {
   /** Jméno vypravěče ve scéně; vypravěč bez souboru = jen název vypravěče kampaně */
   const narratorLabel = (narrator: Narrator | null) => (narrator ? narrator.label ?? narrator.name : narratorName)
   const [aspectRatios, setAspectRatios] = useState<Record<string, number>>({})
@@ -195,6 +202,7 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
   /** Jeden záznam scény; `readOnly` = čekající návrh AI (bez editace, mazání a změny mluvčího) */
   const renderEntry = (entry: StoryEntry, readOnly = false) => {
         if (entry.kind === 'background') {
+          const shown = shownBackgroundId === entry.id
           return (
             <div
               key={entry.id}
@@ -208,9 +216,13 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
                   <img
                     src={entry.backgroundImage}
                     alt="Nové pozadí scény"
-                    title="Zobrazit obrázek na celou obrazovku"
-                    className="w-full h-16 rounded-md object-cover border border-dashed border-amber-400/60 cursor-pointer hover:opacity-80 transition-opacity"
-                    onClick={() => onPortraitClick(entry.backgroundImage!, 'Pozadí')}
+                    title={onBackgroundImageClick
+                      ? shown ? 'Právě zobrazené pozadí – klik = vrátit obrázek scény' : 'Klik = zobrazit tento obrázek jako pozadí'
+                      : 'Zobrazit obrázek na celou obrazovku'}
+                    className={`w-full h-16 rounded-md object-cover border cursor-pointer hover:opacity-80 transition-opacity ${
+                      shown && onBackgroundImageClick ? 'border-solid border-amber-300 ring-2 ring-amber-300/70' : 'border-dashed border-amber-400/60'
+                    }`}
+                    onClick={() => (onBackgroundImageClick ? onBackgroundImageClick(entry.id) : onPortraitClick(entry.backgroundImage!, 'Pozadí'))}
                   />
                 ) : (
                   <div className="w-full h-16 rounded-md bg-amber-950/40 border border-dashed border-amber-400/50 flex items-center justify-center text-xs text-amber-200/80">

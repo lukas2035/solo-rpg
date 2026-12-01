@@ -35,6 +35,8 @@ export const games = pgTable(
     narratorName: text('narrator_name').notNull().default(''),
     /** Knihovna písem prózy kampaně (GameSettings.proseFonts – pole ProseFontPreset) */
     proseFonts: jsonb('prose_fonts').notNull().default([]),
+    /** Nastavení zobrazení a výchozích hodnot kampaně (GameSettings.preferences – CampaignPreferences; chybějící klíč = výchozí) */
+    preferences: jsonb('preferences').notNull().default({}),
     /** Rozepsané herní sezení (SessionDraft – historie stopek, hodnocení, popis); null = žádné */
     sessionDraft: jsonb('session_draft'),
     /** Nastavení AI kampaně (GameAiConfig – seznam AI a jejich přiřazení k použitím); null = výchozí dvě AI */

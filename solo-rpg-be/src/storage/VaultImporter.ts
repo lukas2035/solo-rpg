@@ -309,6 +309,7 @@ export class VaultImporter {
       pulseOverride: detail.setup.pulseOverride,
       narratorName: detail.setup.narratorName,
       proseFonts: detail.setup.proseFonts,
+      preferences: detail.setup.preferences,
     })
     log(`Hotovo: ${report.entities} entit, ${report.links} vazeb, ${report.entries} replik, ${report.assets} obrázků${report.missingAssets.length ? `, chybí ${report.missingAssets.length} obrázků` : ''}`)
     return report

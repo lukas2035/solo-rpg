@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { RulesSystem } from '@solo-rpg/shared'
 import { inputClass } from '../utils/forms'
+import { RULES_SYSTEM_OPTIONS } from '../utils/director'
 
 export interface RulesFormValues {
   rules: string
@@ -13,13 +14,6 @@ interface RulesModalProps {
   onSubmit: (values: RulesFormValues) => Promise<void>
   onClose: () => void
 }
-
-const RULES_SYSTEM_OPTIONS: { value: RulesSystem; label: string }[] = [
-  { value: 'none', label: 'žádný / jiný – v režii zůstane jen obtížnost 1–5' },
-  { value: 'dnd5e', label: 'D&D 5e – obtížnost jako DC 10 / 13 / 15 / 18 / 20' },
-  { value: 'vtm5e', label: 'Vampire: The Masquerade 5e – Difficulty 2–6' },
-  { value: 'fate', label: 'Fate – žebřík +1 (Average) … +5 (Superb)' },
-]
 
 /**
  * Dialog „Pravidla pod příběhem“: markdown popis pravidlového systému, který hráč používá (VtM 5e, D&D 5e, Fate…,

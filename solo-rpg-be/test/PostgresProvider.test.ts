@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { sql } from 'drizzle-orm'
-import { defaultGameAiConfig } from '@solo-rpg/shared'
+import { DEFAULT_CAMPAIGN_PREFERENCES, defaultGameAiConfig } from '@solo-rpg/shared'
 import { openDatabase, type Database } from '../src/storage/db.js'
 import { FsAssetStore } from '../src/storage/AssetStore.js'
 import { PostgresProvider } from '../src/storage/PostgresProvider.js'
@@ -355,14 +355,17 @@ describe('vypravěči a setup', () => {
     expect((await storage.listScenes(G)).find(s => s.id === inherited.id)!.narrator).toBe('Vypravěčka')
 
     const noPulse = { tension: null, phase: null }
-    const setup = await storage.saveSetup(G, { backgroundImage: 'https://x/bg.png', rules: 'VtM', rulesSystem: 'vtm5e', pulseOverride: { tension: 7, phase: null }, narratorName: ' Storyteller ', proseFonts: [] })
+    const preferences = { ...DEFAULT_CAMPAIGN_PREFERENCES, interactiveTextWidth: 512, autoBackground: false, newSceneAdult: true }
+    const setup = await storage.saveSetup(G, { backgroundImage: 'https://x/bg.png', rules: 'VtM', rulesSystem: 'vtm5e', pulseOverride: { tension: 7, phase: null }, narratorName: ' Storyteller ', proseFonts: [], preferences })
     expect(setup.narratorName).toBe('Storyteller')
     expect((await storage.getGame(G))!.setup.narratorName).toBe('Storyteller')
+    expect((await storage.getGame(G))!.setup.preferences).toEqual(preferences)
     expect(setup.backgroundImage).toBe('https://x/bg.png')
     expect(setup.rules).toBe('VtM')
     expect(setup.rulesSystem).toBe('vtm5e')
     expect(setup.pulseOverride).toEqual({ tension: 7, phase: null })
-    await storage.saveSetup(G, { backgroundImage: null, rules: '', rulesSystem: 'none', pulseOverride: noPulse, narratorName: '', proseFonts: [] })
+    await storage.saveSetup(G, { backgroundImage: null, rules: '', rulesSystem: 'none', pulseOverride: noPulse, narratorName: '', proseFonts: [], preferences: DEFAULT_CAMPAIGN_PREFERENCES })
+    expect((await storage.getGame(G))!.setup.preferences).toEqual(DEFAULT_CAMPAIGN_PREFERENCES)
 
     await storage.deleteNarrator(G, n.id)
     expect((await storage.listScenes(G)).filter(s => s.narrator !== null)).toEqual([])
