@@ -215,9 +215,9 @@ function ProseImageView({ node, updateAttributes, deleteNode, selected, editor, 
         <img
           src={url}
           alt={typeof node.attrs.alt === 'string' ? node.attrs.alt : ''}
-          title={storage.interactive ? 'Klik = zobrazit obrázek vlevo vedle textu' : 'Dvojklik = otevřít v plovoucím okně'}
+          title={storage.interactive ? 'Klik = zobrazit obrázek vlevo vedle textu' : 'Dvojklik = zobrazit na celou obrazovku'}
           onClick={storage.interactive ? () => storage.onShow(url) : undefined}
-          onDoubleClick={storage.interactive ? undefined : e => { e.preventDefault(); if (src) storage.onFloat(src) }}
+          onDoubleClick={storage.interactive ? undefined : e => { e.preventDefault(); storage.onFullscreen(url) }}
           className={`block w-full rounded-lg select-none ${storage.icons ? `aspect-square object-cover rounded-md ${shown ? 'ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-black' : ''}` : 'h-auto'} ${storage.interactive ? 'cursor-pointer' : ''}`}
           draggable={false}
         />
@@ -246,7 +246,7 @@ function ProseImageView({ node, updateAttributes, deleteNode, selected, editor, 
           <span className="w-px bg-white/20 mx-0.5" />
           <button
             type="button"
-            title="Otevřít v plovoucím okně (nebo dvojklik na obrázek)"
+            title="Otevřít v plovoucím okně"
             disabled={!src}
             onMouseDown={e => e.preventDefault()}
             onClick={() => { if (src) storage.onFloat(src) }}
@@ -256,7 +256,7 @@ function ProseImageView({ node, updateAttributes, deleteNode, selected, editor, 
           </button>
           <button
             type="button"
-            title="Zobrazit na celou obrazovku"
+            title="Zobrazit na celou obrazovku (nebo dvojklik na obrázek)"
             disabled={!url}
             onMouseDown={e => e.preventDefault()}
             onClick={() => { if (url) storage.onFullscreen(url) }}
