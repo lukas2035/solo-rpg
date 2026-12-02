@@ -149,6 +149,11 @@ code {
   box-sizing: border-box;
   padding: 2.5rem max(2.5rem, calc((100% - 43rem) / 2));
 }
+/* Interaktivní pohled: text začíná vždy ve stejné vzdálenosti od levého okraje sloupce (předělu), i když se sloupec rozšiřuje */
+.prose-page[data-interactive] .prose-sheet {
+  padding-left: 2.5rem;
+  padding-right: max(2.5rem, calc(100% - 43rem - 2.5rem));
+}
 .prose-content h1,
 .prose-content h2,
 .prose-content h3 {

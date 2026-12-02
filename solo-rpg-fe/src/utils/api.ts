@@ -27,6 +27,8 @@ import type {
   ProseDoc,
   ProseAiRequest,
   ProseAiResponse,
+  SceneCorrectionRequest,
+  SceneCorrectionResponse,
   ProseImage,
   ProseImageDeleteResponse,
   SceneInput,
@@ -298,6 +300,10 @@ export const saveSceneProse = (game: string, sceneId: string, doc: ProseDoc) =>
 /** AI v editoru prózy (pokračování / přepracování úseku) – vrátí markdown od modelu a aktualizovanou historii scény */
 export const proseAi = (game: string, sceneId: string, body: ProseAiRequest) =>
   request<ProseAiResponse>('POST', `${gamePath(game)}/scenes/${encodeURIComponent(sceneId)}/prose/ai`, body)
+
+/** Ruční korekce celé scény (🩹): bloky textu (próza / repliky) → opravené bloky ve stejném pořadí; nic se neukládá */
+export const correctScene = (game: string, sceneId: string, blocks: SceneCorrectionRequest['blocks']) =>
+  request<SceneCorrectionResponse>('POST', `${gamePath(game)}/scenes/${encodeURIComponent(sceneId)}/correction`, { blocks } satisfies SceneCorrectionRequest)
 
 /** Import odehraného přepisu (`**Jméno**: text`) – BE ho rozdělí na záznamy podle mluvčích a připíše na konec scény */
 export const importSceneTranscript = (game: string, sceneId: string, text: string, resolutions?: Record<string, string>) =>

@@ -27,10 +27,11 @@ import {
   BriefRequestSchema,
   ProseDocSchema,
   ProseAiRequestSchema,
+  SceneCorrectionRequestSchema,
   GameAiConfigSchema,
   isValidGameName,
 } from '@solo-rpg/shared'
-import type { GameAiConfig, SceneProse, NoteDoc, SessionDraftResponse, ProseAiResponse, AiSuggestion, AiSuggestionAcceptResponse, AiSuggestionState, DirectorState, NarrativeBrief, RulesPromptResponse, SceneContextSuggestionResponse } from '@solo-rpg/shared'
+import type { GameAiConfig, SceneProse, NoteDoc, SessionDraftResponse, ProseAiResponse, AiSuggestion, AiSuggestionAcceptResponse, AiSuggestionState, DirectorState, NarrativeBrief, RulesPromptResponse, SceneContextSuggestionResponse, SceneCorrectionResponse } from '@solo-rpg/shared'
 import { ConflictError, NotFoundError, ValidationError } from '../vault/StorageProvider.js'
 import type { VaultManager } from '../vault/VaultManager.js'
 import { backupGameFolder } from '../vault/backup.js'
@@ -42,6 +43,7 @@ import { SuggestionService } from '../narrative/suggestions.js'
 import { DirectorService } from '../director/directorService.js'
 import { summarizeScene } from '../ai/sceneSummary.js'
 import { runProseAi } from '../ai/proseAi.js'
+import { correctBlocks } from '../ai/correction.js'
 import { suggestContextScenes } from '../ai/sceneContextScenes.js'
 import { buildRulesSection } from '../ai/rulesPrompt.js'
 import { importSceneTranscript } from '../vault/sceneImport.js'
@@ -355,6 +357,18 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
     const { game, scene } = SceneParams.parse(request.params)
     const body = ProseAiRequestSchema.parse(request.body)
     return runProseAi(vault.storage, config, game, scene, body, request.log)
+  })
+
+  /** Ruční jazyková korekce celé scény (tlačítko 🩹): FE pošle bloky textu (próza / repliky), vrátí se opravené; nic se neukládá */
+  app.post('/api/games/:game/scenes/:scene/correction', async (request): Promise<SceneCorrectionResponse> => {
+    const { game, scene } = SceneParams.parse(request.params)
+    const { blocks } = SceneCorrectionRequestSchema.parse(request.body)
+    const detail = await vault.storage.getGame(game)
+    if (!detail) throw new NotFoundError(`Hra „${game}“ neexistuje.`)
+    const meta = detail.scenes.find(s => s.id === scene)
+    if (!meta) throw new NotFoundError(`Scéna „${scene}“ neexistuje.`)
+    const aiConfig = await vault.storage.getGameAi(game)
+    return correctBlocks(config, aiConfig, blocks, { game, scene: meta.title, log: request.log })
   })
 
   /** Import odehraného přepisu (`**Jméno**: text`, např. z Notionu) – rozdělí na záznamy podle mluvčích a připíše na konec scény */

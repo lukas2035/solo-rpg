@@ -93,7 +93,7 @@ vault/<Název hry>/
                           (`GameSettings.rules`; `splitGameBody`/`joinGameBody`, saveSetup poznámky zachová). UI: `RulesModal` přes 🎲 v CharacterBar,
                           StoryEditor.handleRulesSave ukládá hned (ne debounce) a synchronizuje `lastSavedSetupRef`.
                           frontmatter `preferences` = předvolby kampaně (`CampaignPreferences`: interactiveTextWidth, autoBackground,
-                          interactiveAutoBackground, interactiveAutoProseImage, newSceneAdult; zapisují se jen hodnoty odlišné od výchozích,
+                          interactiveAutoBackground, interactiveAutoProseImage, interactiveProseImageIcons, newSceneAdult; zapisují se jen hodnoty odlišné od výchozích,
                           neplatné/chybějící → výchozí přes `campaignPreferencesFrom`; Postgres `games.preferences` jsonb). Přehled všeho, co se ukládá
                           pro kampaň, je v dialogu ⚙️ `CampaignSettingsModal` (CharacterBar) – edituje předvolby, název vypravěče a korekci pulsu,
                           pravidla/AI otevírá v jejich dialozích, písma a pozadí hry jen ukazuje; `newSceneAdult` předvyplní 🔞 v `SceneModal`.
@@ -150,7 +150,9 @@ vault/<Název hry>/
                           `utils/interactiveView`) se mění tažením předělu v `InteractiveBackdrop` (dvojklik = výchozí) i v ⚙️ nastavení kampaně a ukládá
                           se s nastavením kampaně (autosave). Hraná scéna ukazuje vlevo pozadí; próza obrázek z textu – s předvolbou
                           `interactiveAutoProseImage` ten, ke kterému čtenář doscrolloval (`ProseEditor.onVisibleImageChange`: poslední obrázek s horním
-                          okrajem nad 60 % výšky stránky, jinak první), vždy i ten, na který autor klikl
+                          okrajem nad 60 % výšky stránky, jinak první), vždy i ten, na který autor klikl; s předvolbou `interactiveProseImageIcons`
+                          (přepíná i tlačítko ▪️ v liště prózy v interaktivním pohledu) jsou obrázky v textu jen malé poloprůhledné ikonky 72 px u okraje
+                          (`ProseEditor.imageIcons` → `ProseImageContext.icons`; ikonka obrázku zobrazeného vlevo – `shownImage` – má rámeček)
                           (`ProseEditor` props `interactive` + `onImageClick`, bez obrázku je plocha prázdná s nápovědou) – lišta nad obrázkem v textu
                           (obtékání, nahrazení, smazání) se v tomto pohledu nezobrazuje; pohled se u prózy ukončuje tlačítkem 📺 v liště editoru
                           (soubor bez značky = starý formát, celé tělo jsou záznamy; `**DM**:`/`**Vypravěč**:` = vypravěč bez souboru)
@@ -345,6 +347,16 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   text musí mít stejné mluvčí ve stejném pořadí) a v `proseAi.runProseAi` (pokračování i přepis). Shrnutí a výběr kontextu se neopravují.
   Korekce nikdy neshodí generování: při chybě, odmítnutí (`message.refusal`, `finish_reason`, typický začátek odpovědi), useknutí nebo
   výrazně jiné délce (`checkCorrection`) se použije původní text; v historii je požadavek s účelem `correction`.
+  Prompt opravuje i jednotlivá slova, která v příběhu zjevně nedávají logický smysl (při nejistotě nic nemění).
+- **Ruční korekce celé scény (🩹)** – nezávisí na `correctionEnabled`, spouští se vždy jen tlačítkem; endpoint
+  `POST …/scenes/:scene/correction` (`SceneCorrectionRequest { blocks: {text, label?}[] }` → `{ blocks, failed, errors }`) volá
+  `correctBlocks()`: bloky se skládají do dávek (`correctionChunkChars` podle `maxTokens`, 3 souběžně) oddělených prázdným řádkem,
+  replika s `label` jde jako `**label**: text`; při nesouhlasu počtu odstavců / mluvčích se dávka zkusí po blocích, jiné chyby nechají
+  původní text (`failed` + `errors`). Nezměněný blok se vrací přesně původní.
+  - Próza (`ProseEditor`, 🩹 v liště): bloky nejvyšší úrovně bez obrázků/tabulek/kódu → `ProseCorrectionModal` ukáže diff (`diffWords`)
+    jen změněných odstavců; „Použít“ nahradí bloky v jedné transakci (jedno Ctrl+Z), mezitím upravené bloky přeskočí.
+  - Hra (`InputArea` 🩹 → `StoryEditor.handleCorrectScene`): repliky (záznamy bez `kind`) se opraví a rovnou uloží; repliky změněné během
+    korekce se přeskočí; výsledek hlásí pruh nad vstupem („Opraveno X z Y replik“).
 - **Knihovna obrázků kampaně** (`ProseImageLibraryModal`, `GET/PUT/DELETE …/prose-images`): assety druhu `illustration`, `texture`, `scene`
   a `portrait`. Použití (`ProseImage.uses` podle `ImageUse`: portrét / pozadí / próza / poznámky + `places` = kde přesně) se **nikam
   neukládá** – `PostgresProvider.imageReferences` ho při každém načtení knihovny spočítá z aktuálního stavu (postavy, dokumenty prózy
@@ -487,6 +499,7 @@ POST /api/games/:name/backup  ({ targetPath: absolutní .zip } → 201 { path, b
 GET/PUT /api/vault            (→ { path, defaultPath, nativeDialogs }; PUT { path, create? } přepne složku s hrami, 400 když neexistuje)
 GET  /api/ai/providers        (→ AiProviderInfo[] – provideři dané natvrdo, stav klíče; informativní)
 GET/PUT /api/games/:name/ai   (→ GameAiConfig { ais[], usage, correctionEnabled }; PUT celé nastavení, 400 při duplicitním jménu / použití neexistující AI)
+POST /api/games/:name/scenes/:scene/correction  (ruční korekce scény: { blocks: {text, label?}[] } → { blocks: string[], failed, errors }; 503 bez klíče)
 GET  /api/ai/providers/:id/models  (katalog modelů providera → AiModelInfo[]; 503 bez klíče u Mistralu, 502 při chybě providera)
 GET  /api/ai/requests?limit=&before=  (historie AI požadavků od nejnovějšího + souhrny dnes / celkem / po modelech → AiRequestsResponse)
 POST /api/system/pick-folder, /api/system/pick-save-file  (nativní dialogy; → { path | null }; 501 mimo Windows, 409 když už jeden běží)

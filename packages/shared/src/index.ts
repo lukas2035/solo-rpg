@@ -240,6 +240,8 @@ export const CampaignPreferencesSchema = z.object({
   interactiveAutoBackground: z.boolean().default(true),
   /** Interaktivní pohled, próza: obrázek vlevo se mění podle obrázků v textu při scrollování; vypnuto = až klikem na obrázek v textu */
   interactiveAutoProseImage: z.boolean().default(true),
+  /** Interaktivní pohled, próza: obrázky v textu jako malé ikonky (neruší při čtení; velký obrázek je vlevo) */
+  interactiveProseImageIcons: z.boolean().default(false),
   /** Výchozí hodnota příznaku 🔞 (`SceneMeta.adult`) pro nové scény */
   newSceneAdult: z.boolean().default(false),
 })
@@ -1333,6 +1335,26 @@ export const ProseAiResponseSchema = z.object({
   prompts: z.array(ProsePromptEntrySchema),
 })
 export type ProseAiResponse = z.infer<typeof ProseAiResponseSchema>
+
+/**
+ * Tělo `POST /api/games/:game/scenes/:scene/correction` – ruční jazyková korekce celé scény. FE pošle text scény
+ * rozdělený na bloky (próza: bloky dokumentu jako markdown bez obrázků a tabulek; hra: repliky). `label` = mluvčí
+ * repliky (korektor ho dostane jako `**Jméno**:` kvůli souvislostem, ale nesmí ho měnit).
+ */
+export const SceneCorrectionRequestSchema = z.object({
+  blocks: z.array(z.object({ text: z.string().max(200_000), label: z.string().max(200).optional() })).max(20_000),
+})
+export type SceneCorrectionRequest = z.infer<typeof SceneCorrectionRequestSchema>
+
+/** Odpověď korekce scény – opravené bloky ve stejném pořadí (nezměněný blok = přesně původní text); nic se neukládá */
+export const SceneCorrectionResponseSchema = z.object({
+  blocks: z.array(z.string()),
+  /** Počet bloků, které se opravit nepodařilo (zůstal původní text) */
+  failed: z.number().int(),
+  /** Důvody selhání (bez duplicit) */
+  errors: z.array(z.string()),
+})
+export type SceneCorrectionResponse = z.infer<typeof SceneCorrectionResponseSchema>
 
 /** Odpověď `POST /api/games/:game/scenes/:scene/context-scenes` – AI výběr předchozích scén relevantních pro tuto scénu (neukládá se) */
 export const SceneContextSuggestionResponseSchema = z.object({

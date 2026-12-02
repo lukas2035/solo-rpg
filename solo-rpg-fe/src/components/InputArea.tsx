@@ -41,9 +41,13 @@ interface InputAreaProps {
   directorOpen?: boolean
   /** Scéna má rozpracovaný brief – tlačítko 🤖 ho použije */
   briefPending?: boolean
+  /** Ruční korekce celé scény (🩹); undefined = bez tlačítka */
+  onCorrectScene?: () => void
+  /** Korekce scény právě běží – tlačítko je neaktivní a pulzuje */
+  correctionBusy?: boolean
 }
 
-export default function InputArea({ characters, showShortcutNumbers, onAddEntry, darkBackground = false, onDarkBackgroundChange, onOpenBackground, onInsertBackground, onToggleInteractive, interactive = false, narratorName, onCreateNarrator, onGenerateAi, onPromptAi, aiBusy = false, onToggleDirector, directorOpen = false, briefPending = false }: InputAreaProps) {
+export default function InputArea({ characters, showShortcutNumbers, onAddEntry, darkBackground = false, onDarkBackgroundChange, onOpenBackground, onInsertBackground, onToggleInteractive, interactive = false, narratorName, onCreateNarrator, onGenerateAi, onPromptAi, aiBusy = false, onToggleDirector, directorOpen = false, briefPending = false, onCorrectScene, correctionBusy = false }: InputAreaProps) {
   const [text, setText] = useState('')
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null)
   const [quoteMode, setQuoteMode] = useState(false)
@@ -264,6 +268,17 @@ export default function InputArea({ characters, showShortcutNumbers, onAddEntry,
         )}
 
         <div className="ml-auto flex items-center gap-3 flex-shrink-0">
+          {onCorrectScene && (
+            <button
+              type="button"
+              onClick={onCorrectScene}
+              disabled={correctionBusy}
+              title="Korekce celé scény: AI opraví gramatiku, překlepy a slova, která nedávají smysl (opravy se rovnou uloží)"
+              className={`text-sm cursor-pointer hover:scale-110 transition-transform disabled:cursor-wait disabled:hover:scale-100 ${correctionBusy ? 'animate-pulse' : ''}`}
+            >
+              🩹
+            </button>
+          )}
           {onToggleInteractive && (
             <button
               type="button"

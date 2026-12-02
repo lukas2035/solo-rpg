@@ -6,10 +6,11 @@ import { Placeholder } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
 import { TableKit } from '@tiptap/extension-table'
 import Highlight from '@tiptap/extension-highlight'
-import { importedTablesToNodes, type ImageRef, type ProseAiRequest, type ProseBackground, type ProseDoc, type ProseFont, type ProseFontPreset, type ProseImageLayout, type ProsePromptEntry } from '@solo-rpg/shared'
+import { importedTablesToNodes, type ImageRef, type ProseAiRequest, type ProseBackground, type ProseDoc, type ProseFont, type ProseFontPreset, type ProseImageLayout, type ProsePromptEntry, type SceneCorrectionRequest, type SceneCorrectionResponse } from '@solo-rpg/shared'
 import { assetUrl, useAssetVersion } from '../utils/api'
 import { proseBackgroundStyle, proseFontStyle } from '../utils/proseStyle'
 import ProseAiModal, { type ProseAiDraft, type ProseRewriteTarget } from './ProseAiModal'
+import ProseCorrectionModal from './ProseCorrectionModal'
 import ProseBackgroundModal, { type ProseBackgroundDraft } from './ProseBackgroundModal'
 import ProseFontModal from './ProseFontModal'
 import ProseImageLibraryModal from './ProseImageLibraryModal'
@@ -55,6 +56,8 @@ interface ProseEditorProps {
   /** Pošle požadavek AI a vrátí markdown od modelu (pokračování, nebo nový úsek místo označeného). Bez handleru se AI skryje */
   onGenerateAi?: (body: ProseAiRequest) => Promise<string>
   onDeleteAiPrompt?: (entry: ProsePromptEntry) => Promise<void>
+  /** Ruční korekce celé scény (🩹): pošle bloky textu korektorovi a vrátí opravené. Bez handleru se tlačítko skryje */
+  onCorrect?: (blocks: SceneCorrectionRequest['blocks']) => Promise<SceneCorrectionResponse>
   /** Text prázdného dokumentu */
   placeholder?: string
   /** Třídy vnějšího obalu (výchozí = karta s okraji ve scéně; plovoucí okno chce vyplnit celý prostor) */
@@ -80,6 +83,12 @@ interface ProseEditorProps {
    * Bez handleru se obrázek přepíná jen kliknutím.
    */
   onVisibleImageChange?: (url: string | null) => void
+  /** Interaktivní pohled: obrázky v textu zmenšit na malé ikonky (předvolba kampaně `interactiveProseImageIcons`) */
+  imageIcons?: boolean
+  /** Přepnutí ikonek tlačítkem v liště interaktivního pohledu (uloží se do předvoleb kampaně) */
+  onImageIconsChange?: (icons: boolean) => void
+  /** URL obrázku právě zobrazeného vlevo v interaktivním pohledu – v režimu ikonek je jeho ikonka v rámečku */
+  shownImage?: string | null
 }
 
 /** Úsek dokumentu k přepracování AI: pozice v ProseMirroru + markdown úseku a textu kolem (kontext pro model) */
@@ -91,6 +100,41 @@ interface AiSelectionRange extends ProseRewriteTarget {
 /** Rozpracovaný návrh úpravy: úsek, pokyn a text od AI čekající na potvrzení */
 interface AiDraft extends ProseAiDraft {
   range: AiSelectionRange
+}
+
+/** Blok nejvyšší úrovně dokumentu poslaný ke korekci: pozice + markdown v okamžiku spuštění */
+interface CorrectionBlockRange {
+  from: number
+  to: number
+  markdown: string
+}
+
+interface ProseCorrectionState {
+  sceneId: string
+  blocks: CorrectionBlockRange[]
+  busy: boolean
+  error: string | null
+  result: SceneCorrectionResponse | null
+}
+
+/** Bloky, které korektor nedostane (nemají text k opravě, nebo by je markdown mohl rozbít) */
+const CORRECTION_SKIPPED_NODES = new Set(['image', 'table', 'horizontalRule', 'codeBlock'])
+
+/** Textové bloky nejvyšší úrovně dokumentu pro korekci (bez obrázků, tabulek a prázdných odstavců) */
+function captureCorrectionBlocks(ed: Editor): CorrectionBlockRange[] {
+  const blocks: CorrectionBlockRange[] = []
+  ed.state.doc.forEach((node, offset) => {
+    if (CORRECTION_SKIPPED_NODES.has(node.type.name) || !node.textContent.trim()) return
+    let hasImage = false
+    node.descendants(child => {
+      if (child.type.name === 'image') hasImage = true
+      return !hasImage
+    })
+    if (hasImage) return
+    const markdown = rangeToMarkdown(ed, offset, offset + node.nodeSize)
+    if (markdown) blocks.push({ from: offset, to: offset + node.nodeSize, markdown })
+  })
+  return blocks
 }
 
 const SAVE_DELAY_MS = 1000
@@ -108,9 +152,13 @@ interface ProseImageContextValue {
   onFullscreen: (url: string) => void
   /** Interaktivní pohled: klik na obrázek volá `onShow`, lišta nad obrázkem se nezobrazuje */
   interactive: boolean
+  /** Interaktivní pohled: obrázky v textu jen jako malé ikonky (předvolba kampaně) */
+  icons: boolean
+  /** URL obrázku právě zobrazeného vlevo v interaktivním pohledu (jeho ikonka dostane rámeček) */
+  shownUrl: string | null
   onShow: (url: string) => void
 }
-const ProseImageContext = createContext<ProseImageContextValue>({ game: '', onReplace: () => {}, onFloat: () => {}, onFullscreen: () => {}, interactive: false, onShow: () => {} })
+const ProseImageContext = createContext<ProseImageContextValue>({ game: '', onReplace: () => {}, onFloat: () => {}, onFullscreen: () => {}, interactive: false, icons: false, shownUrl: null, onShow: () => {} })
 
 /** Obrázek s rozložením: přes celou šířku / vlevo vedle textu / vpravo vedle textu */
 const ProseImage = Image.extend({
@@ -145,17 +193,22 @@ function ProseImageView({ node, updateAttributes, deleteNode, selected, editor, 
   const url = src ? assetUrl(storage.game, src, version) : null
   const fileRef = useRef<HTMLInputElement | null>(null)
 
-  const layoutClass = layout === 'left'
-    ? 'float-left w-1/2 mr-6 mb-2'
-    : layout === 'right'
-      ? 'float-right w-1/2 ml-6 mb-2'
-      : 'w-full clear-both'
+  // Ikonky: malý čtvereček u okraje textu (vlevo jen u obrázků s rozložením vlevo), poloprůhledný, aby nerušil při čtení;
+  // ikonka obrázku zobrazeného vlevo je plně viditelná a má rámeček
+  const shown = storage.icons && !!url && url === storage.shownUrl
+  const layoutClass = storage.icons
+    ? `${layout === 'left' ? 'float-left mr-3' : 'float-right ml-3'} w-[72px] mb-1 transition-opacity ${shown ? 'opacity-100' : 'opacity-60 hover:opacity-100'}`
+    : layout === 'left'
+      ? 'float-left w-1/2 mr-6 mb-2'
+      : layout === 'right'
+        ? 'float-right w-1/2 ml-6 mb-2'
+        : 'w-full clear-both'
 
   return (
     <NodeViewWrapper
       as="figure"
       data-layout={layout}
-      className={`prose-image group relative my-3 ${layoutClass} ${selected ? 'ring-2 ring-[var(--accent)] rounded-lg' : ''}`}
+      className={`prose-image group relative ${storage.icons ? 'my-1' : 'my-3'} ${layoutClass} ${selected ? 'ring-2 ring-[var(--accent)] rounded-lg' : ''}`}
       data-drag-handle
     >
       {url ? (
@@ -165,11 +218,11 @@ function ProseImageView({ node, updateAttributes, deleteNode, selected, editor, 
           title={storage.interactive ? 'Klik = zobrazit obrázek vlevo vedle textu' : 'Dvojklik = otevřít v plovoucím okně'}
           onClick={storage.interactive ? () => storage.onShow(url) : undefined}
           onDoubleClick={storage.interactive ? undefined : e => { e.preventDefault(); if (src) storage.onFloat(src) }}
-          className={`block w-full h-auto rounded-lg select-none ${storage.interactive ? 'cursor-pointer' : ''}`}
+          className={`block w-full rounded-lg select-none ${storage.icons ? `aspect-square object-cover rounded-md ${shown ? 'ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-black' : ''}` : 'h-auto'} ${storage.interactive ? 'cursor-pointer' : ''}`}
           draggable={false}
         />
       ) : (
-        <div className="w-full aspect-video rounded-lg bg-black/40 flex items-center justify-center text-sm opacity-60">Obrázek chybí</div>
+        <div className={`w-full ${storage.icons ? 'aspect-square text-[10px]' : 'aspect-video text-sm'} rounded-lg bg-black/40 flex items-center justify-center text-center opacity-60`}>Obrázek chybí</div>
       )}
       {editor.isEditable && !storage.interactive && (
         <div
@@ -319,7 +372,7 @@ const HIGHLIGHT_COLORS: { value: string; title: string }[] = [
 ]
 const HIGHLIGHT_COLOR_KEY = 'prose.highlightColor'
 
-export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick, onVisibleImageChange }: ProseEditorProps) {
+export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, onCorrect, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick, onVisibleImageChange, imageIcons = false, onImageIconsChange, shownImage = null }: ProseEditorProps) {
   const version = useAssetVersion()
   const [status, setStatus] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved')
   const [uploading, setUploading] = useState(0)
@@ -336,6 +389,9 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
   // Nepotvrzený návrh úpravy od AI – přežije zavření dialogu, dokud ho autor nepoužije nebo nezahodí
   const [aiDraft, setAiDraft] = useState<AiDraft | null>(null)
   const aiDraftRef = useRef<AiDraft | null>(null)
+  // Ruční korekce celé scény (🩹): bloky poslané korektorovi, průběh a výsledek k potvrzení
+  const [correction, setCorrection] = useState<ProseCorrectionState | null>(null)
+  const correctionRunRef = useRef(0)
   // Obrázky z textu otevřené v plovoucích oknech (poslední v poli je nahoře) + obrázek na celou obrazovku
   const [floatingImages, setFloatingImages] = useState<ImageRef[]>([])
   const [fullscreenImage, setFullscreenImage] = useState<{ url: string; name: string } | null>(null)
@@ -541,8 +597,10 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
     onFloat: src => setFloatingImages(prev => [...prev.filter(s => s !== src), src]),
     onFullscreen: url => setFullscreenImage({ url, name: 'Ilustrace' }),
     interactive,
+    icons: interactive && imageIcons,
+    shownUrl: interactive ? shownImage : null,
     onShow: url => latest.current.onImageClick?.(url),
-  }), [game, interactive])
+  }), [game, interactive, imageIcons, shownImage])
 
   const floatingWindows = useMemo(
     () => floatingImages.flatMap((src, i) => {
@@ -684,6 +742,63 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
     replaceRangeWithMarkdown(ed, range, text)
     window.setTimeout(() => ed.commands.scrollIntoView(), 0)
   }
+
+  /** Spustí korekci celé scény: zachytí textové bloky a pošle je korektorovi (výsledek ukáže dialog k potvrzení) */
+  const runCorrection = async () => {
+    const ed = editorRef.current
+    if (!ed || !onCorrect) return
+    const run = ++correctionRunRef.current
+    const blocks = captureCorrectionBlocks(ed)
+    const base = { sceneId: latest.current.sceneId, blocks, result: null }
+    if (blocks.length === 0) {
+      setCorrection({ ...base, busy: false, error: 'Scéna zatím nemá žádný text k opravě.' })
+      return
+    }
+    setCorrection({ ...base, busy: true, error: null })
+    try {
+      const result = await onCorrect(blocks.map(b => ({ text: b.markdown })))
+      // Dialog mezitím zavřen nebo korekce spuštěna znovu – výsledek zahodit
+      if (run !== correctionRunRef.current) return
+      setCorrection({ ...base, busy: false, error: null, result })
+    } catch (err) {
+      if (run !== correctionRunRef.current) return
+      setCorrection({ ...base, busy: false, error: err instanceof Error ? err.message : 'Korekce selhala.' })
+    }
+  }
+
+  const closeCorrection = () => {
+    correctionRunRef.current++
+    setCorrection(null)
+  }
+
+  /**
+   * Použije opravy: změněné bloky nahradí opraveným markdownem v jedné transakci (jedno Ctrl+Z). Postupuje od konce,
+   * aby se pozice dřívějších bloků neposunuly; blok, který se mezitím v editoru změnil, se přeskočí.
+   */
+  const applyCorrection = () => {
+    const ed = editorRef.current
+    const state = correction
+    if (!ed || !state?.result || state.sceneId !== latest.current.sceneId) return
+    const chain = ed.chain()
+    let changed = false
+    for (let i = state.blocks.length - 1; i >= 0; i--) {
+      const block = state.blocks[i]
+      const corrected = state.result.blocks[i]
+      if (corrected === undefined || corrected === block.markdown) continue
+      if (block.to > ed.state.doc.content.size || rangeToMarkdown(ed, block.from, block.to) !== block.markdown) continue
+      chain.insertContentAt({ from: block.from, to: block.to }, corrected, { contentType: 'markdown' })
+      changed = true
+    }
+    if (changed) chain.run()
+    closeCorrection()
+  }
+
+  const correctionChanges = correction?.result
+    ? correction.blocks.flatMap((b, i) => {
+      const corrected = correction.result!.blocks[i]
+      return corrected !== undefined && corrected !== b.markdown ? [{ original: b.markdown, corrected }] : []
+    })
+    : null
 
   const pickImage = () => {
     const input = document.createElement('input')
@@ -837,6 +952,17 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
             </button>
           </>
         )}
+        {onCorrect && (
+          <button
+            type="button"
+            title="Korekce celé scény: AI opraví gramatiku, překlepy a slova, která nedávají smysl – změny uvidíš a potvrdíš"
+            disabled={doc === undefined || !!correction?.busy}
+            onClick={() => void runCorrection()}
+            className={`${toolButton} ${correction?.busy ? 'animate-pulse' : ''}`}
+          >
+            🩹
+          </button>
+        )}
         <span className="w-px h-5 bg-white/20 mx-1" />
         {onBackgroundChange && (
           <button type="button" title="Pozadí stránky: obrázek, způsob vykreslení, barva podkladu" onClick={() => setBackgroundOpen(true)} className={toolButton}>
@@ -873,12 +999,23 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
             📺
           </button>
         )}
+        {interactive && onImageIconsChange && (
+          <button
+            type="button"
+            onClick={() => onImageIconsChange(!imageIcons)}
+            title={imageIcons ? 'Obrázky v textu v plné velikosti (předvolba kampaně)' : 'Obrázky v textu jako malé ikonky, aby nerušily (předvolba kampaně)'}
+            className={`${toolButton} ${imageIcons ? 'bg-cyan-500/30 ring-1 ring-cyan-400' : ''}`}
+          >
+            ▪️
+          </button>
+        )}
         <span className={`ml-auto text-xs ${status === 'error' ? 'text-red-300' : 'opacity-60'}`}>{statusLabel}</span>
       </div>
 
       {/* Stránka */}
       <div
         ref={pageRef}
+        data-interactive={interactive || undefined}
         className="prose-page flex-1 min-h-0 overflow-y-auto"
         style={{ ...proseBackgroundStyle(background, backgroundUrl), ...proseFontStyle(font) }}
         onClick={e => { if (e.target === e.currentTarget) editor?.commands.focus('end') }}
@@ -902,6 +1039,19 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
           onApplyRewrite={applyRewrite}
           onDeletePrompt={onDeleteAiPrompt ?? (async () => {})}
           onClose={() => setAiOpen(false)}
+        />
+      )}
+      {correction && correction.sceneId === sceneId && (
+        <ProseCorrectionModal
+          busy={correction.busy}
+          total={correction.blocks.length}
+          error={correction.error}
+          changes={correctionChanges}
+          failed={correction.result?.failed ?? 0}
+          errors={correction.result?.errors ?? []}
+          onApply={applyCorrection}
+          onRetry={() => void runCorrection()}
+          onClose={closeCorrection}
         />
       )}
       {tableOpen && <TableInsertModal onInsert={insertTable} onClose={() => setTableOpen(false)} />}

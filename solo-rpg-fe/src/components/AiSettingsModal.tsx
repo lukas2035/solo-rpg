@@ -26,7 +26,7 @@ const USAGE_LABELS: Record<AiUsage, { label: string; hint: string }> = {
   'summary-adult': { label: '📚 Shrnutí scén s obsahem pro dospělé 🔞', hint: 'Shrnuje scény označené 🔞 (erotický a pornografický text) – i při hromadném doplňování shrnutí.' },
   context: { label: '🧩 Výběr scén do kontextu', hint: 'Vybírá předchozí scény, jejichž shrnutí dostane vypravěč jako kontext.' },
   prose: { label: '✍️ Próza', hint: 'Pokračování textu a přepis označeného úseku ve scénách typu próza.' },
-  correction: { label: '🩹 Korekce textů od AI', hint: 'Opravuje gramatiku, skloňování a neexistující slova v textu, který vygeneroval vypravěč nebo AI v próze.' },
+  correction: { label: '🩹 Korekce textů od AI', hint: 'Opravuje gramatiku, skloňování, neexistující a nesmyslná slova – automaticky v textu od AI (pokud je zapnutá) a při ruční korekci celé scény 🩹.' },
 }
 
 /**
@@ -137,7 +137,6 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
               {AI_USAGES.map(usage => {
                 const assigned = config.ais.find(a => a.id === config.usage[usage])
                 const isCorrection = usage === 'correction'
-                const inactive = isCorrection && !config.correctionEnabled
                 return (
                   <div key={usage} className="rounded-lg border border-[var(--accent)]/30 px-3 py-2 flex flex-col gap-2">
                     <div className="flex items-center gap-3 flex-wrap">
@@ -150,7 +149,7 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
                         disabled={saving}
                         onChange={e => persistQuietly({ ...config, usage: { ...config.usage, [usage]: e.target.value } })}
                         title="AI použitá pro toto použití"
-                        className={`${inputClass} w-[300px] max-w-full ${inactive ? 'opacity-60' : ''}`}
+                        className={`${inputClass} w-[300px] max-w-full`}
                       >
                         {config.ais.map(ai => (
                           <option key={ai.id} value={ai.id}>{ai.uncensored ? '🔞 ' : ''}{ai.name}</option>
@@ -166,13 +165,13 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
                           onChange={e => persistQuietly({ ...config, correctionEnabled: e.target.checked })}
                           className="w-4 h-4 accent-cyan-400 cursor-pointer"
                         />
-                        <span>Korekci používat <span className="opacity-70">– každý text od vypravěče a AI v próze se před zobrazením pošle ještě korektorovi (druhý požadavek na AI)</span></span>
+                        <span>Automatická korekce <span className="opacity-70">– každý text od vypravěče a AI v próze se před zobrazením pošle ještě korektorovi (druhý požadavek na AI); ruční korekce 🩹 funguje vždy</span></span>
                       </label>
                     )}
                     {assigned && (
                       <div className="text-xs opacity-70">
                         {providerLabel(assigned)} / <code>{assigned.model}</code>
-                        {!hasKey(assigned) && !inactive && <span className="text-amber-300"> – ⚠️ chybí API klíč providera, toto použití teď nepoběží</span>}
+                        {!hasKey(assigned) && <span className="text-amber-300"> – ⚠️ chybí API klíč providera, toto použití teď nepoběží</span>}
                       </div>
                     )}
                   </div>

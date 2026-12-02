@@ -1157,6 +1157,51 @@ export default function StoryEditor() {
     persistStory(newEntries)
   }
 
+  /** Ruční korekce hrané scény (🩹): korektor opraví repliky a opravy se rovnou uloží; výsledek hlásí pruh nad vstupem */
+  const [sceneCorrection, setSceneCorrection] = useState<{ sceneId: string; busy: boolean; message: string; error?: boolean } | null>(null)
+  const storyEntriesRef = useRef(storyEntries)
+  useEffect(() => { storyEntriesRef.current = storyEntries })
+  const handleCorrectScene = async () => {
+    const sceneId = currentSceneId
+    if (!sceneId || sceneCorrection?.busy) return
+    const targets = storyEntries.filter(e => !e.kind && e.text.trim())
+    if (targets.length === 0) {
+      setSceneCorrection({ sceneId, busy: false, message: 'Scéna zatím nemá žádný text k opravě.' })
+      return
+    }
+    setSceneCorrection({ sceneId, busy: true, message: `Korektor opravuje ${targets.length} ${targets.length === 1 ? 'repliku' : targets.length < 5 ? 'repliky' : 'replik'}…` })
+    try {
+      const result = await api.correctScene(gameName, sceneId, targets.map(e => ({ text: e.text, label: e.character?.name ?? e.narrator?.name ?? narratorLabel })))
+      if (currentSceneIdRef.current !== sceneId) return
+      const fixes = new Map<string, { original: string; corrected: string }>()
+      targets.forEach((e, i) => {
+        const corrected = result.blocks[i]
+        if (corrected !== undefined && corrected !== e.text) fixes.set(e.id, { original: e.text, corrected })
+      })
+      // Repliky upravené během korekce se přeskočí (opravuje se jen text, který korektor dostal)
+      let changed = 0
+      const next = storyEntriesRef.current.map(e => {
+        const fix = fixes.get(e.id)
+        if (!fix || e.text !== fix.original) return e
+        changed++
+        return { ...e, text: fix.corrected }
+      })
+      if (changed > 0) {
+        setStoryEntries(next)
+        await persistStory(next)
+      }
+      const failed = result.failed > 0 ? ` ${result.failed} ${result.failed === 1 ? 'replika se nepodařila' : result.failed < 5 ? 'repliky se nepodařily' : 'replik se nepodařilo'} opravit: ${result.errors.join(' · ')}` : ''
+      setSceneCorrection({
+        sceneId,
+        busy: false,
+        error: result.failed > 0,
+        message: `${changed > 0 ? `Opraveno ${changed} z ${targets.length} replik.` : 'Korektor nenašel nic k opravě.'}${failed}`,
+      })
+    } catch (error) {
+      setSceneCorrection({ sceneId, busy: false, error: true, message: error instanceof Error ? error.message : 'Korekce selhala.' })
+    }
+  }
+
   /** Změna mluvčího záznamu (klik na jméno nad textem) – na postavu scény nebo vypravěče hry */
   const handleEntrySpeakerChange = (entryId: string, speaker: { characterId: string } | { narratorId: string }) => {
     const character = 'characterId' in speaker ? characters.find(c => c.id === speaker.characterId) ?? null : null
@@ -1978,11 +2023,15 @@ export default function StoryEditor() {
               aiPrompts={currentScene.prosePrompts}
               onGenerateAi={handleProseAi}
               onDeleteAiPrompt={handleProseDeletePrompt}
+              onCorrect={blocks => api.correctScene(gameName, currentScene.id, blocks)}
               speakers={[narratorLabel, ...displayCharacters.map(c => c.nickname)]}
               onToggleInteractive={() => setInteractive(v => !v)}
               interactive={interactiveView}
               onImageClick={url => setInteractiveImage({ sceneId: currentScene.id, url })}
               onVisibleImageChange={preferences.interactiveAutoProseImage ? url => setInteractiveImage(url ? { sceneId: currentScene.id, url } : null) : undefined}
+              imageIcons={preferences.interactiveProseImageIcons}
+              shownImage={interactiveViewImage}
+              onImageIconsChange={icons => setPreferences(prev => ({ ...prev, interactiveProseImageIcons: icons }))}
               className={interactiveView ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : undefined}
             />
           ) : (
@@ -2072,6 +2121,21 @@ export default function StoryEditor() {
               )}
             </div>
           )}
+          {/* Ruční korekce scény (🩹): průběh / výsledek */}
+          {sceneCorrection && sceneCorrection.sceneId === currentSceneId && (
+            <div
+              className={`flex-shrink-0 mx-4 mb-2 px-4 py-2 rounded-lg border text-sm flex items-center gap-3 ${
+                sceneCorrection.error ? 'bg-red-900/70 border-red-500 text-red-100' : 'bg-emerald-950/80 border-emerald-500 text-emerald-100'
+              }`}
+            >
+              <span className={`flex-1 ${sceneCorrection.busy ? 'animate-pulse' : ''}`}>🩹 {sceneCorrection.message}</span>
+              {!sceneCorrection.busy && (
+                <button type="button" onClick={() => setSceneCorrection(null)} title="Skrýt" className="px-2 py-1 rounded-md border border-current/40 hover:border-current transition-colors">
+                  ✕
+                </button>
+              )}
+            </div>
+          )}
           <InputArea
             characters={displayCharacters}
             showShortcutNumbers={showShortcutNumbers}
@@ -2090,6 +2154,8 @@ export default function StoryEditor() {
             onInsertBackground={currentScene ? () => setBackgroundEntryModal({ mode: 'create' }) : undefined}
             onToggleInteractive={currentScene ? () => setInteractive(v => !v) : undefined}
             interactive={interactiveView}
+            onCorrectScene={currentScene ? () => void handleCorrectScene() : undefined}
+            correctionBusy={!!sceneCorrection?.busy && sceneCorrection.sceneId === currentSceneId}
           />
           </>
           )}

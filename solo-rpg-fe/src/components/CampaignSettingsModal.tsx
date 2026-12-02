@@ -156,6 +156,12 @@ export default function CampaignSettingsModal({ settings, backgroundImageUrl, on
             label="Próza: automaticky přepínat obrázek"
             hint="Obrázek vlevo se mění podle obrázků v textu, ke kterým doscrolluješ. Kliknutím na obrázek v textu ho zobrazíš vždy."
           />
+          <Toggle
+            checked={preferences.interactiveProseImageIcons}
+            onChange={v => setPreference('interactiveProseImageIcons', v)}
+            label="Próza: obrázky v textu jako ikonky"
+            hint="Obrázky v textu se zmenší na malé poloprůhledné ikonky u okraje, aby nerušily – velký obrázek je vlevo. Klik na ikonku ho zobrazí vlevo. Přepnout jde i tlačítkem ▪️ v liště prózy."
+          />
         </section>
 
         <section className={sectionClass}>

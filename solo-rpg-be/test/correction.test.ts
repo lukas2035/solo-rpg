@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultGameAiConfig, type GameAi, type GameAiConfig } from '@solo-rpg/shared'
 import type { Config } from '../src/config.js'
-import { checkCorrection, correctText, unwrapCorrection } from '../src/ai/correction.js'
+import { checkCorrection, correctBlocks, correctText, unwrapCorrection } from '../src/ai/correction.js'
 import { setAiRequestRecorder, type AiRequestRecord } from '../src/ai/usage.js'
 
 const ORIGINAL = 'Doris se pomalu otočila ke dveřím a zadržela dech. Na chodbě se ozvaly kroky, které se blížily k její komnatě.'
@@ -122,5 +122,82 @@ describe('correctText', () => {
     expect(records[0]).toMatchObject({ provider: 'mistral', model: 'mistral-large', status: 'error' })
     expect(records[0].error).toContain('MISTRAL_API_KEY')
     expect(records[0].error).toContain('AI s restrikcemi')
+  })
+})
+
+describe('correctBlocks', () => {
+  let dir: string
+  const makeConfig = (maxTokens = 1000): Config =>
+    ({
+      ai: {
+        maxTokens,
+        debug: false,
+        correctionPromptPath: path.join(dir, 'correction-prompt.md'),
+        providers: { openrouter: { apiKey: 'or-key' }, mistral: { apiKey: null }, venice: { apiKey: null } },
+      },
+    }) as unknown as Config
+  /** Ruční korekce nezávisí na zapnutí automatické korekce */
+  const ai = (corrector: Partial<GameAi> = {}): GameAiConfig => {
+    const base = defaultGameAiConfig()
+    return { ...base, correctionEnabled: false, ais: base.ais.map(a => (a.id === base.usage.correction ? { ...a, ...corrector } : a)) }
+  }
+  const completion = (content: string) => ({ choices: [{ message: { content }, finish_reason: 'stop' }], usage: { prompt_tokens: 50, completion_tokens: 40 } })
+  /** Korektor, který v každém požadavku nahradí slova podle mapy (nebo vrátí `override`) */
+  const mockCorrector = (fix: (text: string) => string) =>
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as { messages: { role: string; content: string }[] }
+      return new Response(JSON.stringify(completion(fix(body.messages[1].content))), { status: 200 })
+    })
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), 'solo-rpg-corr-'))
+    await writeFile(path.join(dir, 'correction-prompt.md'), 'Oprav text.')
+    setAiRequestRecorder(() => {})
+  })
+  afterEach(async () => {
+    setAiRequestRecorder(null)
+    vi.restoreAllMocks()
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  it('pošle bloky v jedné dávce s mluvčími a vrátí opravené; nezměněné bloky zůstanou přesně původní', async () => {
+    const fetchSpy = mockCorrector(text => text.replace('domu', 'domů').replace('pivo', 'meč'))
+    const blocks = [
+      { text: 'Šla domu.', label: 'Klára' },
+      { text: '  Vytasil pivo a zaútočil.\n\nPak utekl.  ' },
+      { text: '---' },
+      { text: 'Všechno je v pořádku.', label: 'Vypravěč' },
+    ]
+    const result = await correctBlocks(makeConfig(), ai(), blocks)
+    expect(result).toEqual({ blocks: ['Šla domů.', 'Vytasil meč a zaútočil.\n\nPak utekl.', '---', 'Všechno je v pořádku.'], failed: 0, errors: [] })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    const body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as { messages: { content: string }[] }
+    expect(body.messages[1].content).toBe('**Klára**: Šla domu.\n\nVytasil pivo a zaútočil.\n\nPak utekl.\n\n**Vypravěč**: Všechno je v pořádku.')
+  })
+
+  it('když korektor sloučí odstavce, zkusí bloky jednotlivě', async () => {
+    const fetchSpy = mockCorrector(text => text.replace(/\n\n/g, ' ').replace('domu', 'domů'))
+    const result = await correctBlocks(makeConfig(), ai(), [{ text: 'Šla domu.' }, { text: 'Byla unavená.' }])
+    expect(result).toEqual({ blocks: ['Šla domů.', 'Byla unavená.'], failed: 0, errors: [] })
+    expect(fetchSpy).toHaveBeenCalledTimes(3)
+  })
+
+  it('dlouhý text rozdělí do více dávek; selhání dávky nechá původní text a nahlásí ho', async () => {
+    const paragraph = 'Doris se pomalu otočila ke dveřím a zadržela dech. '.repeat(10).trim()
+    let call = 0
+    const fetchSpy = mockCorrector(text => (++call === 1 ? 'Omlouvám se, ale s tímto textem vám nemohu pomoci.' : text.replace(/Doris/g, 'Dorys')))
+    const blocks = Array.from({ length: 6 }, () => ({ text: paragraph }))
+    const result = await correctBlocks(makeConfig(), ai(), blocks)
+    expect(fetchSpy.mock.calls.length).toBeGreaterThan(1)
+    expect(result.failed).toBeGreaterThan(0)
+    expect(result.errors[0]).toContain('odmítnutí')
+    expect(result.blocks.filter(b => b === paragraph)).toHaveLength(result.failed)
+    expect(result.blocks.filter(b => b.startsWith('Dorys'))).toHaveLength(6 - result.failed)
+  })
+
+  it('bez klíče korektora vyhodí chybu a nic neposílá', async () => {
+    const fetchSpy = mockCorrector(text => text)
+    await expect(correctBlocks(makeConfig(), ai({ provider: 'mistral', model: 'mistral-large' }), [{ text: 'Text.' }])).rejects.toThrow('MISTRAL_API_KEY')
+    expect(fetchSpy).not.toHaveBeenCalled()
   })
 })
