@@ -294,7 +294,10 @@ export const LINK_SPECS: Record<EntityKind, Record<string, LinkSpec>> = {
     quests: { target: 'quest', cardinality: 'many' },
     threads: { target: 'thread', cardinality: 'many' },
   },
-  session: {},
+  session: {
+    /** Scény, kterých se sezení týkalo */
+    scenes: { target: 'scene', cardinality: 'many' },
+  },
   note: {},
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { sessionDurationSeconds, type GameSession } from '@solo-rpg/shared'
+import { sessionDurationSeconds, type GameSession, type SceneMeta } from '@solo-rpg/shared'
 import { inputClass } from '../utils/forms'
 import * as api from '../utils/api'
 import type { useSessionTimer } from '../hooks/useSessionTimer'
@@ -11,6 +11,10 @@ type Timer = ReturnType<typeof useSessionTimer>
 interface SessionModalProps {
   game: string
   timer: Timer
+  /** Scény hry – k připojení k sezení */
+  scenes: SceneMeta[]
+  /** Aktuálně otevřená scéna – předvybraná v nabídce připojení */
+  currentSceneId: string | null
   onClose: () => void
 }
 
@@ -20,6 +24,7 @@ interface EditState {
   fun: number
   description: string
   adult: boolean
+  scenes: string[]
   useCustomDuration: boolean
   customHours: string
   customMinutes: string
@@ -32,6 +37,7 @@ function toEditState(session: GameSession): EditState {
     fun: session.fun,
     description: session.description,
     adult: session.adult,
+    scenes: session.scenes,
     useCustomDuration: session.customDurationSeconds !== undefined,
     customHours: String(Math.floor(custom / 3600)),
     customMinutes: String(Math.round((custom % 3600) / 60)),
@@ -43,6 +49,44 @@ function customSecondsFrom(edit: EditState): number | undefined {
   const h = Math.max(0, Number.parseInt(edit.customHours, 10) || 0)
   const m = Math.max(0, Number.parseInt(edit.customMinutes, 10) || 0)
   return h * 3600 + m * 60
+}
+
+/** Celé číslo z pole formuláře omezené na rozsah (prázdné / nesmysl = 0) */
+const clampInt = (value: string, max: number) => Math.min(max, Math.max(0, Number.parseInt(value, 10) || 0))
+
+/** Vlastní doba sezení: hodiny a minuty v polích, minuty navíc posuvníkem po 5 min (0–60) */
+function CustomDurationFields({ hours, minutes, onHours, onMinutes, note }: {
+  hours: string
+  minutes: string
+  onHours: (value: string) => void
+  onMinutes: (value: string) => void
+  note: string
+}) {
+  return (
+    <div className="flex flex-col gap-2 text-xs">
+      <div className="flex items-center gap-2">
+        <input type="number" min={0} value={hours} onChange={(e) => onHours(e.target.value)} className={`${inputClass} w-20 text-sm`} aria-label="Hodiny" />
+        <span>h</span>
+        <input type="number" min={0} max={60} value={minutes} onChange={(e) => onMinutes(e.target.value)} className={`${inputClass} w-20 text-sm`} aria-label="Minuty" />
+        <span>min</span>
+        <span className="opacity-60 ml-2">{note}</span>
+      </div>
+      <div className="flex items-center gap-3">
+        <span className="opacity-60 w-6 text-right tabular-nums">0</span>
+        <input
+          type="range"
+          min={0}
+          max={60}
+          step={5}
+          value={clampInt(minutes, 60)}
+          onChange={(e) => onMinutes(e.target.value)}
+          className="flex-1 accent-[var(--accent)] cursor-pointer"
+          aria-label="Minuty po 5 minutách"
+        />
+        <span className="opacity-60 w-6 tabular-nums">60</span>
+      </div>
+    </div>
+  )
 }
 
 function formatClock(ms: number): string {
@@ -96,8 +140,77 @@ function AdultCheckbox({ checked, onChange, disabled }: { checked: boolean; onCh
   )
 }
 
+/**
+ * Připojené scény sezení: seznam se ✕ a pod ním rozbalovací nabídka (předvybraná aktuální scéna) s tlačítkem Přidat.
+ * Scéna 🔞 při přidání označí 🔞 i sezení (to řeší `onAdd` volajícího).
+ */
+function SceneLinker({ linked, scenes, currentSceneId, onAdd, onRemove, disabled }: {
+  linked: readonly string[]
+  scenes: readonly SceneMeta[]
+  currentSceneId: string | null
+  onAdd: (scene: SceneMeta) => void
+  onRemove: (title: string) => void
+  disabled?: boolean
+}) {
+  const ordered = [...scenes].sort((a, b) => a.order - b.order)
+  const available = ordered.filter(s => !linked.includes(s.title))
+  const [picked, setPicked] = useState<string | null>(null)
+  // Výběr hráče, dokud je k dispozici; jinak aktuální scéna, jinak první nepřipojená
+  const selected = available.find(s => s.id === picked) ?? available.find(s => s.id === currentSceneId) ?? available[0] ?? null
+
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <span className="font-semibold">Scény sezení <span className="opacity-60 font-normal">(kterých se sezení týkalo – lze je přiložit k exportu)</span></span>
+      {linked.length > 0 && (
+        <ul className="flex flex-wrap gap-1.5">
+          {linked.map(title => {
+            const scene = ordered.find(s => s.title === title)
+            return (
+              <li
+                key={title}
+                title={scene ? undefined : 'Scéna už ve hře neexistuje'}
+                className={`flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-md border text-xs ${scene ? 'border-[var(--accent)]/40 bg-black/40' : 'border-white/20 opacity-50 line-through'}`}
+              >
+                {scene && <span className="opacity-60">{ordered.indexOf(scene) + 1}.</span>}
+                <span>{title}</span>
+                {scene?.adult && <span title="Obsah pro dospělé">🔞</span>}
+                <button type="button" onClick={() => onRemove(title)} disabled={disabled} title="Odpojit scénu" className="px-1 rounded hover:bg-red-500/30 text-red-300 disabled:opacity-40">✕</button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <div className="flex items-center gap-2">
+        <select
+          value={selected?.id ?? ''}
+          onChange={(e) => setPicked(e.target.value)}
+          disabled={disabled || !available.length}
+          className={`${inputClass} flex-1 min-w-0 text-sm`}
+          aria-label="Scéna k připojení"
+        >
+          {!available.length && <option value="">{scenes.length ? 'Všechny scény jsou připojené' : 'Hra zatím nemá scény'}</option>}
+          {available.map(s => (
+            <option key={s.id} value={s.id}>
+              {ordered.indexOf(s) + 1}. {s.title}{s.adult ? ' 🔞' : ''}{s.id === currentSceneId ? ' (aktuální)' : ''}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={() => selected && onAdd(selected)}
+          disabled={disabled || !selected}
+          title={selected?.adult ? 'Scéna je 🔞 – sezení se označí jako obsah pro dospělé' : 'Připojit scénu k sezení'}
+          className="px-3 py-1.5 rounded-lg border border-[var(--accent)]/60 text-[var(--accent)] font-semibold hover:border-[var(--accent)] hover:bg-black/60 disabled:opacity-40 disabled:cursor-not-allowed transition-all whitespace-nowrap"
+        >
+          ➕ Přidat
+        </button>
+      </div>
+    </div>
+  )
+}
+
 /** Dialog herního sezení: stopky (start / pauza / reset), hodnocení zábavnosti, popis a historie sezení hry */
-export default function SessionModal({ game, timer, onClose }: SessionModalProps) {
+export default function SessionModal({ game, timer, scenes, currentSceneId, onClose }: SessionModalProps) {
   const { state, running, elapsed, loaded } = timer
   const [sessions, setSessions] = useState<GameSession[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -116,7 +229,13 @@ export default function SessionModal({ game, timer, onClose }: SessionModalProps
   }, [game])
 
   const elapsedSeconds = Math.floor(elapsed / 1000)
-  const canSave = elapsedSeconds > 0 && !saving
+  const draftCustom = state.customDuration
+  const draftCustomSeconds = draftCustom ? draftCustom.hours * 3600 + draftCustom.minutes * 60 : undefined
+  // Se zadanou vlastní dobou jde sezení uložit i bez spuštěných stopek
+  const canSave = (elapsedSeconds > 0 || (draftCustomSeconds ?? 0) > 0) && !saving
+
+  const toggleDraftCustom = (on: boolean) =>
+    timer.setCustomDuration(on ? { hours: Math.min(999, Math.floor(elapsedSeconds / 3600)), minutes: Math.round((elapsedSeconds % 3600) / 60) } : undefined)
 
   const handleReset = () => {
     if (elapsed > 0 && !window.confirm('Vynulovat stopky? Naměřený čas se zahodí.')) return
@@ -130,11 +249,13 @@ export default function SessionModal({ game, timer, onClose }: SessionModalProps
     setError(null)
     try {
       const saved = await api.createSession(game, {
-        startedAt: timer.startedAt ?? Date.now() - elapsed,
+        startedAt: timer.startedAt ?? Date.now() - Math.max(elapsed, (draftCustomSeconds ?? 0) * 1000),
         durationSeconds: elapsedSeconds,
+        customDurationSeconds: draftCustomSeconds,
         fun: state.fun,
         description: state.description,
         adult: state.adult,
+        scenes: state.scenes,
       })
       setSessions(prev => [...(prev ?? []), saved])
       timer.clear()
@@ -165,6 +286,7 @@ export default function SessionModal({ game, timer, onClose }: SessionModalProps
         fun: editing.fun,
         description: editing.description,
         adult: editing.adult,
+        scenes: editing.scenes,
       })
       setSessions(prev => (prev ?? []).map(s => (s.id === session.id ? saved : s)))
       setEditing(null)
@@ -180,7 +302,7 @@ export default function SessionModal({ game, timer, onClose }: SessionModalProps
   return (
     <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={onClose}>
       <div
-        className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 w-[720px] max-w-full max-h-full overflow-y-auto flex flex-col gap-5 text-[var(--text)]"
+        className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 w-[720px] max-w-full max-h-full overflow-y-auto flex flex-col gap-5 text-left text-[var(--text)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
@@ -228,11 +350,37 @@ export default function SessionModal({ game, timer, onClose }: SessionModalProps
             />
           </label>
           <AdultCheckbox checked={state.adult} onChange={timer.setAdult} disabled={!loaded} />
+          <SceneLinker
+            linked={state.scenes}
+            scenes={scenes}
+            currentSceneId={currentSceneId}
+            onAdd={(scene) => timer.addScene(scene.title, scene.adult)}
+            onRemove={timer.removeScene}
+            disabled={!loaded}
+          />
+          {/* Vlastní doba už při zadávání – naměřená doba stopek se uloží vedle ní */}
+          <div className="flex flex-col gap-2 p-2 rounded-md border border-[var(--accent)]/20 bg-black/30 text-sm">
+            <label className={`flex items-center gap-2 select-none ${loaded ? 'cursor-pointer' : 'opacity-50'}`}>
+              <input type="checkbox" checked={draftCustom !== undefined} disabled={!loaded} onChange={(e) => toggleDraftCustom(e.target.checked)} className="accent-[var(--accent)]" />
+              <span>Nastavit vlastní dobu <span className="opacity-60">(stopky zatím naměřily {formatDuration(elapsedSeconds)})</span></span>
+            </label>
+            {draftCustom && (
+              <CustomDurationFields
+                hours={String(draftCustom.hours)}
+                minutes={String(draftCustom.minutes)}
+                onHours={(value) => timer.setCustomDuration({ ...draftCustom, hours: clampInt(value, 999) })}
+                onMinutes={(value) => timer.setCustomDuration({ ...draftCustom, minutes: clampInt(value, 60) })}
+                note="Sezení půjde uložit i bez spuštěných stopek; naměřená doba se zachová."
+              />
+            )}
+          </div>
           <div className="flex items-center gap-3">
             <button type="button" onClick={() => void handleSave()} disabled={!canSave} className="px-5 py-2 rounded-lg bg-[var(--accent)] text-white font-bold hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity">
               🏁 Ukončit a uložit sezení
             </button>
-            <span className="text-xs opacity-60">Uloží čas {formatClock(elapsed)}, hodnocení a popis do <code>sessions.md</code> a vynuluje stopky.</span>
+            <span className="text-xs opacity-60">
+              Uloží {draftCustomSeconds !== undefined ? `vlastní dobu ${formatDuration(draftCustomSeconds)} (naměřeno ${formatClock(elapsed)})` : `čas ${formatClock(elapsed)}`}, hodnocení a popis do <code>sessions.md</code> a vynuluje stopky.
+            </span>
           </div>
         </div>
 
@@ -282,7 +430,7 @@ export default function SessionModal({ game, timer, onClose }: SessionModalProps
                     <span className="text-amber-300 font-bold">★ {formatFun(session.fun)}</span>
                     {session.adult && <span title="Obsah pro dospělé (erotika a sex)">🔞</span>}
                     <span className="ml-auto flex gap-1">
-                      <button type="button" title="Upravit hodnocení, popis, dobu a označení 🔞" onClick={() => setEditing(editing?.id === session.id ? null : toEditState(session))} className="px-2 py-0.5 rounded-md border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors">✏️</button>
+                      <button type="button" title="Upravit hodnocení, popis, scény, dobu a označení 🔞" onClick={() => setEditing(editing?.id === session.id ? null : toEditState(session))} className="px-2 py-0.5 rounded-md border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors">✏️</button>
                       <button type="button" title="Smazat sezení" onClick={() => void handleDelete(session)} className="px-2 py-0.5 rounded-md border border-red-400/40 text-red-300 hover:border-red-400 transition-colors">✕</button>
                     </span>
                   </div>
@@ -290,8 +438,15 @@ export default function SessionModal({ game, timer, onClose }: SessionModalProps
                     <div className="mt-3 flex flex-col gap-2">
                       <FunRating value={editing.fun} onChange={(fun) => setEditing(prev => (prev ? { ...prev, fun } : prev))} />
                       <textarea value={editing.description} onChange={(e) => setEditing(prev => (prev ? { ...prev, description: e.target.value } : prev))} rows={3} className={`${inputClass} resize-y text-sm`} />
-                                            <AdultCheckbox checked={editing.adult} onChange={(adult) => setEditing(prev => (prev ? { ...prev, adult } : prev))} />
-                                            {/* Doba: naměřená zůstává, vlastní ji jen překryje */}
+                      <AdultCheckbox checked={editing.adult} onChange={(adult) => setEditing(prev => (prev ? { ...prev, adult } : prev))} />
+                      <SceneLinker
+                        linked={editing.scenes}
+                        scenes={scenes}
+                        currentSceneId={currentSceneId}
+                        onAdd={(scene) => setEditing(prev => (prev && !prev.scenes.includes(scene.title) ? { ...prev, scenes: [...prev.scenes, scene.title], adult: prev.adult || scene.adult } : prev))}
+                        onRemove={(title) => setEditing(prev => (prev ? { ...prev, scenes: prev.scenes.filter(t => t !== title) } : prev))}
+                      />
+                      {/* Doba: naměřená zůstává, vlastní ji jen překryje */}
                       <div className="flex flex-col gap-2 p-2 rounded-md border border-[var(--accent)]/20 bg-black/30">
                         <label className="flex items-center gap-2 cursor-pointer select-none">
                           <input
@@ -303,28 +458,13 @@ export default function SessionModal({ game, timer, onClose }: SessionModalProps
                           <span>Nastavit vlastní dobu <span className="opacity-60">(stopky naměřily {formatDuration(session.durationSeconds)})</span></span>
                         </label>
                         {editing.useCustomDuration && (
-                          <div className="flex items-center gap-2 text-xs">
-                            <input
-                              type="number"
-                              min={0}
-                              value={editing.customHours}
-                              onChange={(e) => setEditing(prev => (prev ? { ...prev, customHours: e.target.value } : prev))}
-                              className={`${inputClass} w-20 text-sm`}
-                              aria-label="Hodiny"
-                            />
-                            <span>h</span>
-                            <input
-                              type="number"
-                              min={0}
-                              max={59}
-                              value={editing.customMinutes}
-                              onChange={(e) => setEditing(prev => (prev ? { ...prev, customMinutes: e.target.value } : prev))}
-                              className={`${inputClass} w-20 text-sm`}
-                              aria-label="Minuty"
-                            />
-                            <span>min</span>
-                            <span className="opacity-60 ml-2">U sezení se zobrazí, že jde o vlastní nastavenou dobu; naměřená se zachová.</span>
-                          </div>
+                          <CustomDurationFields
+                            hours={editing.customHours}
+                            minutes={editing.customMinutes}
+                            onHours={(customHours) => setEditing(prev => (prev ? { ...prev, customHours } : prev))}
+                            onMinutes={(customMinutes) => setEditing(prev => (prev ? { ...prev, customMinutes } : prev))}
+                            note="U sezení se zobrazí, že jde o vlastní nastavenou dobu; naměřená se zachová."
+                          />
                         )}
                       </div>
                       <div className="flex gap-2">
@@ -333,7 +473,19 @@ export default function SessionModal({ game, timer, onClose }: SessionModalProps
                       </div>
                     </div>
                   ) : (
-                    session.description && <p className="mt-2 whitespace-pre-wrap opacity-85">{session.description}</p>
+                    <>
+                      {session.scenes.length > 0 && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+                          <span className="opacity-60">🎬 Scény:</span>
+                          {session.scenes.map(title => (
+                            <span key={title} className="px-1.5 py-0.5 rounded border border-[var(--accent)]/30 bg-black/40">
+                              {title}{scenes.find(s => s.title === title)?.adult ? ' 🔞' : ''}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {session.description && <p className="mt-2 whitespace-pre-wrap opacity-85">{session.description}</p>}
+                    </>
                   )}
                 </li>
               ))}

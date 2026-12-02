@@ -7,7 +7,7 @@ import * as api from '../utils/api'
  * (per hra), takže přežije obnovení stránky i restart aplikace. Uběhlý čas se neukládá – dopočítává
  * se z historie stopek; běžící stopky se po návratu dopočítají od posledního spuštění.
  */
-const EMPTY: SessionDraft = { events: [], fun: 5, description: '', adult: false }
+const EMPTY: SessionDraft = { events: [], fun: 5, description: '', adult: false, scenes: [] }
 
 /** Běží-li stopky při načtení bez přerušení déle než tohle, nabídne se rozdělení času na hraní a pauzu */
 const OVERRUN_MS = 60 * 60 * 1000
@@ -33,7 +33,13 @@ interface SaveItem {
   draft: SessionDraft
 }
 
-const isEmpty = (draft: SessionDraft) => draft.events.length === 0 && draft.fun === EMPTY.fun && draft.description === '' && !draft.adult
+const isEmpty = (draft: SessionDraft) =>
+  draft.events.length === 0 &&
+  draft.fun === EMPTY.fun &&
+  draft.description === '' &&
+  !draft.adult &&
+  draft.scenes.length === 0 &&
+  draft.customDuration === undefined
 
 // ---------- převod starého stavu z localStorage (před ukládáním na BE) ----------
 
@@ -54,7 +60,7 @@ function readLegacy(game: string): SessionDraft | null {
     }
     if (runningSince !== null) events.push({ type: 'start', at: Math.max(runningSince, events.at(-1)?.at ?? 0) })
     const fun = typeof old.fun === 'number' && old.fun >= 0 && old.fun <= 10 && Number.isInteger(old.fun * 2) ? old.fun : EMPTY.fun
-    const draft: SessionDraft = { events, fun, description: typeof old.description === 'string' ? old.description.slice(0, 10000) : '', adult: false }
+    const draft: SessionDraft = { events, fun, description: typeof old.description === 'string' ? old.description.slice(0, 10000) : '', adult: false, scenes: [] }
     return isEmpty(draft) ? null : draft
   } catch {
     return null
@@ -234,6 +240,29 @@ export function useSessionTimer(game: string) {
 
   const setAdult = useCallback((adult: boolean) => update(prev => (prev.adult === adult ? prev : { ...prev, adult }), false), [update])
 
+  /** Připojí scénu k rozepsanému sezení; scéna 🔞 označí 🔞 i sezení */
+  const addScene = useCallback(
+    (title: string, adultScene: boolean) =>
+      update(prev => (prev.scenes.includes(title) ? prev : { ...prev, scenes: [...prev.scenes, title], adult: prev.adult || adultScene }), true),
+    [update]
+  )
+  const removeScene = useCallback(
+    (title: string) => update(prev => (prev.scenes.includes(title) ? { ...prev, scenes: prev.scenes.filter(t => t !== title) } : prev), true),
+    [update]
+  )
+
+  /** Vlastní doba rozepsaného sezení; undefined = použije se naměřená doba stopek */
+  const setCustomDuration = useCallback(
+    (customDuration: SessionDraft['customDuration']) =>
+      update(prev => {
+        if (prev.customDuration?.hours === customDuration?.hours && prev.customDuration?.minutes === customDuration?.minutes) return prev
+        if (customDuration) return { ...prev, customDuration }
+        const { customDuration: _dropped, ...rest } = prev
+        return rest
+      }, false),
+    [update]
+  )
+
   const overrun: SessionOverrun | null = overrunEntry && overrunEntry.game === game && overrunEntry.since === runningSince ? overrunEntry : null
 
   const dismissOverrun = useCallback(() => setOverrunEntry(null), [])
@@ -266,5 +295,5 @@ export function useSessionTimer(game: string) {
   /** Kdy sezení začalo (první spuštění); null = stopky vynulované */
   const startedAt = state.events[0]?.at ?? null
 
-  return { state, loaded, error, running, elapsed, startedAt, overrun, start, pause, reset, clear, setFun, setDescription, setAdult, resolveOverrun, dismissOverrun }
+  return { state, loaded, error, running, elapsed, startedAt, overrun, start, pause, reset, clear, setFun, setDescription, setAdult, addScene, removeScene, setCustomDuration, resolveOverrun, dismissOverrun }
 }

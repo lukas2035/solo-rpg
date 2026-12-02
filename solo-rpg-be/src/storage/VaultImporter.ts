@@ -224,7 +224,8 @@ export class VaultImporter {
     for (const n of detail.notes) {
       await add('note', n.title, { name: n.title, fields: {}, createdAt: n.createdAt, updatedAt: n.updatedAt })
     }
-    for (const s of await reader.listSessions(gameName)) {
+    const sessions = await reader.listSessions(gameName)
+    for (const s of sessions) {
       await add('session', s.id, {
         name: String(s.startedAt),
         fields: { startedAt: s.startedAt, endedAt: s.endedAt, durationSeconds: s.durationSeconds, customDurationSeconds: s.customDurationSeconds, fun: s.fun, description: s.description, adult: s.adult },
@@ -260,6 +261,9 @@ export class VaultImporter {
       await links(id, 'narrator', resolve('narrator', s.narrator ? [s.narrator] : []))
       await links(id, 'contextScenes', resolve('scene', s.contextScenes).filter(x => x !== id))
       await links(id, 'notes', resolve('note', s.notes))
+    }
+    for (const s of sessions) {
+      await links(ids.session.get(s.id)!, 'scenes', resolve('scene', s.scenes))
     }
     for (const t of detail.threads) {
       const id = ids.thread.get(t.title)!

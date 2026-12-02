@@ -15,13 +15,14 @@ import { sessionDurationSeconds, type GameSession } from '@solo-rpg/shared'
  * - Vlastní délka (s): 5400
  * - Zábavnost: 7.5
  * - Obsah pro dospělé: ano
+ * - Scény: [[Příjezd do města]], [[Noc v klubu]]
  *
  * Volitelný popis, jak sezení bavilo…
  * ```
  *
  * „Délka (s)“ je doba naměřená stopkami; „Vlastní délka (s)“ je nepovinná ručně opravená doba, která má
  * v nadpisu i souhrnu přednost. „Obsah pro dospělé: ano“ (sezení s erotikou a sexem) se zapisuje jen u označených
- * sezení, která mají v nadpisu navíc 🔞.
+ * sezení, která mají v nadpisu navíc 🔞. „Scény“ = wikilinky na scény, kterých se sezení týkalo (jen když nějaké jsou).
  * Nadpis a souhrn jsou jen pro čtení, zdrojem pravdy jsou odrážky pod nadpisem. Id sezení = `startedAt` v ms.
  * Sezení jsou řazená od nejnovějšího – nový zápis se objeví hned pod souhrnem.
  */
@@ -69,6 +70,7 @@ export function serializeSessions(sessions: GameSession[]): string {
     if (s.customDurationSeconds !== undefined) lines.push(`- Vlastní délka (s): ${s.customDurationSeconds}`)
     lines.push(`- Zábavnost: ${s.fun}`)
     if (s.adult) lines.push('- Obsah pro dospělé: ano')
+    if (s.scenes.length) lines.push(`- Scény: ${s.scenes.map(t => `[[${t}]]`).join(', ')}`)
     const description = s.description.trim()
     if (description) lines.push('', description)
     return lines.join('\n')
@@ -110,7 +112,18 @@ export function parseSessions(raw: string): GameSession[] {
       fun: Number.isNaN(fun) ? 0 : Math.min(10, Math.max(0, Math.round(fun * 2) / 2)),
       description,
       adult: /^(ano|true|1)$/i.test(fields.get('obsah pro dospělé') ?? ''),
+      scenes: parseSceneLinks(fields.get('scény') ?? ''),
     })
   }
   return sessions.sort(byNewest)
+}
+
+/** `[[Scéna]], [[Jiná|alias]]` → názvy scén bez duplicit */
+function parseSceneLinks(raw: string): string[] {
+  const titles: string[] = []
+  for (const match of raw.matchAll(/\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/g)) {
+    const title = match[1].trim()
+    if (title && !titles.includes(title)) titles.push(title)
+  }
+  return titles
 }

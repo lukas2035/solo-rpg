@@ -435,9 +435,21 @@ describe('sezení', () => {
     expect(await storage.listSessions(G)).toHaveLength(1)
   })
 
+  it('připojené scény: neznámé se vypustí, úprava bez scén je nemění, přejmenování i smazání scény se promítne', async () => {
+    const scene = await storage.createScene(G, { title: 'Scéna sezení' })
+    const s = await storage.createSession(G, { startedAt: 1_500_000_000_000, durationSeconds: 60, fun: 6, scenes: [scene.title, 'Neexistující scéna', scene.title] })
+    expect(s.scenes).toEqual([scene.title])
+    expect((await storage.updateSession(G, s.id, { startedAt: s.startedAt, durationSeconds: 60, fun: 7 })).scenes).toEqual([scene.title])
+    await storage.updateScene(G, scene.id, { title: 'Scéna sezení 2' })
+    expect((await storage.listSessions(G)).find(x => x.id === s.id)?.scenes).toEqual(['Scéna sezení 2'])
+    await storage.deleteScene(G, scene.id)
+    expect((await storage.listSessions(G)).find(x => x.id === s.id)?.scenes).toEqual([])
+    await storage.deleteSession(G, s.id)
+  })
+
   it('rozepsané sezení: uloží historii stopek, přepíše ji a null ji zahodí', async () => {
     expect(await storage.getSessionDraft(G)).toBeNull()
-    const draft = { events: [{ type: 'start' as const, at: 1_700_000_000_000 }, { type: 'pause' as const, at: 1_700_000_060_000 }, { type: 'start' as const, at: 1_700_000_120_000 }], fun: 6.5, description: 'rozepsáno', adult: true }
+    const draft = { events: [{ type: 'start' as const, at: 1_700_000_000_000 }, { type: 'pause' as const, at: 1_700_000_060_000 }, { type: 'start' as const, at: 1_700_000_120_000 }], fun: 6.5, description: 'rozepsáno', adult: true, scenes: ['Scéna A'], customDuration: { hours: 1, minutes: 60 } }
     await storage.saveSessionDraft(G, draft)
     expect(await storage.getSessionDraft(G)).toEqual(draft)
     await storage.saveSessionDraft(G, { ...draft, description: 'dál' })

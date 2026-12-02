@@ -865,7 +865,7 @@ export const LoreInputSchema = z.object({
 export type LoreInput = z.infer<typeof LoreInputSchema>
 
 /**
- * GameSession = jedno reálné herní sezení (měřené stopkami), nezávislé na scénách.
+ * GameSession = jedno reálné herní sezení (měřené stopkami). Může mít připojené scény, kterých se týkalo.
  * Slouží k přehledu, kolik času hra zabrala a jak jednotlivá sezení bavila.
  */
 export const FunRatingSchema = z
@@ -889,6 +889,8 @@ export const GameSessionSchema = z.object({
   description: z.string(),
   /** Sezení obsahovalo obsah pro dospělé – erotiku a sex. V přehledu sezení se značí 🔞 */
   adult: z.boolean(),
+  /** Názvy scén, kterých se sezení týkalo (v pořadí připojení) – export je může přiložit jako podklad k hodnocení */
+  scenes: z.array(z.string()),
 })
 export type GameSession = z.infer<typeof GameSessionSchema>
 
@@ -901,6 +903,8 @@ export const GameSessionInputSchema = z.object({
   description: z.string().max(10000).optional(),
   /** Vynechání při vytvoření = false, při úpravě = beze změny */
   adult: z.boolean().optional(),
+  /** Názvy připojených scén; neexistující se vypustí. Vynechání při vytvoření = žádné, při úpravě = beze změny */
+  scenes: z.array(z.string().trim().min(1)).max(200).optional(),
 })
 export type GameSessionInput = z.infer<typeof GameSessionInputSchema>
 
@@ -933,6 +937,12 @@ export const SessionDraftSchema = z.object({
   description: z.string().max(10000),
   /** Rozepsané označení „obsah pro dospělé“ (starší uložené stavy ho nemají) */
   adult: z.boolean().default(false),
+  /** Názvy scén připojených k rozepsanému sezení (starší uložené stavy je nemají) */
+  scenes: z.array(z.string().min(1)).max(200).default([]),
+  /** Rozepsaná vlastní doba (hodiny + minuty 0–60); chybí = platí naměřená doba stopek */
+  customDuration: z
+    .object({ hours: z.number().int().min(0).max(999), minutes: z.number().int().min(0).max(60) })
+    .optional(),
 })
 export type SessionDraft = z.infer<typeof SessionDraftSchema>
 

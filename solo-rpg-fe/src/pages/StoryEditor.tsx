@@ -2261,7 +2261,7 @@ export default function StoryEditor() {
 
       {/* Herní sezení: stopky, hodnocení, historie */}
       {showSessionModal && (
-        <SessionModal game={gameName} timer={sessionTimer} onClose={() => setShowSessionModal(false)} />
+        <SessionModal game={gameName} timer={sessionTimer} scenes={scenes} currentSceneId={currentSceneId} onClose={() => setShowSessionModal(false)} />
       )}
 
       {/* Stopky při načtení kampaně běží déle než hodinu → rozdělit čas na hraní a pauzu (nad dialogem sezení) */}

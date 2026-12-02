@@ -702,7 +702,7 @@ export class PostgresProvider implements StorageProvider {
     return { id: e.row.id, title: e.row.name, createdAt: ms(e.row.createdAt), updatedAt: ms(e.row.updatedAt) }
   }
 
-  private toSession(e: Entity<'session'>): GameSession {
+  private toSession(e: Entity<'session'>, snap: Snapshot): GameSession {
     return {
       id: e.row.id,
       startedAt: e.fields.startedAt,
@@ -712,6 +712,7 @@ export class PostgresProvider implements StorageProvider {
       fun: e.fields.fun,
       description: e.fields.description,
       adult: e.fields.adult ?? false,
+      scenes: snap.manyNames(e, 'scenes'),
     }
   }
 
@@ -1633,7 +1634,7 @@ export class PostgresProvider implements StorageProvider {
     const snap = await this.snapshot(this.db, name)
     return snap
       .list('session')
-      .map(s => this.toSession(s))
+      .map(s => this.toSession(s, snap))
       .sort((a, b) => b.startedAt - a.startedAt)
   }
 
@@ -1647,7 +1648,9 @@ export class PostgresProvider implements StorageProvider {
         name: String(startedAt),
         fields: { startedAt, endedAt: Date.now(), durationSeconds: input.durationSeconds, customDurationSeconds: input.customDurationSeconds, fun: input.fun, description: input.description?.trim() ?? '', adult: input.adult ?? false },
       })
-      return this.toSession((await this.loadSnapshot(tx, snap.game)).require('session', id))
+      await this.setLinks(tx, snap.game.id, id, 'scenes', snap.resolveMany('scene', input.scenes))
+      const fresh = await this.loadSnapshot(tx, snap.game)
+      return this.toSession(fresh.require('session', id), fresh)
     })
   }
 
@@ -1670,7 +1673,9 @@ export class PostgresProvider implements StorageProvider {
           adult: input.adult ?? current.fields.adult ?? false,
         },
       })
-      return this.toSession((await this.loadSnapshot(tx, snap.game)).require('session', id))
+      if (input.scenes) await this.setLinks(tx, snap.game.id, id, 'scenes', snap.resolveMany('scene', input.scenes))
+      const fresh = await this.loadSnapshot(tx, snap.game)
+      return this.toSession(fresh.require('session', id), fresh)
     })
   }
 

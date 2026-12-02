@@ -1428,7 +1428,10 @@ export class ObsidianVaultProvider implements StorageProvider {
     }
     await this.writeSceneFile(dir, meta, current.entriesBody, current.data)
     await this.markAddedToScene(dir, characters.filter(n => !previous.characters.includes(n)))
-    if (title !== previous.title) await this.renameSceneInThreads(dir, previous.title, title)
+    if (title !== previous.title) {
+      await this.renameSceneInThreads(dir, previous.title, title)
+      await this.renameSceneInSessions(dir, previous.title, title)
+    }
 
     // Přesun na jinou pozici: přeskládat seřazený seznam a přečíslovat (i ostatní scény)
     const updated: SceneFile = { ...current, fileName: this.sceneFileName(meta.order, title), meta }
@@ -1496,6 +1499,7 @@ export class ObsidianVaultProvider implements StorageProvider {
     await removeIfExists(path.join(dir, SCENE_DIR, scene.fileName))
     if (scene.meta.image) await this.removeSceneImageIfUnused(dir, scene.meta.image, scenes, sceneId)
     await this.renameSceneInThreads(dir, scene.meta.title, null)
+    await this.renameSceneInSessions(dir, scene.meta.title, null)
     // Následující scény posunout, aby číslování zůstalo souvislé
     await this.renumberScenes(dir, scenes.filter(s => s !== scene))
     await this.touchGame(dir)
@@ -2775,6 +2779,7 @@ export class ObsidianVaultProvider implements StorageProvider {
       fun: input.fun,
       description: input.description?.trim() ?? '',
       adult: input.adult ?? false,
+      scenes: await this.normalizeSessionScenes(dir, input.scenes ?? []),
     }
     await this.writeSessions(dir, [session, ...existing])
     await this.touchGame(dir)
@@ -2800,10 +2805,24 @@ export class ObsidianVaultProvider implements StorageProvider {
       fun: input.fun,
       description: input.description?.trim() ?? current.description,
       adult: input.adult ?? current.adult,
+      scenes: input.scenes ? await this.normalizeSessionScenes(dir, input.scenes) : current.scenes,
     }
     await this.writeSessions(dir, existing.map(s => (s.id === id ? session : s)))
     await this.touchGame(dir)
     return session
+  }
+
+  /** Názvy připojených scén: jen existující scény, bez duplicit, v zadaném pořadí */
+  private async normalizeSessionScenes(dir: string, titles: readonly string[]): Promise<string[]> {
+    const known = new Set((await this.readScenes(dir)).map(s => s.meta.title))
+    return [...new Set(titles.map(t => t.trim()))].filter(t => known.has(t))
+  }
+
+  /** Po přejmenování (newTitle) / smazání (null) scény upravit vazby v `sessions.md` */
+  private async renameSceneInSessions(dir: string, oldTitle: string, newTitle: string | null): Promise<void> {
+    const sessions = await this.readSessions(dir)
+    if (!sessions.some(s => s.scenes.includes(oldTitle))) return
+    await this.writeSessions(dir, sessions.map(s => (s.scenes.includes(oldTitle) ? { ...s, scenes: replaceRef(s.scenes, oldTitle, newTitle) } : s)))
   }
 
   async deleteSession(gameName: string, id: string): Promise<void> {

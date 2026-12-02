@@ -111,6 +111,34 @@ function entryLine(entry: StoryEntry, characters: readonly Character[], narrator
   return `**${toPlainMarkdown(speaker)}:**${entry.markdown || text.includes('\n') ? '\n' : ' '}${text}`
 }
 
+/**
+ * Obsah scény pro export: lokace a postavy, popis, shrnutí a přepis replik (hraná scéna) nebo text (próza).
+ * `entries` / `prose` = načtený obsah scény (u prózy se `entries` nepoužívá a naopak).
+ */
+export function sceneBodyMarkdown(
+  scene: SceneMeta,
+  content: { entries?: readonly StoryEntry[]; prose?: ProseDoc | null },
+  characters: readonly Character[],
+  narratorName: string
+): string {
+  const body = scene.mode === 'prose'
+    ? (() => {
+        const prose = proseToPlainMarkdown(content.prose)
+        return prose ? `**Text**\n\n${prose}` : '_Scéna zatím nemá žádný text._'
+      })()
+    : (() => {
+        const entries = content.entries ?? []
+        const lines = entries.map(e => entryLine(e, characters, narratorName)).filter(Boolean)
+        return lines.length ? `**Přepis**\n\n${lines.join('\n\n')}` : '_Scéna zatím nemá žádné záznamy._'
+      })()
+  return section([
+    fields(field('Lokace', scene.location), field('Postavy ve scéně', list(scene.characters))),
+    block(null, scene.description),
+    block('Shrnutí scény', scene.summary),
+    body,
+  ])
+}
+
 export function buildGameMarkdown(data: GameExportData): string {
   const { gameName, settings, rulesPrompt, characters, narrators, scenes, selectedSceneIds, entriesByScene, proseByScene = {}, threads, factions, quests, locations, lore, notes = [], notesIncludeAll = false } = data
   const out: string[] = []
@@ -317,24 +345,7 @@ export function buildGameMarkdown(data: GameExportData): string {
   exportedScenes.forEach(s => {
     // Číslo podle pořadí v celé kampani, aby seděl odkaz i při výběru
     h(3, `Scéna ${ordered.indexOf(s) + 1}: ${s.title}`)
-    // Próza = souvislý text místo přepisu replik
-    const body = s.mode === 'prose'
-      ? (() => {
-          const prose = proseToPlainMarkdown(proseByScene[s.id])
-          return prose ? `**Text**\n\n${prose}` : '_Scéna zatím nemá žádný text._'
-        })()
-      : (() => {
-          const entries = entriesByScene[s.id] ?? []
-          return entries.length ? `**Přepis**\n\n${entries.map(e => entryLine(e, characters, narratorName)).filter(Boolean).join('\n\n')}` : '_Scéna zatím nemá žádné záznamy._'
-        })()
-    out.push(
-      section([
-        fields(field('Lokace', s.location), field('Postavy ve scéně', list(s.characters))),
-        block(null, s.description),
-        block('Shrnutí scény', s.summary),
-        body,
-      ])
-    )
+    out.push(sceneBodyMarkdown(s, { entries: entriesByScene[s.id], prose: proseByScene[s.id] }, characters, narratorName))
   })
 
   if (omittedScenes.length) {
