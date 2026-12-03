@@ -26,7 +26,8 @@ const USAGE_LABELS: Record<AiUsage, { label: string; hint: string }> = {
   'summary-adult': { label: '📚 Shrnutí scén s obsahem pro dospělé 🔞', hint: 'Shrnuje scény označené 🔞 (erotický a pornografický text) – i při hromadném doplňování shrnutí.' },
   context: { label: '🧩 Výběr scén do kontextu', hint: 'Vybírá předchozí scény, jejichž shrnutí dostane vypravěč jako kontext.' },
   prose: { label: '✍️ Próza', hint: 'Pokračování textu a přepis označeného úseku ve scénách typu próza.' },
-  correction: { label: '🩹 Korekce textů od AI', hint: 'Opravuje gramatiku, skloňování, neexistující a nesmyslná slova – automaticky v textu od AI (pokud je zapnutá) a při ruční korekci celé scény 🩹.' },
+  correction: { label: '🩹 Korekce textů od AI', hint: 'Opravuje gramatiku, skloňování, neexistující a nesmyslná slova – automaticky v textu od AI (pokud je zapnutá) a při ruční korekci celé scény 🩹 (její druh, např. i s narativní konzistencí, nastavíš v ⚙️ Nastavení kampaně).' },
+  'image-prompt': { label: '🎨 Prompty obrázků', hint: 'Připravuje anglický prompt pro Midjourney podle zadání a shrnutí scén (tlačítko 🎨 v liště scény).' },
 }
 
 /**

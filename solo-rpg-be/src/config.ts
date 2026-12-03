@@ -1,4 +1,5 @@
 import path from 'node:path'
+import type { CorrectionMode } from '@solo-rpg/shared'
 import { AI_PROVIDER_DEFS, AI_PROVIDER_IDS } from './ai/registry.js'
 import type { AiProvider } from './ai/types.js'
 
@@ -28,6 +29,13 @@ export interface Config {
     providers: Record<AiProvider, AiProviderConfig>
     /** Absolutní cesta k souboru se systémovým promptem pro korektora (AI_CORRECTION_PROMPT_PATH) */
     correctionPromptPath: string
+    /**
+     * Absolutní cesty k promptům ruční korekce celé scény podle druhu korekce kampaně (`CampaignPreferences.correctionMode`):
+     * `language` = `correctionPromptPath`, `narrative` = AI_CORRECTION_NARRATIVE_PROMPT_PATH, `rewrite` = AI_CORRECTION_REWRITE_PROMPT_PATH
+     */
+    correctionModePromptPaths: Record<CorrectionMode, string>
+    /** Úroveň uvažování korektora při literární revizi (`rewrite`) – AI_CORRECTION_REWRITE_REASONING_EFFORT; null = neposílá se */
+    correctionRewriteReasoningEffort: string | null
     /** Absolutní cesta k souboru s výchozím promptem pro vedení scény */
     promptPath: string
     /** Absolutní cesta k souboru s promptem pro AI shrnutí děje scény */
@@ -40,6 +48,8 @@ export interface Config {
     prosePromptPath: string
     /** Absolutní cesta k souboru se systémovým promptem pro AI přepracování označeného úseku prózy */
     proseRewritePromptPath: string
+    /** Absolutní cesta k souboru se systémovým promptem pro přípravu promptu obrázku (Midjourney) – AI_IMAGE_PROMPT_PATH */
+    imagePromptPath: string
     /** Limit délky odpovědi modelu (tokeny) */
     maxTokens: number
     temperature: number
@@ -72,7 +82,14 @@ export function loadConfig(): Config {
   const rulesPromptPath = path.resolve(process.cwd(), process.env.AI_RULES_PROMPT_PATH ?? 'prompts/rules-prompt.md')
   const prosePromptPath = path.resolve(process.cwd(), process.env.AI_PROSE_PROMPT_PATH ?? 'prompts/prose-prompt.md')
   const proseRewritePromptPath = path.resolve(process.cwd(), process.env.AI_PROSE_REWRITE_PROMPT_PATH ?? 'prompts/prose-rewrite-prompt.md')
+  const imagePromptPath = path.resolve(process.cwd(), process.env.AI_IMAGE_PROMPT_PATH ?? 'prompts/image-prompt.md')
   const correctionPromptPath = path.resolve(process.cwd(), process.env.AI_CORRECTION_PROMPT_PATH ?? 'prompts/correction-prompt.md')
+  const correctionModePromptPaths: Record<CorrectionMode, string> = {
+    language: correctionPromptPath,
+    narrative: path.resolve(process.cwd(), process.env.AI_CORRECTION_NARRATIVE_PROMPT_PATH ?? 'prompts/correction-narrative-prompt.md'),
+    rewrite: path.resolve(process.cwd(), process.env.AI_CORRECTION_REWRITE_PROMPT_PATH ?? 'prompts/correction-rewrite-prompt.md'),
+  }
+  const correctionRewriteReasoningEffort = process.env.AI_CORRECTION_REWRITE_REASONING_EFFORT?.trim().toLowerCase() || null
   const maxTokens = Number(process.env.AI_MAX_TOKENS ?? 10000)
   const temperature = Number(process.env.AI_TEMPERATURE ?? 0.9)
   const contextTokens = Number(process.env.AI_CONTEXT_TOKENS ?? 12000)
@@ -85,6 +102,6 @@ export function loadConfig(): Config {
     port,
     databaseUrl,
     dataDir,
-    ai: { providers, correctionPromptPath, promptPath, summaryPromptPath, contextPromptPath, rulesPromptPath, prosePromptPath, proseRewritePromptPath, maxTokens, temperature, contextTokens, transcriptTokens, debug },
+    ai: { providers, correctionPromptPath, correctionModePromptPaths, correctionRewriteReasoningEffort, promptPath, summaryPromptPath, contextPromptPath, rulesPromptPath, prosePromptPath, proseRewritePromptPath, imagePromptPath, maxTokens, temperature, contextTokens, transcriptTokens, debug },
   }
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { DEFAULT_NARRATOR_NAME, INTERACTIVE_TEXT_WIDTH_DEFAULT, INTERACTIVE_TEXT_WIDTH_MIN } from '@solo-rpg/shared'
-import type { CampaignPreferences, GameSettings, PacingPhase, PulseOverride } from '@solo-rpg/shared'
+import { CORRECTION_MODES, DEFAULT_NARRATOR_NAME, INTERACTIVE_TEXT_WIDTH_DEFAULT, INTERACTIVE_TEXT_WIDTH_MIN } from '@solo-rpg/shared'
+import type { CampaignPreferences, CorrectionMode, GameSettings, PacingPhase, PulseOverride } from '@solo-rpg/shared'
 import { inputClass } from '../utils/forms'
 import { PHASE_LABEL, RULES_SYSTEM_OPTIONS } from '../utils/director'
 import { clampInteractiveTextWidth, maxInteractiveTextWidth, useViewportWidth } from '../utils/interactiveView'
@@ -31,6 +31,22 @@ const sectionClass = 'flex flex-col gap-3 rounded-lg border border-[var(--accent
 const headingClass = 'text-sm font-semibold uppercase tracking-wide text-[var(--accent)]'
 const checkboxClass = 'mt-0.5 w-4 h-4 shrink-0 accent-[var(--accent)] cursor-pointer'
 const secondaryButton = 'px-3 py-1.5 rounded-lg border border-[var(--accent)]/40 text-sm text-[var(--text)] hover:border-[var(--accent)] transition-colors'
+
+/** Druhy ruční korekce celé scény 🩹 – každý má vlastní prompt v `solo-rpg-be/prompts` */
+const CORRECTION_MODE_LABELS: Record<CorrectionMode, { label: string; hint: string }> = {
+  language: {
+    label: '🩹 Jazyková korekce',
+    hint: 'Opraví gramatiku, překlepy a slova, která nedávají smysl; děj nemění. Prompt correction-prompt.md.',
+  },
+  narrative: {
+    label: '🧵 Jazyk + narativní konzistence (minimální zásahy)',
+    hint: 'Navíc srovná nesrovnalosti v ději, ale mění jen to nejnutnější. Prompt correction-narrative-prompt.md.',
+  },
+  rewrite: {
+    label: '✒️ Jazyk + narativní konzistence (volné úpravy děje)',
+    hint: 'Navíc srovná nesrovnalosti v ději a nebojí se příběh upravit i ve větší míře. Prompt correction-rewrite-prompt.md.',
+  },
+}
 
 function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange: (value: boolean) => void; label: string; hint: string }) {
   return (
@@ -264,6 +280,27 @@ export default function CampaignSettingsModal({ settings, backgroundImageUrl, on
               : <span className="opacity-60">Žádná uložená písma.</span>}
             <span className="block opacity-70 mt-1">Spravuješ je v dialogu písma v editoru prózy.</span>
           </div>
+        </section>
+
+        <section className={sectionClass}>
+          <h3 className={headingClass}>🩹 Korekce celé scény</h3>
+          <label className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">
+            <span>
+              <span className="font-semibold">Druh korekce</span>
+              <span className="block opacity-70">
+                Platí pro ruční korekci celé scény tlačítkem 🩹 (automatická korekce textů od AI je vždy jen jazyková). Když korektor
+                text odmítne zpracovat, přepni na mírnější druh.
+              </span>
+            </span>
+            <select
+              value={preferences.correctionMode}
+              onChange={e => setPreference('correctionMode', e.target.value as CorrectionMode)}
+              className={inputClass}
+            >
+              {CORRECTION_MODES.map(mode => <option key={mode} value={mode}>{CORRECTION_MODE_LABELS[mode].label}</option>)}
+            </select>
+            <span className="text-xs opacity-60">{CORRECTION_MODE_LABELS[preferences.correctionMode].hint}</span>
+          </label>
         </section>
 
         <section className={sectionClass}>

@@ -11,6 +11,7 @@ const PURPOSE_LABELS: Record<string, string> = {
   prose: '✍️ Próza – pokračování',
   'prose-rewrite': '✍️ Próza – přepis',
   correction: '🩹 Korekce textu',
+  'image-prompt': '🎨 Prompt obrázku',
 }
 
 const formatTokens = (value: number | null) => (value === null ? '—' : value.toLocaleString('cs-CZ'))

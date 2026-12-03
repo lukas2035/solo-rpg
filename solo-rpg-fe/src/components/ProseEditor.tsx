@@ -107,6 +107,8 @@ interface CorrectionBlockRange {
   from: number
   to: number
   markdown: string
+  /** Souvislý úsek textu (mezi obrázky, tabulkami…) – literární revize ho přepisuje jako celek */
+  segment: number
 }
 
 interface ProseCorrectionState {
@@ -123,18 +125,37 @@ const CORRECTION_SKIPPED_NODES = new Set(['image', 'table', 'horizontalRule', 'c
 /** Textové bloky nejvyšší úrovně dokumentu pro korekci (bez obrázků, tabulek a prázdných odstavců) */
 function captureCorrectionBlocks(ed: Editor): CorrectionBlockRange[] {
   const blocks: CorrectionBlockRange[] = []
+  let segment = 0
   ed.state.doc.forEach((node, offset) => {
-    if (CORRECTION_SKIPPED_NODES.has(node.type.name) || !node.textContent.trim()) return
     let hasImage = false
     node.descendants(child => {
       if (child.type.name === 'image') hasImage = true
       return !hasImage
     })
-    if (hasImage) return
+    // Obrázek, tabulka… přeruší souvislý úsek textu (prázdný odstavec ne)
+    if (CORRECTION_SKIPPED_NODES.has(node.type.name) || hasImage) {
+      if (blocks.at(-1)?.segment === segment) segment++
+      return
+    }
+    if (!node.textContent.trim()) return
     const markdown = rangeToMarkdown(ed, offset, offset + node.nodeSize)
-    if (markdown) blocks.push({ from: offset, to: offset + node.nodeSize, markdown })
+    if (markdown) blocks.push({ from: offset, to: offset + node.nodeSize, markdown, segment })
   })
   return blocks
+}
+
+/**
+ * Změny z výsledku korekce jako náhrady rozsahů bloků (indexy včetně) ve vzestupném pořadí: literární revize vrací
+ * celé úseky v `groups`, ostatní druhy korekce jednotlivé bloky v `blocks`.
+ */
+function correctionReplacements(state: ProseCorrectionState): { from: number; to: number; text: string }[] {
+  const result = state.result
+  if (!result) return []
+  if (result.groups) return [...result.groups].sort((a, b) => a.from - b.from)
+  return state.blocks.flatMap((block, i) => {
+    const corrected = result.blocks[i]
+    return corrected !== undefined && corrected !== block.markdown ? [{ from: i, to: i, text: corrected }] : []
+  })
 }
 
 const SAVE_DELAY_MS = 1000
@@ -756,7 +777,7 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
     }
     setCorrection({ ...base, busy: true, error: null })
     try {
-      const result = await onCorrect(blocks.map(b => ({ text: b.markdown })))
+      const result = await onCorrect(blocks.map(b => ({ text: b.markdown, segment: b.segment })))
       // Dialog mezitím zavřen nebo korekce spuštěna znovu – výsledek zahodit
       if (run !== correctionRunRef.current) return
       setCorrection({ ...base, busy: false, error: null, result })
@@ -772,21 +793,22 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
   }
 
   /**
-   * Použije opravy: změněné bloky nahradí opraveným markdownem v jedné transakci (jedno Ctrl+Z). Postupuje od konce,
-   * aby se pozice dřívějších bloků neposunuly; blok, který se mezitím v editoru změnil, se přeskočí.
+   * Použije opravy: změněné bloky (u literární revize celé úseky `groups`) nahradí opraveným markdownem v jedné transakci
+   * (jedno Ctrl+Z). Postupuje od konce, aby se pozice dřívějších bloků neposunuly; blok / úsek, který se mezitím
+   * v editoru změnil, se přeskočí.
    */
   const applyCorrection = () => {
     const ed = editorRef.current
     const state = correction
     if (!ed || !state?.result || state.sceneId !== latest.current.sceneId) return
+    const unchanged = (block: CorrectionBlockRange) =>
+      block.to <= ed.state.doc.content.size && rangeToMarkdown(ed, block.from, block.to) === block.markdown
     const chain = ed.chain()
     let changed = false
-    for (let i = state.blocks.length - 1; i >= 0; i--) {
-      const block = state.blocks[i]
-      const corrected = state.result.blocks[i]
-      if (corrected === undefined || corrected === block.markdown) continue
-      if (block.to > ed.state.doc.content.size || rangeToMarkdown(ed, block.from, block.to) !== block.markdown) continue
-      chain.insertContentAt({ from: block.from, to: block.to }, corrected, { contentType: 'markdown' })
+    for (const change of correctionReplacements(state).reverse()) {
+      const range = state.blocks.slice(change.from, change.to + 1)
+      if (range.length === 0 || !range.every(unchanged)) continue
+      chain.insertContentAt({ from: range[0].from, to: range[range.length - 1].to }, change.text, { contentType: 'markdown' })
       changed = true
     }
     if (changed) chain.run()
@@ -794,10 +816,10 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
   }
 
   const correctionChanges = correction?.result
-    ? correction.blocks.flatMap((b, i) => {
-      const corrected = correction.result!.blocks[i]
-      return corrected !== undefined && corrected !== b.markdown ? [{ original: b.markdown, corrected }] : []
-    })
+    ? correctionReplacements(correction).map(change => ({
+      original: correction.blocks.slice(change.from, change.to + 1).map(b => b.markdown).join('\n\n'),
+      corrected: change.text,
+    }))
     : null
 
   const pickImage = () => {
@@ -955,7 +977,7 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
         {onCorrect && (
           <button
             type="button"
-            title="Korekce celé scény: AI opraví gramatiku, překlepy a slova, která nedávají smysl – změny uvidíš a potvrdíš"
+            title="Korekce celé scény: AI opraví text podle druhu korekce v ⚙️ Nastavení kampaně – jazyk, případně i narativní konzistenci – změny uvidíš a potvrdíš"
             disabled={doc === undefined || !!correction?.busy}
             onClick={() => void runCorrection()}
             className={`${toolButton} ${correction?.busy ? 'animate-pulse' : ''}`}

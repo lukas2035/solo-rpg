@@ -3,7 +3,7 @@
  * Bez streamování – odpověď se vrací celá, FE zatím zobrazuje jen indikátor „AI píše…“.
  */
 import { AI_PROVIDER_DEFS } from './registry.js'
-import { AiError, type ChatMessage, type ChatOptions, type ChatResult } from './types.js'
+import { AiError, httpErrorInfo, type ChatMessage, type ChatOptions, type ChatResult } from './types.js'
 import { parseUsage } from './usage.js'
 
 interface ChatCompletionResponse {
@@ -37,6 +37,7 @@ export async function openRouterChatCompletion(messages: ChatMessage[], options:
       messages,
       max_tokens: options.maxTokens,
       temperature: options.temperature,
+      ...(options.reasoningEffort ? { reasoning: { effort: options.reasoningEffort } } : {}),
     }),
     signal: AbortSignal.timeout(options.timeoutMs ?? 120_000),
   })
@@ -49,7 +50,7 @@ export async function openRouterChatCompletion(messages: ChatMessage[], options:
     // tělo není JSON – ošetří se níže
   }
   if (!response.ok) {
-    throw new AiError(502, describeError(data, `OpenRouter odpověděl HTTP ${response.status}.`), { responseText: text })
+    throw new AiError(502, describeError(data, `OpenRouter odpověděl HTTP ${response.status}.`), { responseText: text, ...httpErrorInfo(response) })
   }
   const usage = parseUsage(data)
   const choice = data?.choices?.[0]

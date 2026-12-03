@@ -3,7 +3,7 @@
  * Formát požadavku i odpovědi je kompatibilní s OpenAI; bez streamování.
  */
 import { AI_PROVIDER_DEFS } from './registry.js'
-import { AiError, type ChatMessage, type ChatOptions, type ChatResult } from './types.js'
+import { AiError, httpErrorInfo, type ChatMessage, type ChatOptions, type ChatResult } from './types.js'
 import { parseUsage } from './usage.js'
 
 interface MistralChatResponse {
@@ -49,7 +49,7 @@ export async function mistralChatCompletion(messages: ChatMessage[], options: Ch
   }
   if (!response.ok) {
     const detail = data ? describeError(data, text) : text
-    throw new AiError(502, `Mistral AI odpověděl HTTP ${response.status}: ${detail.slice(0, 500)}`, { responseText: text })
+    throw new AiError(502, `Mistral AI odpověděl HTTP ${response.status}: ${detail.slice(0, 500)}`, { responseText: text, ...httpErrorInfo(response) })
   }
   const usage = parseUsage(data)
   const choice = data?.choices?.[0]

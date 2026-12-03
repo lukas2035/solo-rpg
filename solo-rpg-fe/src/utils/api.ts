@@ -29,6 +29,8 @@ import type {
   ProseAiResponse,
   SceneCorrectionRequest,
   SceneCorrectionResponse,
+  ImagePromptRequest,
+  ImagePromptResponse,
   ProseImage,
   ProseImageDeleteResponse,
   SceneInput,
@@ -365,6 +367,10 @@ export const summarizeScene = (game: string, sceneId: string) =>
 /** Nechá AI vybrat předchozí scény relevantní pro tuto scénu (nic neukládá – výsledek se vloží do dialogu scény jako `contextScenes`) */
 export const suggestContextScenes = (game: string, sceneId: string) =>
   request<SceneContextSuggestionResponse>('POST', `${gamePath(game)}/scenes/${encodeURIComponent(sceneId)}/context-scenes`)
+
+/** Nechá AI připravit prompt pro generátor obrázků (Midjourney) podle zadání a případně shrnutí scén; nic neukládá */
+export const generateImagePrompt = (game: string, sceneId: string, body: ImagePromptRequest) =>
+  request<ImagePromptResponse>('POST', `${gamePath(game)}/scenes/${encodeURIComponent(sceneId)}/image-prompt`, body)
 
 /** Sekce o kostkách a pravidlech přesně tak, jak ji dostává AI (`prompts/rules-prompt.md` + pravidla hry) – pro textový export */
 export const getRulesPrompt = (game: string) => request<RulesPromptResponse>('GET', `${gamePath(game)}/rules-prompt`)

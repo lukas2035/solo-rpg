@@ -273,7 +273,7 @@ export default function InputArea({ characters, showShortcutNumbers, onAddEntry,
               type="button"
               onClick={onCorrectScene}
               disabled={correctionBusy}
-              title="Korekce celé scény: AI opraví gramatiku, překlepy a slova, která nedávají smysl (opravy se rovnou uloží)"
+              title="Korekce celé scény: AI opraví text podle druhu korekce v ⚙️ Nastavení kampaně – jazyk, případně i narativní konzistenci (opravy se rovnou uloží)"
               className={`text-sm cursor-pointer hover:scale-110 transition-transform disabled:cursor-wait disabled:hover:scale-100 ${correctionBusy ? 'animate-pulse' : ''}`}
             >
               🩹

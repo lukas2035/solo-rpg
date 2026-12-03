@@ -17,10 +17,12 @@ interface SceneBarProps {
   /** Zobrazovat mezi texty scény i prompty pro AI; undefined = zaškrtávátko se nenabízí (scéna bez AI i bez promptů) */
   showAiPrompts?: boolean
   onShowAiPromptsChange?: (value: boolean) => void
+  /** Otevře dialog pro přípravu promptu obrázku (Midjourney) k aktuální scéně */
+  onImagePrompt?: () => void
 }
 
 /** Tenký pás pro přepínání scén (každá scéna = samostatný .md soubor ve vaultu) */
-export default function SceneBar({ scenes, currentSceneId, onSelect, onCreate, onEdit, onShowSummaries, onFillSummaries, summaryProgress = null, showAiPrompts, onShowAiPromptsChange }: SceneBarProps) {
+export default function SceneBar({ scenes, currentSceneId, onSelect, onCreate, onEdit, onShowSummaries, onFillSummaries, summaryProgress = null, showAiPrompts, onShowAiPromptsChange, onImagePrompt }: SceneBarProps) {
   const current = scenes.find(s => s.id === currentSceneId) ?? null
   const missingSummaries = scenes.filter(needsSummary).length
 
@@ -65,6 +67,16 @@ export default function SceneBar({ scenes, currentSceneId, onSelect, onCreate, o
           className="shrink-0 w-7 h-7 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center text-xs text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
         >
           📚
+        </button>
+      )}
+      {onImagePrompt && current && (
+        <button
+          type="button"
+          onClick={onImagePrompt}
+          title="Připravit prompt pro obrázek (Midjourney) z popisu a shrnutí scén"
+          className="shrink-0 w-7 h-7 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center text-xs text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
+        >
+          🎨
         </button>
       )}
       {onFillSummaries && (summaryProgress || missingSummaries > 0) && (

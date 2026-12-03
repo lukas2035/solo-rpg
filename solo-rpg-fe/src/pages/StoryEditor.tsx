@@ -2,7 +2,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { campaignNarratorName, narratorDisplayName } from '@solo-rpg/shared'
 import type { AiReview, AiSuggestion, BriefPatch, Character, CharacterInput, DirectorState, Faction, FactionInput, FactionStance, GameSettings, GameSetup, ImageRef, LocationInput, LocationStatus, LoreEntry, LoreInput, LoreKnowledge, LoreTruth, Narrator, NarratorInput, Note, ProseAiRequest, ProseBackground, ProseDoc, ProseFont, ProseFontPreset, ProsePromptEntry, PulseOverride, Quest, QuestInput, QuestProposal, QuestStatus, RollOutcome, RulesSystem, SceneInput, SceneMeta, StoryEntry as ApiStoryEntry, StoryLocation, StoryThread, ThreadInput, ThreadStatus } from '@solo-rpg/shared'
-import { DEFAULT_CAMPAIGN_PREFERENCES, DEFAULT_PROSE_BACKGROUND, OPEN_THREAD_STATUSES, locationPath } from '@solo-rpg/shared'
+import { DEFAULT_CAMPAIGN_PREFERENCES, DEFAULT_PROSE_BACKGROUND, OPEN_THREAD_STATUSES, locationPath, previousSceneWithSummary } from '@solo-rpg/shared'
 import type { CampaignPreferences } from '@solo-rpg/shared'
 import CharacterBar from '../components/CharacterBar'
 import StoryPanel from '../components/StoryPanel'
@@ -37,6 +37,7 @@ import type { CharacterOption } from '../utils/characterOptions'
 import SceneModal, { type SceneFormValues } from '../components/SceneModal'
 import CampaignSettingsModal, { type CampaignSettingsValues } from '../components/CampaignSettingsModal'
 import SceneSummariesModal from '../components/SceneSummariesModal'
+import ImagePromptModal from '../components/ImagePromptModal'
 import ProseBackgroundModal, { type ProseBackgroundDraft } from '../components/ProseBackgroundModal'
 import SceneBar from '../components/SceneBar'
 import { needsSummary } from '../utils/scenes'
@@ -185,6 +186,9 @@ export default function StoryEditor() {
   const [characterModal, setCharacterModal] = useState<CharacterModalState | null>(null)
   const [characterPickerOpen, setCharacterPickerOpen] = useState(false)
   const [showSceneSummaries, setShowSceneSummaries] = useState(false)
+  // Dialog 🎨 pro prompt obrázku; zadání se pamatuje mezi otevřeními
+  const [showImagePrompt, setShowImagePrompt] = useState(false)
+  const [imagePromptRequest, setImagePromptRequest] = useState('')
   const [sceneModal, setSceneModal] = useState<SceneModalState | null>(null)
   const [threads, setThreads] = useState<StoryThread[]>([])
   const [sidePanel, setSidePanel] = useState<SidePanelTab | null>(null)
@@ -1960,6 +1964,7 @@ export default function StoryEditor() {
         summaryProgress={bulkSummary}
         showAiPrompts={currentScene?.ai || hasAiPrompts ? showAiPrompts : undefined}
         onShowAiPromptsChange={setShowAiPrompts}
+        onImagePrompt={() => setShowImagePrompt(true)}
       />
       )}
 
@@ -2510,6 +2515,17 @@ export default function StoryEditor() {
           onEditScene={(id) => setSceneModal({ mode: 'edit', id })}
           suspended={sceneModal !== null}
           onClose={() => setShowSceneSummaries(false)}
+        />
+      )}
+      {/* Příprava promptu obrázku pro Midjourney (🎨 v pásu scén) */}
+      {showImagePrompt && currentScene && (
+        <ImagePromptModal
+          gameName={gameName}
+          scene={currentScene}
+          previousScene={previousSceneWithSummary(scenes, currentScene)}
+          initialRequest={imagePromptRequest}
+          onRequestChange={setImagePromptRequest}
+          onClose={() => setShowImagePrompt(false)}
         />
       )}
       {/* Vytvoření / úprava scény; bez scén je dialog povinný */}

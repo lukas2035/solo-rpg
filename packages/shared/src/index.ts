@@ -228,6 +228,17 @@ export const INTERACTIVE_TEXT_WIDTH_MIN = 240
 export const INTERACTIVE_TEXT_WIDTH_MAX = 4000
 
 /**
+ * Druh ruční korekce celé scény (🩹) – každý má vlastní prompt pro korektora:
+ * - `language` = jen jazyková korekce (gramatika, překlepy, nesmyslná slova),
+ * - `narrative` = jazyk + narativní konzistence s minimálními zásahy,
+ * - `rewrite` = jazyk + narativní konzistence, příběh smí měnit i ve větším rozsahu.
+ * Přepínat jde kvůli tomu, že korektor s restrikcemi může text odmítnout zpracovat.
+ */
+export const CorrectionModeSchema = z.enum(['language', 'narrative', 'rewrite'])
+export type CorrectionMode = z.infer<typeof CorrectionModeSchema>
+export const CORRECTION_MODES: readonly CorrectionMode[] = CorrectionModeSchema.options
+
+/**
  * Nastavení zobrazení a výchozích hodnot kampaně (Postgres `games.preferences`, frontmatter `preferences` v game.md).
  * Chybějící klíč = výchozí hodnota, takže přidání dalšího nastavení nevyžaduje migraci dat.
  */
@@ -244,6 +255,8 @@ export const CampaignPreferencesSchema = z.object({
   interactiveProseImageIcons: z.boolean().default(false),
   /** Výchozí hodnota příznaku 🔞 (`SceneMeta.adult`) pro nové scény */
   newSceneAdult: z.boolean().default(false),
+  /** Druh ruční korekce celé scény (🩹) – určuje prompt korektora */
+  correctionMode: CorrectionModeSchema.default('language'),
 })
 export type CampaignPreferences = z.infer<typeof CampaignPreferencesSchema>
 export const DEFAULT_CAMPAIGN_PREFERENCES: CampaignPreferences = CampaignPreferencesSchema.parse({})
@@ -1349,16 +1362,35 @@ export type ProseAiResponse = z.infer<typeof ProseAiResponseSchema>
 /**
  * Tělo `POST /api/games/:game/scenes/:scene/correction` – ruční jazyková korekce celé scény. FE pošle text scény
  * rozdělený na bloky (próza: bloky dokumentu jako markdown bez obrázků a tabulek; hra: repliky). `label` = mluvčí
- * repliky (korektor ho dostane jako `**Jméno**:` kvůli souvislostem, ale nesmí ho měnit).
+ * repliky (korektor ho dostane jako `**Jméno**:` kvůli souvislostem, ale nesmí ho měnit). `segment` (próza) = číslo souvislého
+ * úseku textu: bloky se stejným číslem leží v dokumentu hned za sebou (bez obrázku, tabulky… mezi nimi) – literární revize
+ * (`rewrite`) takový úsek přepisuje jako celek a smí v něm měnit počet odstavců.
  */
 export const SceneCorrectionRequestSchema = z.object({
-  blocks: z.array(z.object({ text: z.string().max(200_000), label: z.string().max(200).optional() })).max(20_000),
+  blocks: z.array(z.object({
+    text: z.string().max(200_000),
+    label: z.string().max(200).optional(),
+    segment: z.number().int().min(0).optional(),
+  })).max(20_000),
 })
 export type SceneCorrectionRequest = z.infer<typeof SceneCorrectionRequestSchema>
 
-/** Odpověď korekce scény – opravené bloky ve stejném pořadí (nezměněný blok = přesně původní text); nic se neukládá */
+/** Úsek prózy přepsaný literární revizí jako celek: bloky `from`..`to` (indexy z požadavku, včetně) nahradí `text` */
+export const SceneCorrectionGroupSchema = z.object({
+  from: z.number().int().min(0),
+  to: z.number().int().min(0),
+  text: z.string(),
+})
+export type SceneCorrectionGroup = z.infer<typeof SceneCorrectionGroupSchema>
+
+/**
+ * Odpověď korekce scény – opravené bloky ve stejném pořadí (nezměněný blok = přesně původní text); nic se neukládá.
+ * Literární revize prózy (bloky se `segment`) vrací změny v `groups` a `blocks` nechává původní.
+ */
 export const SceneCorrectionResponseSchema = z.object({
   blocks: z.array(z.string()),
+  /** Změněné úseky prózy z literární revize (jen u bloků se `segment`) */
+  groups: z.array(SceneCorrectionGroupSchema).optional(),
   /** Počet bloků, které se opravit nepodařilo (zůstal původní text) */
   failed: z.number().int(),
   /** Důvody selhání (bez duplicit) */
@@ -1373,6 +1405,32 @@ export const SceneContextSuggestionResponseSchema = z.object({
   raw: z.string(),
 })
 export type SceneContextSuggestionResponse = z.infer<typeof SceneContextSuggestionResponseSchema>
+
+/**
+ * Tělo `POST /api/games/:game/scenes/:scene/image-prompt` – AI připraví prompt pro generátor obrázků (Midjourney)
+ * podle zadání hráče; volitelně z přiloženého shrnutí aktuální / předchozí scény vytáhne vizuální detaily.
+ */
+export const ImagePromptRequestSchema = z.object({
+  request: z.string().trim().min(1).max(4000),
+  /** Přiložit shrnutí aktuální scény (když nějaké má) */
+  includeCurrentSummary: z.boolean(),
+  /** Přiložit shrnutí nejbližší předchozí scény, která ho má (viz `previousSceneWithSummary`) */
+  includePreviousSummary: z.boolean(),
+})
+export type ImagePromptRequest = z.infer<typeof ImagePromptRequestSchema>
+
+export const ImagePromptResponseSchema = z.object({ prompt: z.string() })
+export type ImagePromptResponse = z.infer<typeof ImagePromptResponseSchema>
+
+/** Nejbližší předchozí scéna (podle pořadí), která má neprázdné shrnutí – prázdné se přeskakují; null = žádná taková */
+export function previousSceneWithSummary<T extends Pick<SceneMeta, 'id' | 'order' | 'summary'>>(scenes: readonly T[], scene: Pick<SceneMeta, 'id' | 'order'>): T | null {
+  let best: T | null = null
+  for (const s of scenes) {
+    if (s.id === scene.id || s.order >= scene.order || !s.summary.trim()) continue
+    if (!best || s.order > best.order) best = s
+  }
+  return best
+}
 
 /** Tělo `POST /api/games/:game/scenes/:scene/import` – přepis odehraného textu (např. z Notionu) ve tvaru `**Jméno**: text` */
 export const SceneImportRequestSchema = z.object({
@@ -1511,9 +1569,10 @@ export type GameAi = z.infer<typeof GameAiSchema>
 
 /**
  * K čemu aplikace AI používá – každému použití je v kampani přiřazena jedna AI.
- * `summary` = shrnutí běžných scén, `summary-adult` = shrnutí scén označených jako obsah pro dospělé (`SceneMeta.adult`).
+ * `summary` = shrnutí běžných scén, `summary-adult` = shrnutí scén označených jako obsah pro dospělé (`SceneMeta.adult`),
+ * `image-prompt` = příprava promptu pro generátor obrázků (Midjourney).
  */
-export const AiUsageSchema = z.enum(['narrator', 'summary', 'summary-adult', 'context', 'prose', 'correction'])
+export const AiUsageSchema = z.enum(['narrator', 'summary', 'summary-adult', 'context', 'prose', 'correction', 'image-prompt'])
 export type AiUsage = z.infer<typeof AiUsageSchema>
 export const AI_USAGES: readonly AiUsage[] = AiUsageSchema.options
 
@@ -1529,16 +1588,22 @@ export type GameAiConfig = z.infer<typeof GameAiConfigSchema>
 
 const DEFAULT_UNCENSORED_AI_ID = 'uncensored'
 const DEFAULT_RESTRICTED_AI_ID = 'restricted'
+const DEFAULT_IMAGE_PROMPT_AI_ID = 'image-prompt'
+
+/** Výchozí AI pro přípravu promptů obrázků – levnější model, stačí na krátký anglický prompt */
+const defaultImagePromptAi = (): GameAi => ({ id: DEFAULT_IMAGE_PROMPT_AI_ID, name: 'AI pro prompty obrázků', uncensored: false, provider: 'openrouter', model: 'openai/gpt-6-luna' })
 
 /**
  * Výchozí nastavení AI nové kampaně (a kampaně, která ještě žádné AI nemá): necenzurovaná AI pro psaní příběhu
- * a shrnutí scén s obsahem pro dospělé, AI s restrikcemi pro shrnutí běžných scén a korekci (do budoucna i překlad).
+ * a shrnutí scén s obsahem pro dospělé, AI s restrikcemi pro shrnutí běžných scén a korekci (do budoucna i překlad)
+ * a AI pro prompty obrázků.
  */
 export function defaultGameAiConfig(): GameAiConfig {
   return {
     ais: [
       { id: DEFAULT_UNCENSORED_AI_ID, name: 'Necenzurovaná AI', uncensored: true, provider: 'venice', model: 'deepseek-v4-1-flash-1017-uncensored' },
       { id: DEFAULT_RESTRICTED_AI_ID, name: 'AI s restrikcemi', uncensored: false, provider: 'openrouter', model: 'openai/gpt-6.2-sol' },
+      defaultImagePromptAi(),
     ],
     usage: {
       narrator: DEFAULT_UNCENSORED_AI_ID,
@@ -1547,6 +1612,7 @@ export function defaultGameAiConfig(): GameAiConfig {
       context: DEFAULT_UNCENSORED_AI_ID,
       prose: DEFAULT_UNCENSORED_AI_ID,
       correction: DEFAULT_RESTRICTED_AI_ID,
+      'image-prompt': DEFAULT_IMAGE_PROMPT_AI_ID,
     },
     correctionEnabled: false,
   }
@@ -1554,15 +1620,34 @@ export function defaultGameAiConfig(): GameAiConfig {
 
 /**
  * Doplní do uloženého nastavení použití, která přibyla později, aby kvůli nim uložené nastavení nepropadlo na výchozí:
- * `summary-adult` převezme AI, která dosud shrnovala všechny scény (`summary`). Jiný než očekávaný tvar vrací beze změny.
+ * - `summary-adult` převezme AI, která dosud shrnovala všechny scény (`summary`);
+ * - `image-prompt` dostane nově přidanou výchozí „AI pro prompty obrázků“ (když už AI s tím id nebo jménem existuje,
+ *   použije se ta; když je seznam AI plný, převezme ho AI korekce).
+ * Jiný než očekávaný tvar vrací beze změny.
  */
 export function upgradeGameAiConfig(raw: unknown): unknown {
   if (!raw || typeof raw !== 'object') return raw
-  const usage = (raw as { usage?: unknown }).usage
-  if (!usage || typeof usage !== 'object') return raw
+  const { usage, ais } = raw as { usage?: unknown; ais?: unknown }
+  if (!usage || typeof usage !== 'object' || !Array.isArray(ais)) return raw
   const current = usage as Record<string, unknown>
-  if (current['summary-adult'] !== undefined || current.summary === undefined) return raw
-  return { ...raw, usage: { ...current, 'summary-adult': current.summary } }
+  const added: Record<string, unknown> = {}
+  let nextAis: unknown[] = ais
+  if (current['summary-adult'] === undefined && current.summary !== undefined) added['summary-adult'] = current.summary
+  if (current['image-prompt'] === undefined) {
+    const imageAi = defaultImagePromptAi()
+    const sameKey = (a: unknown) => {
+      const ai = a as { id?: unknown; name?: unknown } | null
+      return ai?.id === imageAi.id || (typeof ai?.name === 'string' && ai.name.trim().toLocaleLowerCase('cs') === imageAi.name.toLocaleLowerCase('cs'))
+    }
+    const existing = ais.find(sameKey) as { id?: unknown } | undefined
+    if (existing && typeof existing.id === 'string') added['image-prompt'] = existing.id
+    else if (ais.length < 30) {
+      nextAis = [...ais, imageAi]
+      added['image-prompt'] = imageAi.id
+    } else if (current.correction !== undefined) added['image-prompt'] = current.correction
+  }
+  if (Object.keys(added).length === 0) return raw
+  return { ...raw, ais: nextAis, usage: { ...current, ...added } }
 }
 
 /** Kontrola vazeb, které schéma nepohlídá; vrací hlášku pro uživatele, nebo null = v pořádku */
@@ -1596,7 +1681,7 @@ export const AiModelInfoSchema = z.object({
 export type AiModelInfo = z.infer<typeof AiModelInfoSchema>
 
 /** K čemu požadavek na AI sloužil */
-export const AiRequestPurposeSchema = z.enum(['narrator', 'summary', 'context', 'prose', 'prose-rewrite', 'correction'])
+export const AiRequestPurposeSchema = z.enum(['narrator', 'summary', 'context', 'prose', 'prose-rewrite', 'correction', 'image-prompt'])
 export type AiRequestPurpose = z.infer<typeof AiRequestPurposeSchema>
 
 /** Jeden požadavek na AI v historii (metadata; text odpovědi jen u neúspěšných požadavků) */

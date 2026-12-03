@@ -133,6 +133,11 @@ describe('correctBlocks', () => {
         maxTokens,
         debug: false,
         correctionPromptPath: path.join(dir, 'correction-prompt.md'),
+        correctionModePromptPaths: {
+          language: path.join(dir, 'correction-prompt.md'),
+          narrative: path.join(dir, 'correction-narrative-prompt.md'),
+          rewrite: path.join(dir, 'correction-rewrite-prompt.md'),
+        },
         providers: { openrouter: { apiKey: 'or-key' }, mistral: { apiKey: null }, venice: { apiKey: null } },
       },
     }) as unknown as Config
@@ -146,7 +151,7 @@ describe('correctBlocks', () => {
   const mockCorrector = (fix: (text: string) => string) =>
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
       const body = JSON.parse(String(init?.body)) as { messages: { role: string; content: string }[] }
-      return new Response(JSON.stringify(completion(fix(body.messages[1].content))), { status: 200 })
+      return new Response(JSON.stringify(completion(fix(body.messages[body.messages.length - 1].content))), { status: 200 })
     })
 
   beforeEach(async () => {
@@ -199,5 +204,36 @@ describe('correctBlocks', () => {
     const fetchSpy = mockCorrector(text => text)
     await expect(correctBlocks(makeConfig(), ai({ provider: 'mistral', model: 'mistral-large' }), [{ text: 'Text.' }])).rejects.toThrow('MISTRAL_API_KEY')
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('druh korekce určuje prompt korektora; prázdný prompt vyhodí chybu a nic neposílá', async () => {
+    await writeFile(path.join(dir, 'correction-narrative-prompt.md'), 'Oprav i děj.')
+    await writeFile(path.join(dir, 'correction-rewrite-prompt.md'), '  \n')
+    const fetchSpy = mockCorrector(text => text.replace('domu', 'domů'))
+    expect((await correctBlocks(makeConfig(), ai(), [{ text: 'Šla domu.' }], { mode: 'narrative' })).blocks).toEqual(['Šla domů.'])
+    const body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as { messages: { role: string; content: string }[] }
+    expect(body.messages).toEqual([{ role: 'system', content: 'Oprav i děj.' }, { role: 'user', content: 'Šla domu.' }])
+    await expect(correctBlocks(makeConfig(), ai(), [{ text: 'Šla domu.' }], { mode: 'rewrite' })).rejects.toThrow('prázdný')
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('narativní korekce ve více dávkách pošle celou scénu jako kontext; jazyková ne', async () => {
+    await writeFile(path.join(dir, 'correction-narrative-prompt.md'), 'Oprav i děj.')
+    const paragraph = 'Doris se pomalu otočila ke dveřím a zadržela dech. '.repeat(10).trim()
+    const blocks = Array.from({ length: 6 }, (_, i) => ({ text: `${i}. ${paragraph}` }))
+    const fetchSpy = mockCorrector(text => text)
+    await correctBlocks(makeConfig(), ai(), blocks, { mode: 'narrative' })
+    expect(fetchSpy.mock.calls.length).toBeGreaterThan(1)
+    for (const call of fetchSpy.mock.calls) {
+      const { messages } = JSON.parse(String(call[1]?.body)) as { messages: { role: string; content: string }[] }
+      expect(messages.map(m => m.role)).toEqual(['system', 'user', 'assistant', 'user'])
+      expect(messages[1].content).toContain('0. Doris')
+      expect(messages[1].content).toContain('5. Doris')
+    }
+    fetchSpy.mockClear()
+    await correctBlocks(makeConfig(), ai(), blocks)
+    for (const call of fetchSpy.mock.calls) {
+      expect((JSON.parse(String(call[1]?.body)) as { messages: unknown[] }).messages).toHaveLength(2)
+    }
   })
 })

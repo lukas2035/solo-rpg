@@ -28,10 +28,11 @@ import {
   ProseDocSchema,
   ProseAiRequestSchema,
   SceneCorrectionRequestSchema,
+  ImagePromptRequestSchema,
   GameAiConfigSchema,
   isValidGameName,
 } from '@solo-rpg/shared'
-import type { GameAiConfig, SceneProse, NoteDoc, SessionDraftResponse, ProseAiResponse, AiSuggestion, AiSuggestionAcceptResponse, AiSuggestionState, DirectorState, NarrativeBrief, RulesPromptResponse, SceneContextSuggestionResponse, SceneCorrectionResponse } from '@solo-rpg/shared'
+import type { GameAiConfig, SceneProse, NoteDoc, SessionDraftResponse, ProseAiResponse, AiSuggestion, AiSuggestionAcceptResponse, AiSuggestionState, DirectorState, NarrativeBrief, RulesPromptResponse, SceneContextSuggestionResponse, SceneCorrectionResponse, ImagePromptResponse } from '@solo-rpg/shared'
 import { ConflictError, NotFoundError, ValidationError } from '../vault/StorageProvider.js'
 import type { VaultManager } from '../vault/VaultManager.js'
 import { backupGameFolder } from '../vault/backup.js'
@@ -42,8 +43,10 @@ import { AiError } from '../ai/types.js'
 import { SuggestionService } from '../narrative/suggestions.js'
 import { DirectorService } from '../director/directorService.js'
 import { summarizeScene } from '../ai/sceneSummary.js'
+import { generateImagePrompt } from '../ai/imagePrompt.js'
 import { runProseAi } from '../ai/proseAi.js'
 import { correctBlocks } from '../ai/correction.js'
+import { correctRewrite } from '../ai/correctionRewrite.js'
 import { suggestContextScenes } from '../ai/sceneContextScenes.js'
 import { buildRulesSection } from '../ai/rulesPrompt.js'
 import { importSceneTranscript } from '../vault/sceneImport.js'
@@ -359,7 +362,7 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
     return runProseAi(vault.storage, config, game, scene, body, request.log)
   })
 
-  /** Ruční jazyková korekce celé scény (tlačítko 🩹): FE pošle bloky textu (próza / repliky), vrátí se opravené; nic se neukládá */
+  /** Ruční korekce celé scény (tlačítko 🩹): FE pošle bloky textu (próza / repliky), vrátí se opravené; nic se neukládá */
   app.post('/api/games/:game/scenes/:scene/correction', async (request): Promise<SceneCorrectionResponse> => {
     const { game, scene } = SceneParams.parse(request.params)
     const { blocks } = SceneCorrectionRequestSchema.parse(request.body)
@@ -368,7 +371,11 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
     const meta = detail.scenes.find(s => s.id === scene)
     if (!meta) throw new NotFoundError(`Scéna „${scene}“ neexistuje.`)
     const aiConfig = await vault.storage.getGameAi(game)
-    return correctBlocks(config, aiConfig, blocks, { game, scene: meta.title, log: request.log })
+    const options = { game, scene: meta.title, log: request.log }
+    const mode = detail.setup.preferences.correctionMode
+    // Literární revize smí měnit počet odstavců – zpracovává celé úseky textu (viz correctionRewrite.ts)
+    if (mode === 'rewrite') return correctRewrite(config, aiConfig, blocks, options)
+    return correctBlocks(config, aiConfig, blocks, { ...options, mode })
   })
 
   /** Import odehraného přepisu (`**Jméno**: text`, např. z Notionu) – rozdělí na záznamy podle mluvčích a připíše na konec scény */
@@ -454,6 +461,12 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
   app.post('/api/games/:game/scenes/:scene/context-scenes', async (request): Promise<SceneContextSuggestionResponse> => {
     const { game, scene } = SceneParams.parse(request.params)
     return suggestContextScenes(vault.storage, config, game, scene, request.log)
+  })
+
+  // AI příprava promptu pro generátor obrázků (Midjourney) – nic neukládá, FE prompt ukáže / zkopíruje do schránky
+  app.post('/api/games/:game/scenes/:scene/image-prompt', async (request): Promise<ImagePromptResponse> => {
+    const { game, scene } = SceneParams.parse(request.params)
+    return generateImagePrompt(vault.storage, config, game, scene, ImagePromptRequestSchema.parse(request.body), request.log)
   })
 
   /** Sekce o kostkách a pravidlech přesně tak, jak ji dostává AI (pro textový export hry; přepínač `SceneMeta.rulesInAi` se ignoruje) */

@@ -322,10 +322,12 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   migrace `0012`; `GET/PUT /api/games/:game/ai`; `StorageProvider.getGameAi/saveGameAi`): `GameAiConfig { ais: GameAi[], usage, correctionEnabled }`.
   `GameAi` = pojmenovaná kombinace providera a modelu + příznak `uncensored` (jen informace od hráče, aplikace ho nevynucuje).
   `usage` přiřazuje každému použití (`AiUsage`: `narrator`, `summary` = shrnutí běžných scén, `summary-adult` = shrnutí scén s `SceneMeta.adult`
-  (`sceneSummary.summaryUsage`), `context`, `prose` = pokračování i přepis, `correction`) jednu AI. Nové použití přidané později musí
+  (`sceneSummary.summaryUsage`), `context`, `prose` = pokračování i přepis, `correction`, `image-prompt` = prompt obrázku 🎨) jednu AI. Nové použití přidané později musí
   doplnit `upgradeGameAiConfig`, jinak uložené nastavení neprojde schématem a propadne na výchozí.
   Kampaň bez uloženého nastavení (starší i nová) dostane `defaultGameAiConfig()`: „Necenzurovaná AI“ (venice /
-  `deepseek-v4-1-flash-1017-uncensored`) pro psaní a shrnutí 🔞 scén a „AI s restrikcemi“ (openrouter / `openai/gpt-6.2-sol`) pro shrnutí běžných scén a korekci.
+  `deepseek-v4-1-flash-1017-uncensored`) pro psaní a shrnutí 🔞 scén, „AI s restrikcemi“ (openrouter / `openai/gpt-6.2-sol`) pro shrnutí běžných scén a korekci
+  a „AI pro prompty obrázků“ (openrouter / `openai/gpt-6-luna`, id `image-prompt`). Uloženému nastavení bez `image-prompt` ji
+  `upgradeGameAiConfig` doplní (existující AI se stejným id/jménem použije; při 30 AI přiřadí AI korekce).
   `validateGameAiConfig`: unikátní jména, použití musí mířit na existující AI → používanou AI nejde smazat (BE 400, FE tlačítko vypnuté).
   AI funkce si AI berou přes `ai/gameAi.ts requireGameAi(config, aiConfig, usage)` (503 se jménem AI a env proměnnou, když chybí klíč).
   Dialog ukládá každou změnu hned (PUT celého nastavení). Záložky: Použití / AI / Provideři (jen informativní) / Historie a spotřeba.
@@ -353,6 +355,21 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   `correctBlocks()`: bloky se skládají do dávek (`correctionChunkChars` podle `maxTokens`, 3 souběžně) oddělených prázdným řádkem,
   replika s `label` jde jako `**label**: text`; při nesouhlasu počtu odstavců / mluvčích se dávka zkusí po blocích, jiné chyby nechají
   původní text (`failed` + `errors`). Nezměněný blok se vrací přesně původní.
+  - **Druh korekce** = `CampaignPreferences.correctionMode` (⚙️ Nastavení kampaně → 🩹 Korekce celé scény): `language` =
+    `correction-prompt.md`, `narrative` = jazyk + narativní konzistence s minimálními zásahy (`correction-narrative-prompt.md`,
+    `AI_CORRECTION_NARRATIVE_PROMPT_PATH`), `rewrite` = literární revize – jazyk + narativní konzistence s volnějšími úpravami děje
+    (`correction-rewrite-prompt.md`, `AI_CORRECTION_REWRITE_PROMPT_PATH`). Narativní druh: při opravě jen části scény (víc dávek /
+    oprava po blocích) dostane korektor celou scénu jako kontext (zpráva user + assistant před dávkou), volnější tolerance délky a vyšší
+    teplota (`MODE_SETTINGS`). Prázdný soubor promptu = chyba 500. Automatická korekce (`correctText`) je vždy jen jazyková.
+  - **Literární revize** (`rewrite`) má vlastní cestu `ai/correctionRewrite.ts` (`correctRewrite`; `language`/`narrative` dál přes
+    `correctBlocks` beze změny): smí měnit počet odstavců, takže se nekontroluje jejich počet ani se nezkouší po blocích. Próza: FE
+    posílá u bloků `segment` (souvislý úsek mezi obrázky/tabulkami/hr/kódem); úsek se přepíše jako celek, víc úseků v požadavku
+    oddělují značky `⟦ZACHOVAT n⟧`, výsledek jde v `groups` `{from,to,text}` a FE nahradí celý rozsah bloků. Hra: odpověď se dělí podle
+    `**Jméno**:` (počet/pořadí replik musí sedět), výsledek v `blocks`. Celá scéna do ~24 000 znaků = 1 požadavek; delší po dávkách
+    postupně s celou scénou jako kontextem. `max_tokens` = max(`AI_MAX_TOKENS`, délka/2,5 × 1,6 + 4000), timeout 10 min, volitelně
+    `AI_CORRECTION_REWRITE_REASONING_EFFORT`. HTTP 429/5xx = až 2 opakování (Retry-After, max 60 s), HTTP 402 = revize se zastaví a
+    zbytek hlásí jako neopravený. Každý požadavek loguje HTTP status, `finish_reason`, tokeny (prompt/completion/reasoning) a cenu.
+    `AiError` nese `httpStatus` a `retryAfterMs` (vyplňují klienti providerů).
   - Próza (`ProseEditor`, 🩹 v liště): bloky nejvyšší úrovně bez obrázků/tabulek/kódu → `ProseCorrectionModal` ukáže diff (`diffWords`)
     jen změněných odstavců; „Použít“ nahradí bloky v jedné transakci (jedno Ctrl+Z), mezitím upravené bloky přeskočí.
   - Hra (`InputArea` 🩹 → `StoryEditor.handleCorrectScene`): repliky (záznamy bez `kind`) se opraví a rovnou uloží; repliky změněné během
@@ -472,6 +489,7 @@ GET  /api/games/:name/scenes/:id/ai/suggestion  (→ { suggestion | null, reject
 POST /api/games/:name/scenes/:id/ai/suggestions/:sug/accept ({ entries, partial? } – upravené repliky; → { entries, suggestion: zbylý návrh | null }; partial nechá nepřijaté repliky jako návrh; 404 neaktuální návrh)
 POST /api/games/:name/scenes/:id/ai/suggestions/:sug/reject ({ reason } → AiSuggestionState; 404 neaktuální návrh)
 POST /api/games/:name/scenes/:id/context-scenes  (AI vybere předchozí scény relevantní pro scénu; → { scenes, raw }; neukládá; 400 bez předchozích scén se shrnutím)
+POST /api/games/:name/scenes/:id/image-prompt  ({ request, includeCurrentSummary, includePreviousSummary } → { prompt }; prompt pro Midjourney; neukládá)
 GET  /api/games/:name/scenes/:id/director        (→ DirectorState { pulse, brief: NarrativeBrief | null, event: DirectorEvent | null })
 POST /api/games/:name/scenes/:id/director/brief  ({ seed?, resolve?: { outcome } } → NarrativeBrief; nahradí brief scény, persistováno)
 PATCH /api/games/:name/scenes/:id/director/brief (BriefPatch – ruční úpravy hráče; → NarrativeBrief; 404 bez briefu)
@@ -546,6 +564,13 @@ GET  /vault/*  (statické soubory z aktuálně otevřené složky s hrami)
   temperature 0) pošle modelu postavy/název/popis/lokaci scény + shrnutí všech předchozích scén a čeká seznam id (`parseSelectedScenes`,
   fallback na názvy). Route `POST …/scenes/:id/context-scenes` → `{ scenes: názvy, raw }`, nic neukládá. FE `SceneModal`: sekce
   „Kontext pro AI vypravěče“ – chipy s ✕,   select „＋ přidat scénu…“, tlačítko „🤖 Vybrat (znovu) pomocí AI“ nahradí seznam; uloží se s „Uložit“.
+- **Prompt pro obrázek (Midjourney)** – 🎨 v `SceneBar` → `ImagePromptModal`: zadání česky + zaškrtávátka „shrnutí aktuální scény“
+  (vypnuté bez shrnutí) a „shrnutí předchozí scény“ (`previousSceneWithSummary` ze shared = nejbližší dřívější scéna s neprázdným
+  shrnutím, prázdné přeskočí; výchozí zaškrtnuté jen když aktuální scéna shrnutí nemá). `POST …/scenes/:id/image-prompt`
+  (`ImagePromptRequestSchema`) → `ai/imagePrompt.ts#generateImagePrompt` (použití `image-prompt`, prompt `prompts/image-prompt.md`,
+  `AI_IMAGE_PROMPT_PATH`, temperature 0.7, `cleanImagePrompt` sundá ``` a uvozovky) → `{ prompt }`, nic neukládá.
+  FE: „🎨 Vygenerovat do schránky 📋“ (`navigator.clipboard.writeText`, při selhání hláška) / „Jen vygenerovat“; výsledek
+  v upravitelném poli s „📋 Kopírovat“; zadání se pamatuje ve `StoryEditor` mezi otevřeními. Midjourney nemá API → jen schránka.
 
 ### Director v1 – režie beatu (`solo-rpg-be/src/director/`, FE `DirectorPanel`) – jen scény s `aiMode === 'advanced'`
 - **Viditelný krok před psaním AI:** 🤖 bez briefu → `POST …/director/brief` a panel „🎬 Režie“ pod scénou (hráč může přehodit
