@@ -33,6 +33,9 @@ import type {
   ImagePromptResponse,
   ProseImage,
   ProseImageDeleteResponse,
+  ProseSound,
+  ProseSoundDeleteResponse,
+  SoundKind,
   SceneInput,
   SceneMeta,
   SceneProse,
@@ -244,6 +247,42 @@ export async function replaceProseImage(game: string, imagePath: string, file: F
 /** Smaže obrázek z knihovny i všechny odkazy na něj v kampani; vrátí počet odstraněných odkazů */
 export const deleteProseImage = (game: string, imagePath: string) =>
   request<ProseImageDeleteResponse>('DELETE', `${gamePath(game)}/prose-images/${encodeURIComponent(assetIdFromPath(imagePath))}`).then(r => r.removedReferences)
+
+// ---------- knihovna zvuků prózy (per kampaň) ----------
+
+export const listProseSounds = (game: string) => request<ProseSound[]>('GET', `${gamePath(game)}/prose-sounds`)
+
+/** Nahraje zvuk do knihovny s danou kategorií; vrátí odkaz `assets/<id>.<ext>` */
+export async function uploadProseSound(game: string, file: File, kind: SoundKind): Promise<string> {
+  const form = new FormData()
+  // Kategorie musí jít před souborem – BE čte multipart sekvenčně
+  form.append('kind', kind)
+  form.append('file', file, file.name)
+  const result = await request<AssetResponse>('POST', `${gamePath(game)}/prose-sounds`, form)
+  bumpAssetVersion()
+  return result.path
+}
+
+/** Nahradí zvuk novým souborem (kategorie zůstane); BE přepíše odkazy ve všech textech. Vrátí nový odkaz. */
+export async function replaceProseSound(game: string, soundPath: string, file: File): Promise<string> {
+  const form = new FormData()
+  form.append('file', file, file.name)
+  const result = await request<AssetResponse>('PUT', `${gamePath(game)}/prose-sounds/${encodeURIComponent(assetIdFromPath(soundPath))}`, form)
+  bumpAssetVersion()
+  return result.path
+}
+
+/** Změní kategorii zvuku (v knihovně i ve všech ikonách v textech) */
+export const setProseSoundKind = (game: string, soundPath: string, kind: SoundKind) =>
+  request<void>('PATCH', `${gamePath(game)}/prose-sounds/${encodeURIComponent(assetIdFromPath(soundPath))}`, { kind })
+
+/** Přejmenuje zvuk v knihovně – jen zobrazovaný název, uložený soubor se nemění */
+export const renameProseSound = (game: string, soundPath: string, name: string) =>
+  request<void>('PATCH', `${gamePath(game)}/prose-sounds/${encodeURIComponent(assetIdFromPath(soundPath))}`, { name })
+
+/** Smaže zvuk z knihovny i všechny ikony s ním v kampani; vrátí počet odstraněných odkazů */
+export const deleteProseSound = (game: string, soundPath: string) =>
+  request<ProseSoundDeleteResponse>('DELETE', `${gamePath(game)}/prose-sounds/${encodeURIComponent(assetIdFromPath(soundPath))}`).then(r => r.removedReferences)
 
 /** Id assetu z jeho veřejné cesty `assets/<id><ext>` */
 function assetIdFromPath(imagePath: string): string {

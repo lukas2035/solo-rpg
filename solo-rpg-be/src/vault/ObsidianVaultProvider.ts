@@ -43,6 +43,7 @@ import {
   type NoteInput,
   type ProseDoc,
   type ProseImage,
+  type ProseSound,
   type Quest,
   type QuestInput,
   type QuestObjective,
@@ -85,6 +86,7 @@ import {
   ensureDir,
   exists,
   imageExtension,
+  audioExtension,
   listFiles,
   readTextIfExists,
   removeIfExists,
@@ -121,6 +123,8 @@ const NOTE_DIR = 'notes'
 /** Obrázky v textu prózy a textury pod ní */
 const ILLUSTRATION_DIR = 'illustrations'
 const TEXTURE_DIR = 'textures'
+/** Zvuky z textu prózy (namluvený příběh, ambientní zvuky) */
+const SOUND_DIR = 'sounds'
 /** Odděluje markdown popis scény (před) od záznamů příběhu (za) */
 const ENTRIES_MARKER = /<!--\s*entries\s*-->/
 /** Odděluje popis scény (před) od jejího shrnutí děje (za); leží před `<!-- entries -->` */
@@ -1007,10 +1011,17 @@ export class ObsidianVaultProvider implements StorageProvider {
 
   async saveAsset(name: string, asset: AssetInput): Promise<string> {
     const dir = await this.requireGameDir(name)
-    const ext = imageExtension(asset.filename, asset.mimeType)
+    const sound = asset.kind === 'narration' || asset.kind === 'ambient'
+    const ext = sound ? audioExtension(asset.filename, asset.mimeType) : imageExtension(asset.filename, asset.mimeType)
     let relPath: string
 
     switch (asset.kind) {
+      case 'narration':
+      case 'ambient': {
+        const original = safeFileName(path.basename(asset.filename, path.extname(asset.filename)), 'zvuk')
+        relPath = await this.uniquePath(dir, SOUND_DIR, original, ext)
+        break
+      }
       case 'portrait': {
         const base = safeFileName(asset.ownerName ?? '', 'postava')
         relPath = `${PORTRAIT_DIR}/${base}${ext}`
@@ -1077,6 +1088,27 @@ export class ObsidianVaultProvider implements StorageProvider {
 
   async deleteProseImage(): Promise<number> {
     throw new ValidationError('Knihovna obrázků není v Obsidian vaultu podporována.')
+  }
+
+  // Knihovna zvuků také (zvuky se do vaultu jen exportují)
+  async listProseSounds(): Promise<ProseSound[]> {
+    return []
+  }
+
+  async setProseSoundKind(): Promise<void> {
+    throw new ValidationError('Knihovna zvuků není v Obsidian vaultu podporována.')
+  }
+
+  async renameProseSound(): Promise<void> {
+    throw new ValidationError('Knihovna zvuků není v Obsidian vaultu podporována.')
+  }
+
+  async replaceProseSound(): Promise<string> {
+    throw new ValidationError('Knihovna zvuků není v Obsidian vaultu podporována.')
+  }
+
+  async deleteProseSound(): Promise<number> {
+    throw new ValidationError('Knihovna zvuků není v Obsidian vaultu podporována.')
   }
 
   private async removeSiblingsWithOtherExt(folder: string, base: string, keepExt: string): Promise<void> {

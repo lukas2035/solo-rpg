@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import type { GameDetail, ProseDoc, ProseNode, StoryEntry } from '@solo-rpg/shared'
+import { proseAudioAttrs, type GameDetail, type ProseDoc, type ProseNode, type StoryEntry } from '@solo-rpg/shared'
 import { ObsidianVaultProvider } from '../vault/ObsidianVaultProvider.js'
 import type { StorageProvider } from '../vault/StorageProvider.js'
 import { ASSET_PATH_PREFIX, type PostgresProvider } from './PostgresProvider.js'
@@ -129,14 +129,22 @@ export class ObsidianExporter {
     })
   }
 
-  /** Zkopíruje obrázky z textu prózy do vaultu a přepíše jejich `src` na nové cesty (nenalezené vynechá) */
+  /** Zkopíruje obrázky a zvuky z textu prózy do vaultu a přepíše jejich `src` na nové cesty (nenalezené vynechá) */
   private async copyProseImages(doc: ProseDoc, sourceName: string, target: StorageProvider, game: string, ownerName: string): Promise<ProseDoc> {
+    // Zvuk vložený na víc místech textu se kopíruje jen jednou
+    const sounds = new Map<string, string | null>()
     const walk = async (node: ProseNode): Promise<ProseNode | null> => {
       if (node.type === 'image') {
         const src = typeof node.attrs?.src === 'string' ? node.attrs.src : null
         const copied = await this.copyImage(sourceName, src, target, game, 'illustration', ownerName)
         if (!copied) return null
         return { ...node, attrs: { ...node.attrs, src: copied } }
+      }
+      const audio = proseAudioAttrs(node)
+      if (audio) {
+        if (!sounds.has(audio.src)) sounds.set(audio.src, await this.copyImage(sourceName, audio.src, target, game, audio.kind, ownerName, audio.title || undefined))
+        const copied = sounds.get(audio.src)
+        return copied ? { ...node, attrs: { ...node.attrs, src: copied } } : null
       }
       if (!node.content) return node
       const content: ProseNode[] = []
@@ -154,7 +162,7 @@ export class ObsidianExporter {
     return { ...doc, content }
   }
 
-  /** Lokální asset zkopíruje do vaultu a vrátí novou cestu; vzdálené URL a null projdou beze změny */
+  /** Lokální asset zkopíruje do vaultu a vrátí novou cestu; vzdálené URL a null projdou beze změny. `filename` = název souboru ve vaultu */
   private async copyImage(
     sourceName: string,
     ref: string | null,
@@ -162,12 +170,15 @@ export class ObsidianExporter {
     game: string,
     kind: Parameters<StorageProvider['saveAsset']>[1]['kind'],
     ownerName: string,
+    filename?: string,
   ): Promise<string | null> {
     if (!ref || !ref.startsWith(ASSET_PATH_PREFIX)) return ref
-    const asset = await this.source.getAsset(sourceName, ref.slice(ASSET_PATH_PREFIX.length))
+    const file = ref.slice(ASSET_PATH_PREFIX.length)
+    const asset = await this.source.getAsset(sourceName, file)
     if (!asset) return null
     const data = await readAll(await this.assetStore.get(asset.storageKey))
-    return target.saveAsset(game, { kind, ownerName, filename: ref.slice(ASSET_PATH_PREFIX.length), mimeType: asset.mime, data })
+    const ext = path.extname(file)
+    return target.saveAsset(game, { kind, ownerName, filename: filename ? `${filename}${ext}` : file, mimeType: asset.mime, data })
   }
 }
 

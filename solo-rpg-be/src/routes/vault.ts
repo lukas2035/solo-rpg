@@ -53,18 +53,50 @@ export async function registerVaultRoutes(app: FastifyInstance, vault: VaultMana
     return { path } satisfies PickResponse
   })
 
-  // ---------- obrázky her: /vault/<Hra>/assets/<id>.<ext> (cesta `ImageRef` vrácená ze `saveAsset`) ----------
+  // ---------- obrázky a zvuky her: /vault/<Hra>/assets/<id>.<ext> (cesta vrácená ze `saveAsset`) ----------
 
   app.get('/vault/:game/assets/:file', async (request, reply) => {
     const { game, file } = request.params as { game: string; file: string }
     const asset = await deps.storage.getAsset(game, file)
-    if (!asset) return reply.code(404).send({ error: 'Obrázek neexistuje.' })
-    const stream = await deps.assetStore.get(asset.storageKey)
+    if (!asset) return reply.code(404).send({ error: 'Soubor neexistuje.' })
     // Obsah je určený hashem – klient může cachovat dlouho
-    return reply
+    reply
       .header('content-type', asset.mime)
-      .header('content-length', String(asset.size))
+      .header('accept-ranges', 'bytes')
       .header('cache-control', 'public, max-age=31536000, immutable')
-      .send(stream)
+    // Posun v nahrávce: prohlížeč si řekne o úsek souboru (`Range: bytes=start-end`) a čeká 206
+    const range = parseByteRange(request.headers.range, asset.size)
+    if (range === 'invalid') return reply.code(416).header('content-range', `bytes */${asset.size}`).send()
+    if (range) {
+      const stream = await deps.assetStore.get(asset.storageKey, range)
+      return reply
+        .code(206)
+        .header('content-range', `bytes ${range.start}-${range.end}/${asset.size}`)
+        .header('content-length', String(range.end - range.start + 1))
+        .send(stream)
+    }
+    const stream = await deps.assetStore.get(asset.storageKey)
+    return reply.header('content-length', String(asset.size)).send(stream)
   })
+}
+
+/**
+ * Hlavička `Range` pro jeden úsek (`bytes=start-end`, `bytes=start-`, `bytes=-suffix`); více úseků se nepodporuje
+ * (vrátí se celý soubor). undefined = celý soubor, 'invalid' = úsek mimo soubor (416).
+ */
+export function parseByteRange(header: string | undefined, size: number): { start: number; end: number } | 'invalid' | undefined {
+  const m = header?.trim().match(/^bytes=(\d*)-(\d*)$/)
+  if (!m || (!m[1] && !m[2])) return undefined
+  let start: number
+  let end: number
+  if (!m[1]) {
+    // Posledních N bajtů
+    start = Math.max(0, size - Number(m[2]))
+    end = size - 1
+  } else {
+    start = Number(m[1])
+    end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1
+  }
+  if (start >= size || start > end) return 'invalid'
+  return { start, end }
 }

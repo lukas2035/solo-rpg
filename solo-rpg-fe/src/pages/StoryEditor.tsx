@@ -8,6 +8,7 @@ import CharacterBar from '../components/CharacterBar'
 import StoryPanel from '../components/StoryPanel'
 import InputArea from '../components/InputArea'
 import ProseEditor from '../components/ProseEditor'
+import AudioPlayerWindow from '../components/AudioPlayerWindow'
 import PortraitModal from '../components/PortraitModal'
 import FloatingPortrait from '../components/FloatingPortrait'
 import FloatingWindow from '../components/FloatingWindow'
@@ -1496,10 +1497,11 @@ export default function StoryEditor() {
       for (const [i, scene] of missing.entries()) {
         setBulkSummary({ done: i, total: missing.length, title: scene.title })
         try {
-          const { summary, quests: proposed } = await api.summarizeScene(gameName, scene.id)
-          const saved = await api.updateScene(gameName, scene.id, { title: scene.title, summary })
+          const { summary, title, quests: proposed } = await api.summarizeScene(gameName, scene.id)
+          // Scéna s výchozím názvem „Scéna N“ dostane název z nadpisu H1 prózy / od AI
+          const saved = await api.updateScene(gameName, scene.id, { title: title ?? scene.title, summary })
           setScenes(prev => prev.map(s => (s.id === saved.id ? saved : s)))
-          addQuestProposals(proposed, scene.title)
+          addQuestProposals(proposed, saved.title)
           filled++
         } catch (error) {
           // 400 = scéna bez záznamů; 503 (bez klíče) nemá smysl zkoušet dál
@@ -2037,6 +2039,7 @@ export default function StoryEditor() {
               imageIcons={preferences.interactiveProseImageIcons}
               shownImage={interactiveViewImage}
               onImageIconsChange={icons => setPreferences(prev => ({ ...prev, interactiveProseImageIcons: icons }))}
+              soundsEnabled
               className={interactiveView ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : undefined}
             />
           ) : (
@@ -2549,7 +2552,7 @@ export default function StoryEditor() {
           required={scenes.length === 0}
           onSubmit={handleSceneSubmit}
           onCreateCharacter={createCharacterFromSceneModal}
-          onSummarize={editingScene ? () => api.summarizeScene(gameName, editingScene.id).then(r => { addQuestProposals(r.quests, editingScene.title); return r.summary }) : undefined}
+          onSummarize={editingScene ? () => api.summarizeScene(gameName, editingScene.id).then(r => { addQuestProposals(r.quests, r.title ?? editingScene.title); return r }) : undefined}
           onSuggestContextScenes={editingScene ? () => api.suggestContextScenes(gameName, editingScene.id).then(r => r.scenes) : undefined}
           onDelete={editingScene ? () => deleteScene(editingScene.id) : undefined}
           onClose={() => setSceneModal(null)}
@@ -2590,6 +2593,8 @@ export default function StoryEditor() {
           onClose={() => setSceneBackgroundOpen(false)}
         />
       ))}
+      {/* Přehrávač zvuků z prózy – mimo editor, aby hrál dál i po přepnutí scény */}
+      <AudioPlayerWindow game={gameName} />
     </div>
   )
 }

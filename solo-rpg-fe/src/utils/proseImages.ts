@@ -1,5 +1,5 @@
-/** Řádek markdownu, který je jen obrázek `![alt](src)` */
-const IMAGE_LINE = /^!\[[^\]]*\]\(([^)\s]+)[^)]*\)$/
+/** Řádek markdownu, který je jen obrázek `![alt](src)` – nebo zvuk (za odkazem HTML komentář `<!-- sound … -->`) */
+const IMAGE_LINE = /^!\[[^\]]*\]\(([^)\s]+)[^)]*\)(?:\s*<!--[^>]*-->)?$/
 
 /** Všechny `![…](src)` v markdownu (odkazy na obrázky, bez duplicit, v pořadí výskytu) */
 export function imageSrcs(markdown: string): string[] {
@@ -21,7 +21,7 @@ function similarity(a: Set<string>, b: Set<string>): number {
 }
 
 /**
- * Pojistka pro úpravu textu AI: obrázky, které byly v původním úseku, ale model je ve výsledku vynechal,
+ * Pojistka pro úpravu textu AI: obrázky (i ikonky zvuků), které byly v původním úseku, ale model je ve výsledku vynechal,
  * vrátí zpět. Každý chybějící obrázek se vloží za ten blok výsledku, který je nejpodobnější bloku stojícímu
  * před obrázkem v originálu (obrázek na začátku úseku jde na začátek). Bloky = části oddělené prázdným řádkem.
  */

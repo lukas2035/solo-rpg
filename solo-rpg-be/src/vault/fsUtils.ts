@@ -82,3 +82,36 @@ export function imageExtension(filename: string, mimeType?: string): string {
   if (mimeType && MIME_EXT[mimeType.toLowerCase()]) return MIME_EXT[mimeType.toLowerCase()]
   return '.png'
 }
+
+const AUDIO_MIME_EXT: Record<string, string> = {
+  'audio/mpeg': '.mp3',
+  'audio/mp3': '.mp3',
+  'audio/ogg': '.ogg',
+  'audio/opus': '.opus',
+  'audio/wav': '.wav',
+  'audio/x-wav': '.wav',
+  'audio/wave': '.wav',
+  'audio/mp4': '.m4a',
+  'audio/x-m4a': '.m4a',
+  'audio/aac': '.aac',
+  'audio/flac': '.flac',
+  'audio/x-flac': '.flac',
+  'audio/webm': '.webm',
+}
+
+/** Přípony zvukových souborů, které knihovna zvuků přijímá */
+export const AUDIO_FILE_PATTERN = /\.(mp3|ogg|oga|opus|wav|m4a|aac|flac|webm)$/i
+
+export function audioExtension(filename: string, mimeType?: string): string {
+  const fromName = path.extname(filename).toLowerCase()
+  if (AUDIO_FILE_PATTERN.test(fromName)) return fromName === '.oga' ? '.ogg' : fromName
+  if (mimeType && AUDIO_MIME_EXT[mimeType.toLowerCase()]) return AUDIO_MIME_EXT[mimeType.toLowerCase()]
+  return '.mp3'
+}
+
+/** MIME typ zvuku podle přípony (prohlížeče posílají u některých souborů prázdný nebo obecný typ) */
+export function audioMimeType(ext: string, mimeType?: string): string {
+  if (mimeType?.toLowerCase().startsWith('audio/')) return mimeType
+  const byExt: Record<string, string> = { '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.flac': 'audio/flac', '.webm': 'audio/webm' }
+  return byExt[ext] ?? 'audio/mpeg'
+}

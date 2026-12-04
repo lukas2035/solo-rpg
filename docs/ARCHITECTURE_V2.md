@@ -135,6 +135,11 @@ scene_documents ( scene_id PK, game_id, doc jsonb, updated_at )  -- próza: text
     (ilustrace v textu, pozadí stránky prózy, obrázky = pozadí hraných scén):
     `GET/PUT/DELETE /api/games/:game/prose-images[/:asset]` (nahrazení přemapuje odkazy ve scénách i dokumentech, smazání je odstraní);
   v Obsidian vaultu není knihovna podporována. Do Obsidian vaultu se próza exportuje jednosměrně jako markdown (`vault/proseMarkdown.ts`).
+  Knihovna zvuků je per kampaň nad `assets` kind `narration`/`ambient` (soubory v `AssetStore` jako obrázky, ne v DB):
+    `GET/POST/PUT/PATCH/DELETE /api/games/:game/prose-sounds[/:asset]` (POST multipart `kind` + soubory, limit 300 MB; PATCH mění druh
+    i u ikonek v textech, `name` přejmenuje jen zobrazovaný název v knihovně – `original_name`, soubor ani ikonky se nemění). Assety se servírují s podporou HTTP Range (přetáčení). V próze je zvuk blokový uzel `audio`
+    (`ProseAudioAttrs`: src, kind, title, volitelný úsek start/end v sekundách), v markdownu `![🔊 název](cesta) <!-- sound kind="…" start="…" end="…" -->`;
+    export do vaultu kopíruje soubory do `sounds/`.
   API: `GET/PUT /api/games/:game/scenes/:scene/prose`.
   AI v editoru: `POST …/prose/ai` (`ai/proseAi.ts`) ve dvou režimech. `continue` (prompt `prompts/prose-prompt.md`) dostane
   pokyn autora + celý dosavadní text bez obrázků (ořez zepředu na `AI_TRANSCRIPT_TOKENS`) a vrátí markdown, který FE připíše

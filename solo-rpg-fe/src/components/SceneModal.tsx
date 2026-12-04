@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Note, SceneMeta, SceneMode, StoryLocation } from '@solo-rpg/shared'
-import { DEFAULT_PROSE_BACKGROUND } from '@solo-rpg/shared'
+import { DEFAULT_PROSE_BACKGROUND, isDefaultSceneTitle } from '@solo-rpg/shared'
 import ProseBackgroundModal, { type ProseBackgroundDraft } from './ProseBackgroundModal'
 import CharacterPicker from './CharacterPicker'
 import type { CharacterOption } from '../utils/characterOptions'
@@ -70,8 +70,11 @@ interface SceneModalProps {
   onSubmit: (values: SceneFormValues) => Promise<void>
   /** Vytvoří novou postavu hry (z výběru postav); vrátí ji pro výběr */
   onCreateCharacter?: (values: CharacterFormValues) => Promise<SceneCharacterOption>
-  /** Nechá AI shrnout děj scény (jen u existující scény); vrací markdown shrnutí, které se vloží do pole */
-  onSummarize?: () => Promise<string>
+  /**
+   * Nechá AI shrnout děj scény (jen u existující scény); shrnutí se vloží do pole. `title` (nový název místo výchozího
+   * „Scéna N“) se předvyplní, pokud má pole názvu pořád výchozí hodnotu – uloží se až tlačítkem Uložit.
+   */
+  onSummarize?: () => Promise<{ summary: string; title: string | null }>
   /** Nechá AI vybrat předchozí scény relevantní pro tuto scénu (jen u existující scény); vrací názvy scén */
   onSuggestContextScenes?: () => Promise<string[]>
   onDelete?: () => Promise<void>
@@ -146,7 +149,12 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
     setSummarizing(true)
     setError(null)
     try {
-      setSummary(await onSummarize())
+      const result = await onSummarize()
+      setSummary(result.summary)
+      if (result.title) {
+        const proposed = result.title
+        setTitle(current => (isDefaultSceneTitle(current) ? proposed : current))
+      }
     } catch (err) {
       setError(err instanceof Error ? `AI shrnutí selhalo: ${err.message}` : 'AI shrnutí selhalo.')
     } finally {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ProseDoc } from '@solo-rpg/shared'
+import { parseProseAudioMarkdown, type ProseDoc } from '@solo-rpg/shared'
 import { proseDocToMarkdown } from '../src/vault/proseMarkdown.js'
 
 describe('proseDocToMarkdown', () => {
@@ -56,5 +56,18 @@ describe('proseDocToMarkdown', () => {
   it('prázdný dokument dá prázdný řetězec', () => {
     expect(proseDocToMarkdown({ type: 'doc', content: [{ type: 'paragraph' }] })).toBe('\n')
     expect(proseDocToMarkdown({ type: 'doc' })).toBe('')
+  })
+
+  it('zvuk zapíše jako vložení s druhem a úsekem v komentáři; zpět se načte stejně, bez resolveru se vynechá', () => {
+    const audio = { src: 'assets/příběh 1.mp3', kind: 'ambient', title: 'Déšť [noc]', start: 12.5, end: 80 } as const
+    const doc: ProseDoc = { type: 'doc', content: [{ type: 'audio', attrs: audio }, { type: 'audio', attrs: { src: 'assets/b.mp3', kind: 'narration', title: '', start: null, end: null } }] }
+    const markdown = proseDocToMarkdown(doc)
+    expect(markdown).toBe('![🔊 Déšť  noc](assets/p%C5%99%C3%ADb%C4%9Bh%201.mp3) <!-- sound kind="ambient" start="12.5" end="80" -->\n\n![🔊](assets/b.mp3) <!-- sound kind="narration" -->\n')
+    expect(markdown.trim().split('\n\n').map(parseProseAudioMarkdown)).toEqual([
+      { ...audio, title: 'Déšť  noc' },
+      { src: 'assets/b.mp3', kind: 'narration', title: '', start: null, end: null },
+    ])
+    expect(parseProseAudioMarkdown('![obrázek](assets/a.png)')).toBeNull()
+    expect(proseDocToMarkdown(doc, () => null)).toBe('')
   })
 })

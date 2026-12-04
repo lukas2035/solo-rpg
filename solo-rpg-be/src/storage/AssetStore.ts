@@ -5,13 +5,14 @@ import path from 'node:path'
 import type { Readable } from 'node:stream'
 
 /**
- * Úložiště binárních assetů (obrázky). Rozhraní je tvarované podle S3 (docs/ARCHITECTURE_V2.md §2.3):
+ * Úložiště binárních assetů (obrázky, zvuky). Rozhraní je tvarované podle S3 (docs/ARCHITECTURE_V2.md §2.3):
  * klíč je neměnný content hash, žádné přejmenování, žádný výpis – seznam drží DB (tabulka `assets`).
  * Dnes `FsAssetStore` (složka na disku), v cloudu `S3AssetStore` (R2) se stejnými testy.
  */
 export interface AssetStore {
   put(key: string, body: Buffer, meta: { contentType: string }): Promise<void>
-  get(key: string): Promise<Readable>
+  /** Obsah assetu; `range` = jen bajty `start`..`end` včetně (HTTP Range – posun v nahrávce; S3 GetObject Range umí totéž) */
+  get(key: string, range?: { start: number; end: number }): Promise<Readable>
   head(key: string): Promise<{ size: number } | null>
   delete(key: string): Promise<void>
 }
@@ -48,10 +49,10 @@ export class FsAssetStore implements AssetStore {
     await fs.rename(tmp, target)
   }
 
-  async get(key: string): Promise<Readable> {
+  async get(key: string, range?: { start: number; end: number }): Promise<Readable> {
     const target = this.resolve(key)
     await fs.access(target)
-    return createReadStream(target)
+    return createReadStream(target, range)
   }
 
   async head(key: string): Promise<{ size: number } | null> {

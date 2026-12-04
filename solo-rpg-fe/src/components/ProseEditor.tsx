@@ -6,7 +6,7 @@ import { Placeholder } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
 import { TableKit } from '@tiptap/extension-table'
 import Highlight from '@tiptap/extension-highlight'
-import { importedTablesToNodes, type ImageRef, type ProseAiRequest, type ProseBackground, type ProseDoc, type ProseFont, type ProseFontPreset, type ProseImageLayout, type ProsePromptEntry, type SceneCorrectionRequest, type SceneCorrectionResponse } from '@solo-rpg/shared'
+import { importedTablesToNodes, PROSE_AUDIO_NODE, type ImageRef, type ProseAiRequest, type ProseBackground, type ProseDoc, type ProseFont, type ProseFontPreset, type ProseImageLayout, type ProsePromptEntry, type ProseSound, type SceneCorrectionRequest, type SceneCorrectionResponse } from '@solo-rpg/shared'
 import { assetUrl, useAssetVersion } from '../utils/api'
 import { proseBackgroundStyle, proseFontStyle } from '../utils/proseStyle'
 import ProseAiModal, { type ProseAiDraft, type ProseRewriteTarget } from './ProseAiModal'
@@ -14,6 +14,9 @@ import ProseCorrectionModal from './ProseCorrectionModal'
 import ProseBackgroundModal, { type ProseBackgroundDraft } from './ProseBackgroundModal'
 import ProseFontModal from './ProseFontModal'
 import ProseImageLibraryModal from './ProseImageLibraryModal'
+import ProseSoundLibraryModal from './ProseSoundLibraryModal'
+import { ProseAudio } from '../utils/proseAudioNode'
+import { ProseAudioContext, soundTitle } from '../utils/proseAudio'
 import FloatingPortrait from './FloatingPortrait'
 import PortraitModal from './PortraitModal'
 import TableInsertModal, { type TableInsertSpec } from './TableInsertModal'
@@ -89,6 +92,11 @@ interface ProseEditorProps {
   onImageIconsChange?: (icons: boolean) => void
   /** URL obrázku právě zobrazeného vlevo v interaktivním pohledu – v režimu ikonek je jeho ikonka v rámečku */
   shownImage?: string | null
+  /**
+   * Zvuky v textu: tlačítka pro vložení zvuku z knihovny a správu knihovny zvuků (zatím jen próza scén).
+   * Bez toho se tlačítka skryjí; už vložené ikonky zvuků se ale zobrazují a přehrávají vždy.
+   */
+  soundsEnabled?: boolean
 }
 
 /** Úsek dokumentu k přepracování AI: pozice v ProseMirroru + markdown úseku a textu kolem (kontext pro model) */
@@ -120,19 +128,19 @@ interface ProseCorrectionState {
 }
 
 /** Bloky, které korektor nedostane (nemají text k opravě, nebo by je markdown mohl rozbít) */
-const CORRECTION_SKIPPED_NODES = new Set(['image', 'table', 'horizontalRule', 'codeBlock'])
+const CORRECTION_SKIPPED_NODES = new Set(['image', 'table', 'horizontalRule', 'codeBlock', PROSE_AUDIO_NODE])
 
-/** Textové bloky nejvyšší úrovně dokumentu pro korekci (bez obrázků, tabulek a prázdných odstavců) */
+/** Textové bloky nejvyšší úrovně dokumentu pro korekci (bez obrázků, zvuků, tabulek a prázdných odstavců) */
 function captureCorrectionBlocks(ed: Editor): CorrectionBlockRange[] {
   const blocks: CorrectionBlockRange[] = []
   let segment = 0
   ed.state.doc.forEach((node, offset) => {
     let hasImage = false
     node.descendants(child => {
-      if (child.type.name === 'image') hasImage = true
+      if (child.type.name === 'image' || child.type.name === PROSE_AUDIO_NODE) hasImage = true
       return !hasImage
     })
-    // Obrázek, tabulka… přeruší souvislý úsek textu (prázdný odstavec ne)
+    // Obrázek, zvuk, tabulka… přeruší souvislý úsek textu (prázdný odstavec ne)
     if (CORRECTION_SKIPPED_NODES.has(node.type.name) || hasImage) {
       if (blocks.at(-1)?.segment === segment) segment++
       return
@@ -393,7 +401,7 @@ const HIGHLIGHT_COLORS: { value: string; title: string }[] = [
 ]
 const HIGHLIGHT_COLOR_KEY = 'prose.highlightColor'
 
-export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, onCorrect, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick, onVisibleImageChange, imageIcons = false, onImageIconsChange, shownImage = null }: ProseEditorProps) {
+export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, onCorrect, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick, onVisibleImageChange, imageIcons = false, onImageIconsChange, shownImage = null, soundsEnabled = false }: ProseEditorProps) {
   const version = useAssetVersion()
   const [status, setStatus] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved')
   const [uploading, setUploading] = useState(0)
@@ -401,6 +409,8 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
   const [backgroundOpen, setBackgroundOpen] = useState(false)
   const [fontOpen, setFontOpen] = useState(false)
   const [library, setLibrary] = useState<'insert' | 'browse' | null>(null)
+  // Knihovna zvuků: `insert` = výběr zvuku k vložení do textu, `browse` = správa
+  const [soundLibrary, setSoundLibrary] = useState<'insert' | 'browse' | null>(null)
   // Tabulky: dialog před vložením + kontextová nabídka (pravé tlačítko nad tabulkou)
   const [tableOpen, setTableOpen] = useState(false)
   const [tableMenu, setTableMenu] = useState<{ x: number; y: number } | null>(null)
@@ -493,6 +503,8 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
     extensions: [
       StarterKit.configure({ link: false }),
       ProseImage,
+      // Ikonky zvuků – registrované vždy, aby dokument (i poznámky) zvuky při uložení neztratil
+      ProseAudio,
       // Tabulky (řádky, sloupce, záhlaví, změna šířky sloupců tažením); Tab v poslední buňce přidá řádek
       TableKit.configure({ table: { resizable: true, lastColumnResizable: false } }),
       // Zvýraznění textu (barva v atributu `color`); v markdownu „==text==“
@@ -840,6 +852,17 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
     if (editor && path) editor.chain().focus().insertContent({ type: 'image', attrs: { src: path, layout: 'full' } }).run()
   }
 
+  /** Vloží do textu ikonku zvuku z knihovny (popisek = název souboru, celá nahrávka; úsek jde nastavit přes ✎) */
+  const insertSound = (sound: ProseSound) => {
+    setSoundLibrary(null)
+    editor?.chain().focus().insertContent({
+      type: PROSE_AUDIO_NODE,
+      attrs: { src: sound.path, kind: sound.kind, title: soundTitle(sound.name), start: null, end: null },
+    }).run()
+  }
+
+  const audioContext = useMemo(() => ({ game }), [game])
+
   /** Po změně knihovny: odkazy v dokumentu se mohly změnit na BE → rozpracované změny uložit a nechat rodiče znovu načíst */
   const handleLibraryChanged = async () => {
     const ed = editorRef.current
@@ -960,6 +983,11 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
         <span className="w-px h-5 bg-white/20 mx-1" />
         <button type="button" title="Vložit nový obrázek (nebo přetáhni / vlož ze schránky)" onClick={pickImage} className={toolButton}>🖼 Obrázek</button>
         <button type="button" title="Vložit obrázek z knihovny kampaně" disabled={doc === undefined} onClick={() => setLibrary('insert')} className={toolButton}>📚 Z knihovny</button>
+        {soundsEnabled && (
+          <button type="button" title="Vložit do textu ikonku zvuku z knihovny zvuků (kliknutím na ni se zvuk přehraje)" disabled={doc === undefined} onClick={() => setSoundLibrary('insert')} className={toolButton}>
+            🔊 Zvuk
+          </button>
+        )}
         {onGenerateAi && (
           <>
             <span className="w-px h-5 bg-white/20 mx-1" />
@@ -999,6 +1027,11 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
         <button type="button" title="Knihovna obrázků kampaně: náhledy, nahrazení, mazání" onClick={() => setLibrary('browse')} className={toolButton}>
           🗂 Knihovna
         </button>
+        {soundsEnabled && (
+          <button type="button" title="Knihovna zvuků kampaně: nahrání (namluvený příběh / ambient), přehrání, nahrazení, mazání" onClick={() => setSoundLibrary('browse')} className={toolButton}>
+            🎧 Zvuky
+          </button>
+        )}
         {speakers && (
           <button
             type="button"
@@ -1045,7 +1078,9 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
       >
         <div className="min-h-full cursor-text" onClick={e => { if (e.target === e.currentTarget) editor?.commands.focus('end') }}>
           <ProseImageContext.Provider value={imageContext}>
-            <EditorContent editor={editor} className="min-h-full" />
+            <ProseAudioContext.Provider value={audioContext}>
+              <EditorContent editor={editor} className="min-h-full" />
+            </ProseAudioContext.Provider>
           </ProseImageContext.Provider>
         </div>
       </div>
@@ -1103,6 +1138,14 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
           onSelect={library === 'insert' ? insertFromLibrary : undefined}
           onChanged={handleLibraryChanged}
           onClose={() => setLibrary(null)}
+        />
+      )}
+      {soundLibrary && (
+        <ProseSoundLibraryModal
+          game={game}
+          onSelect={soundLibrary === 'insert' ? insertSound : undefined}
+          onChanged={handleLibraryChanged}
+          onClose={() => setSoundLibrary(null)}
         />
       )}
 

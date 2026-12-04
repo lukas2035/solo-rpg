@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import {
   AssetFromUrlRequestSchema,
@@ -30,6 +30,8 @@ import {
   SceneCorrectionRequestSchema,
   ImagePromptRequestSchema,
   GameAiConfigSchema,
+  ProseSoundUpdateRequestSchema,
+  SoundKindSchema,
   isValidGameName,
 } from '@solo-rpg/shared'
 import type { GameAiConfig, SceneProse, NoteDoc, SessionDraftResponse, ProseAiResponse, AiSuggestion, AiSuggestionAcceptResponse, AiSuggestionState, DirectorState, NarrativeBrief, RulesPromptResponse, SceneContextSuggestionResponse, SceneCorrectionResponse, ImagePromptResponse } from '@solo-rpg/shared'
@@ -50,8 +52,11 @@ import { correctRewrite } from '../ai/correctionRewrite.js'
 import { suggestContextScenes } from '../ai/sceneContextScenes.js'
 import { buildRulesSection } from '../ai/rulesPrompt.js'
 import { importSceneTranscript } from '../vault/sceneImport.js'
+import { AUDIO_FILE_PATTERN } from '../vault/fsUtils.js'
 
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024
+/** Namluvený příběh může být dlouhý (hodina MP3 ve 128 kb/s ≈ 60 MB) */
+const MAX_SOUND_BYTES = 300 * 1024 * 1024
 const SSE_HEARTBEAT_MS = 25_000
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
@@ -297,6 +302,57 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
   app.delete('/api/games/:game/prose-images/:asset', async (request) => {
     const { game, asset } = AssetParams.parse(request.params)
     const removedReferences = await vault.storage.deleteProseImage(game, asset)
+    return { removedReferences }
+  })
+
+  // ---------- knihovna zvuků prózy ----------
+
+  /** Nahraný zvukový soubor z multipart požadavku (pole `kind` musí ve formuláři předcházet souboru) */
+  const readSound = async (request: FastifyRequest) => {
+    const file = await request.file({ limits: { fileSize: MAX_SOUND_BYTES } })
+    if (!file) throw new ValidationError('Chybí zvukový soubor.')
+    if (!file.mimetype.startsWith('audio/') && !AUDIO_FILE_PATTERN.test(file.filename)) {
+      throw new ValidationError('Soubor není zvuk (podporované: mp3, ogg, opus, wav, m4a, aac, flac, webm).')
+    }
+    const data = await file.toBuffer()
+    // Překročený limit: @fastify/multipart soubor jen ořízne
+    if (file.file.truncated) throw new ValidationError(`Zvuk je větší než ${MAX_SOUND_BYTES / 1024 / 1024} MB.`)
+    const field = file.fields.kind
+    const single = Array.isArray(field) ? field[0] : field
+    const kindValue = single && 'value' in single && typeof single.value === 'string' ? single.value : undefined
+    return { file, data, kind: kindValue === undefined ? undefined : SoundKindSchema.parse(kindValue) }
+  }
+
+  app.get('/api/games/:game/prose-sounds', async (request) => {
+    const { game } = GameParams.parse(request.params)
+    return vault.storage.listProseSounds(game)
+  })
+
+  app.post('/api/games/:game/prose-sounds', async (request) => {
+    const { game } = GameParams.parse(request.params)
+    const { file, data, kind } = await readSound(request)
+    const path = await vault.storage.saveAsset(game, { kind: kind ?? 'narration', filename: file.filename, mimeType: file.mimetype, data })
+    return { path }
+  })
+
+  app.put('/api/games/:game/prose-sounds/:asset', async (request) => {
+    const { game, asset } = AssetParams.parse(request.params)
+    const { file, data } = await readSound(request)
+    const path = await vault.storage.replaceProseSound(game, asset, { kind: 'narration', filename: file.filename, mimeType: file.mimetype, data })
+    return { path }
+  })
+
+  app.patch('/api/games/:game/prose-sounds/:asset', async (request, reply) => {
+    const { game, asset } = AssetParams.parse(request.params)
+    const { kind, name } = ProseSoundUpdateRequestSchema.parse(request.body)
+    if (name !== undefined) await vault.storage.renameProseSound(game, asset, name)
+    if (kind !== undefined) await vault.storage.setProseSoundKind(game, asset, kind)
+    return reply.code(204).send()
+  })
+
+  app.delete('/api/games/:game/prose-sounds/:asset', async (request) => {
+    const { game, asset } = AssetParams.parse(request.params)
+    const removedReferences = await vault.storage.deleteProseSound(game, asset)
     return { removedReferences }
   })
 

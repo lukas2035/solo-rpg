@@ -1,4 +1,4 @@
-import type { ProseDoc, ProseNode } from './index'
+import { PROSE_AUDIO_NODE, proseAudioAttrs, type ProseAudioAttrs, type ProseDoc, type ProseNode } from './index'
 
 /**
  * Převod dokumentu prózy (TipTap/ProseMirror JSON) na markdown – export do Obsidianu (BE), textový export hry
@@ -6,8 +6,36 @@ import type { ProseDoc, ProseNode } from './index'
  *
  * Jednosměrné: aplikace čte prózu z JSONu v DB, markdown slouží jen k čtení/zálohování ve vaultu.
  * Obrázek se zapíše jako `![alt](cesta)`; rozložení vedle textu nese HTML komentář za ním
- * (`<!-- layout="left" -->`), který Obsidian nezobrazí.
+ * (`<!-- layout="left" -->`), který Obsidian nezobrazí. Zvuk viz `proseAudioToMarkdown`.
  */
+
+/**
+ * Zvuk jako samostatný řádek `![🔊 popisek](cesta) <!-- sound kind="narration" start="12.5" end="80" -->` –
+ * Obsidian z vložení udělá přehrávač, komentář (druh a úsek nahrávky) nezobrazí. Stejný zápis používá editor
+ * při předávání textu AI, aby se zvuk po úpravě dal obnovit (`parseProseAudioMarkdown`).
+ */
+export function proseAudioToMarkdown(audio: ProseAudioAttrs): string {
+  const title = audio.title.replace(/[[\]\n]/g, ' ').trim()
+  const range = `${audio.start !== null ? ` start="${audio.start}"` : ''}${audio.end !== null ? ` end="${audio.end}"` : ''}`
+  return `![🔊${title ? ` ${title}` : ''}](${encodeURI(audio.src)}) <!-- sound kind="${audio.kind}"${range} -->`
+}
+
+/** Řádek zvuku ve tvaru z `proseAudioToMarkdown` */
+export const PROSE_AUDIO_MARKDOWN_LINE = /^!\[🔊 ?([^\]]*)\]\(([^)\s]+)\) <!-- sound ([^>]*?) ?-->/
+
+/** Rozpozná řádek zvuku (`proseAudioToMarkdown`) a vrátí atributy uzlu; jinak null */
+export function parseProseAudioMarkdown(line: string): ProseAudioAttrs | null {
+  const m = line.trim().match(PROSE_AUDIO_MARKDOWN_LINE)
+  if (!m) return null
+  const attr = (name: string) => m[3].match(new RegExp(`\\b${name}="([^"]*)"`))?.[1]
+  const seconds = (v: string | undefined) => {
+    const n = v === undefined ? NaN : Number(v)
+    return Number.isFinite(n) && n >= 0 ? n : null
+  }
+  let src = m[2]
+  try { src = decodeURI(src) } catch { /* ponechat */ }
+  return { src, kind: attr('kind') === 'ambient' ? 'ambient' : 'narration', title: m[1].trim(), start: seconds(attr('start')), end: seconds(attr('end')) }
+}
 
 /** `resolveImage` přemapuje `src` obrázku (ImageRef z DB) na cestu ve vaultu; vrací null = obrázek vynechat */
 export function proseDocToMarkdown(doc: ProseDoc, resolveImage: (src: string) => string | null = src => src): string {
@@ -65,6 +93,11 @@ function blockToMarkdown(node: ProseNode, resolveImage: (src: string) => string 
       const layout = node.attrs?.layout
       const suffix = layout === 'left' || layout === 'right' ? ` <!-- layout="${layout}" -->` : ''
       return `![${alt}](${encodeURI(src)})${suffix}`
+    }
+    case PROSE_AUDIO_NODE: {
+      const audio = proseAudioAttrs(node)
+      const src = audio ? resolveImage(audio.src) : null
+      return audio && src ? proseAudioToMarkdown({ ...audio, src }) : null
     }
     default:
       // Neznámý blok – zachovat aspoň text

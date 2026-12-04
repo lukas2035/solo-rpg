@@ -21,6 +21,8 @@ import type {
   NoteInput,
   ProseDoc,
   ProseImage,
+  ProseSound,
+  SoundKind,
   ImageUse,
   Quest,
   QuestInput,
@@ -35,9 +37,9 @@ import type {
   StoryThread,
   ThreadInput,
 } from '@solo-rpg/shared'
-import { campaignPreferencesFrom, DEFAULT_PROSE_BACKGROUND, defaultGameAiConfig, GameAiConfigSchema, upgradeGameAiConfig, validateGameAiConfig, fullName, isRemoteImage, isValidGameName, PROSE_FONT_LIGHT, ProseFontPresetSchema, proseImageRefs, PulseOverrideSchema, remapProseImages, RulesSystemSchema, SessionDraftSchema } from '@solo-rpg/shared'
+import { campaignPreferencesFrom, DEFAULT_PROSE_BACKGROUND, defaultGameAiConfig, GameAiConfigSchema, upgradeGameAiConfig, validateGameAiConfig, fullName, isRemoteImage, isValidGameName, PROSE_FONT_LIGHT, ProseFontPresetSchema, proseImageRefs, proseSoundRefs, PulseOverrideSchema, remapProseImages, RulesSystemSchema, SessionDraftSchema, SOUND_KINDS, SoundKindSchema, updateProseSounds } from '@solo-rpg/shared'
 import { ConflictError, NotFoundError, ValidationError, type AssetInput, type GameEvent, type GameEventInput, type StorageProvider } from '../vault/StorageProvider.js'
-import { imageExtension, safeFileName } from '../vault/fsUtils.js'
+import { audioExtension, audioMimeType, imageExtension, safeFileName } from '../vault/fsUtils.js'
 import { assetKey, sha256, type AssetStore } from './AssetStore.js'
 import type { Db } from './db.js'
 import { ENTITY_KINDS, newId, type EntityKind } from './ids.js'
@@ -348,10 +350,11 @@ export class PostgresProvider implements StorageProvider {
 
   /** Uloží data do AssetStore a založí řádek v `assets`; vrací veřejnou cestu `assets/<id><ext>` */
   private async insertAsset(exec: Executor, gameId: string, asset: AssetInput): Promise<string> {
-    const ext = imageExtension(asset.filename, asset.mimeType)
+    const sound = SoundKindSchema.safeParse(asset.kind).success
+    const ext = sound ? audioExtension(asset.filename, asset.mimeType) : imageExtension(asset.filename, asset.mimeType)
     const hash = sha256(asset.data)
     const key = assetKey(hash, ext)
-    const mime = asset.mimeType ?? 'application/octet-stream'
+    const mime = sound ? audioMimeType(ext, asset.mimeType) : (asset.mimeType ?? 'application/octet-stream')
     await this.assetStore.put(key, asset.data, { contentType: mime })
     const id = newId('asset')
     await exec.insert(assets).values({
@@ -539,6 +542,103 @@ export class PostgresProvider implements StorageProvider {
     return this.mutate(name, async (tx, snap, paths) => {
       const old = await this.requireProseAsset(tx, snap.game.id, assetId)
       const removed = await this.remapProseReferences(tx, snap, paths, new Map([[`${ASSET_PATH_PREFIX}${old.id}${old.ext}`, null]]))
+      await this.deleteAssetRow(tx, old.id, old.storageKey)
+      return removed
+    })
+  }
+
+  // ---------- knihovna zvuků kampaně (zvuky v textech prózy) ----------
+
+  async listProseSounds(name: string): Promise<ProseSound[]> {
+    const game = await this.requireGameRow(this.db, name)
+    const rows = await this.db
+      .select({ id: assets.id, ext: assets.ext, size: assets.size, kind: assets.kind, originalName: assets.originalName, createdAt: assets.createdAt })
+      .from(assets)
+      .where(and(eq(assets.gameId, game.id), inArray(assets.kind, [...SOUND_KINDS])))
+      .orderBy(desc(assets.createdAt))
+    // Vložení zvuků v dokumentech prózy a poznámek (počítá se z aktuálního stavu)
+    const docs = await this.db
+      .select({ doc: sceneDocuments.doc, kind: entities.kind, ownerName: entities.name })
+      .from(sceneDocuments)
+      .innerJoin(entities, eq(entities.id, sceneDocuments.sceneId))
+      .where(eq(sceneDocuments.gameId, game.id))
+    const byRef = new Map<string, { usage: number; places: string[] }>()
+    for (const row of docs) {
+      const place = `${row.kind === 'note' ? 'Poznámky' : 'Próza'}: ${row.ownerName}`
+      for (const ref of proseSoundRefs(row.doc as ProseDoc)) {
+        const entry = byRef.get(ref) ?? { usage: 0, places: [] }
+        entry.usage++
+        if (!entry.places.includes(place)) entry.places.push(place)
+        byRef.set(ref, entry)
+      }
+    }
+    return rows.map(r => {
+      const path = `${ASSET_PATH_PREFIX}${r.id}${r.ext}`
+      const found = byRef.get(path)
+      return { path, name: r.originalName ?? `${r.id}${r.ext}`, size: r.size, createdAt: ms(r.createdAt), kind: SoundKindSchema.parse(r.kind), usage: found?.usage ?? 0, places: found?.places ?? [] }
+    })
+  }
+
+  private async requireProseSound(exec: Executor, gameId: string, assetId: string) {
+    const rows = await exec
+      .select({ id: assets.id, ext: assets.ext, kind: assets.kind, storageKey: assets.storageKey })
+      .from(assets)
+      .where(and(eq(assets.gameId, gameId), eq(assets.id, assetId), inArray(assets.kind, [...SOUND_KINDS])))
+      .limit(1)
+    if (!rows[0]) throw new NotFoundError(`Zvuk „${assetId}“ v knihovně není.`)
+    return { ...rows[0], kind: SoundKindSchema.parse(rows[0].kind) }
+  }
+
+  /** Upraví zvuky ve všech dokumentech hry (próza i poznámky); vrací počet zasažených vložení */
+  private async updateSoundsInDocs(tx: Tx, gameId: string, update: Parameters<typeof updateProseSounds>[1]): Promise<number> {
+    let changed = 0
+    const now = new Date()
+    const docs = await tx.select({ sceneId: sceneDocuments.sceneId, doc: sceneDocuments.doc }).from(sceneDocuments).where(eq(sceneDocuments.gameId, gameId))
+    for (const row of docs) {
+      const result = updateProseSounds(row.doc as ProseDoc, update)
+      if (result.changed === 0) continue
+      changed += result.changed
+      await tx.update(sceneDocuments).set({ doc: result.doc, updatedAt: now }).where(eq(sceneDocuments.sceneId, row.sceneId))
+      await tx.update(entities).set({ updatedAt: now }).where(eq(entities.id, row.sceneId))
+    }
+    return changed
+  }
+
+  async setProseSoundKind(name: string, assetId: string, kind: SoundKind): Promise<void> {
+    await this.mutate(name, async (tx, snap) => {
+      const sound = await this.requireProseSound(tx, snap.game.id, assetId)
+      if (sound.kind === kind) return
+      await tx.update(assets).set({ kind }).where(eq(assets.id, sound.id))
+      const path = `${ASSET_PATH_PREFIX}${sound.id}${sound.ext}`
+      await this.updateSoundsInDocs(tx, snap.game.id, audio => (audio.src === path ? { kind } : undefined))
+    })
+  }
+
+  /** Přejmenuje zvuk v knihovně – mění jen zobrazovaný název (`original_name`), ne uložený soubor ani ikonky v textech */
+  async renameProseSound(name: string, assetId: string, soundName: string): Promise<void> {
+    await this.mutate(name, async (tx, snap) => {
+      const sound = await this.requireProseSound(tx, snap.game.id, assetId)
+      await tx.update(assets).set({ originalName: soundName.trim() }).where(eq(assets.id, sound.id))
+    })
+  }
+
+  async replaceProseSound(name: string, assetId: string, asset: AssetInput): Promise<string> {
+    return this.mutate(name, async (tx, snap) => {
+      const old = await this.requireProseSound(tx, snap.game.id, assetId)
+      // Druh zůstává podle původního zvuku
+      const next = await this.insertAsset(tx, snap.game.id, { ...asset, kind: old.kind })
+      const path = `${ASSET_PATH_PREFIX}${old.id}${old.ext}`
+      await this.updateSoundsInDocs(tx, snap.game.id, audio => (audio.src === path ? { src: next } : undefined))
+      await this.deleteAssetRow(tx, old.id, old.storageKey)
+      return next
+    })
+  }
+
+  async deleteProseSound(name: string, assetId: string): Promise<number> {
+    return this.mutate(name, async (tx, snap) => {
+      const old = await this.requireProseSound(tx, snap.game.id, assetId)
+      const path = `${ASSET_PATH_PREFIX}${old.id}${old.ext}`
+      const removed = await this.updateSoundsInDocs(tx, snap.game.id, audio => (audio.src === path ? null : undefined))
       await this.deleteAssetRow(tx, old.id, old.storageKey)
       return removed
     })

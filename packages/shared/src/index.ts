@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export { proseDocToMarkdown } from './proseMarkdown'
+export { proseDocToMarkdown, proseAudioToMarkdown, parseProseAudioMarkdown, PROSE_AUDIO_MARKDOWN_LINE } from './proseMarkdown'
 export { parseImportedTables, importedTablesToNodes, type ImportedTable, type ImportedTableTitleStyle } from './proseTableImport'
 
 /**
@@ -222,6 +222,43 @@ export type ProseImage = z.infer<typeof ProseImageSchema>
 export const ProseImageDeleteResponseSchema = z.object({ removedReferences: z.number().int().nonnegative() })
 export type ProseImageDeleteResponse = z.infer<typeof ProseImageDeleteResponseSchema>
 
+/**
+ * Druh zvuku v knihovně (autor ho volí při nahrání, jde změnit): `narration` = namluvený příběh (přehrává se vždy jen
+ * jeden, nový ho vystřídá), `ambient` = ambientní zvuk / podkres (může jich hrát víc naráz, výchozí opakování).
+ * Ukládá se jako `kind` assetu.
+ */
+export const SoundKindSchema = z.enum(['narration', 'ambient'])
+export type SoundKind = z.infer<typeof SoundKindSchema>
+export const SOUND_KINDS: readonly SoundKind[] = SoundKindSchema.options
+
+/** Položka knihovny zvuků (`GET …/prose-sounds`); použití se počítá z aktuálních dokumentů prózy a poznámek */
+export const ProseSoundSchema = z.object({
+  /** Odkaz `assets/<id><ext>` – stejný řetězec jako `src` zvuku v textu */
+  path: z.string().min(1),
+  name: z.string(),
+  size: z.number().int().nonnegative(),
+  createdAt: z.number(),
+  kind: SoundKindSchema,
+  /** Kolikrát je zvuk vložený v textech */
+  usage: z.number().int().nonnegative(),
+  /** Kde přesně (např. „Próza: Knihovna“) */
+  places: z.array(z.string()),
+})
+export type ProseSound = z.infer<typeof ProseSoundSchema>
+
+/**
+ * Tělo `PATCH …/prose-sounds/:asset` – změna druhu zvuku (přepíše i druh u všech jeho vložení v textech) a/nebo
+ * přejmenování v knihovně (mění jen zobrazovaný název; uložený soubor ani popisky ikonek v textech se nemění)
+ */
+export const ProseSoundUpdateRequestSchema = z
+  .object({ kind: SoundKindSchema.optional(), name: z.string().trim().min(1).max(200).optional() })
+  .refine(v => v.kind !== undefined || v.name !== undefined, { message: 'Chybí druh nebo název zvuku.' })
+export type ProseSoundUpdateRequest = z.infer<typeof ProseSoundUpdateRequestSchema>
+
+/** Odpověď `DELETE …/prose-sounds/:asset` – kolik vložení zvuku v textech bylo odstraněno */
+export const ProseSoundDeleteResponseSchema = ProseImageDeleteResponseSchema
+export type ProseSoundDeleteResponse = ProseImageDeleteResponse
+
 /** Interaktivní pohled: šířka sloupce s textem vpravo v px (výchozí, rozsah uložené hodnoty) */
 export const INTERACTIVE_TEXT_WIDTH_DEFAULT = 420
 export const INTERACTIVE_TEXT_WIDTH_MIN = 240
@@ -339,7 +376,8 @@ export type ProseImageLayout = z.infer<typeof ProseImageLayoutSchema>
 /**
  * Dokument prózy = strom bloků ve formátu ProseMirror/TipTap JSON (kořen `type: 'doc'`).
  * Uzly: paragraph, heading (attrs.level), bulletList/orderedList/listItem, blockquote, horizontalRule, codeBlock,
- * image (attrs.src = ImageRef, attrs.layout = ProseImageLayout, attrs.alt), table → tableRow → tableCell/tableHeader.
+ * image (attrs.src = ImageRef, attrs.layout = ProseImageLayout, attrs.alt), table → tableRow → tableCell/tableHeader,
+ * audio (ikonka zvuku; attrs = ProseAudioAttrs).
  * Značky: bold, italic, strike, code.
  * Ukládá se celý najednou (JSONB v tabulce `scene_documents`), do Obsidianu se exportuje jako markdown.
  */
@@ -398,6 +436,69 @@ export function remapProseImages(doc: ProseDoc, map: ReadonlyMap<string, string 
     if (!node.content) return node
     const content = node.content.map(walk).filter((n): n is ProseNode => n !== null)
     return { ...node, content }
+  }
+  const content = (doc.content ?? []).map(walk).filter((n): n is ProseNode => n !== null)
+  return changed === 0 ? { doc, changed: 0 } : { doc: { ...doc, content }, changed }
+}
+
+/** Typ uzlu zvuku v dokumentu prózy */
+export const PROSE_AUDIO_NODE = 'audio'
+
+/**
+ * Atributy uzlu `audio` (ikonka zvuku v textu; klik ji pustí v přehrávači). `start` / `end` (sekundy) dovolí vložit
+ * na různá místa textu různé úseky jedné dlouhé nahrávky; null = od začátku / do konce.
+ */
+export interface ProseAudioAttrs {
+  /** Odkaz `assets/<id><ext>` do knihovny zvuků */
+  src: string
+  kind: SoundKind
+  /** Popisek ikonky (výchozí = název souboru) */
+  title: string
+  start: number | null
+  end: number | null
+}
+
+/** Atributy zvuku z uzlu (tolerantní k chybějícím / neplatným hodnotám); null = uzel není zvuk nebo nemá `src` */
+export function proseAudioAttrs(node: ProseNode): ProseAudioAttrs | null {
+  if (node.type !== PROSE_AUDIO_NODE || typeof node.attrs?.src !== 'string' || !node.attrs.src) return null
+  const seconds = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null)
+  return {
+    src: node.attrs.src,
+    kind: node.attrs.kind === 'ambient' ? 'ambient' : 'narration',
+    title: typeof node.attrs.title === 'string' ? node.attrs.title : '',
+    start: seconds(node.attrs.start),
+    end: seconds(node.attrs.end),
+  }
+}
+
+/** Odkazy (`attrs.src`) všech zvuků v dokumentu prózy v pořadí výskytu, včetně duplicit */
+export function proseSoundRefs(doc: ProseDoc): string[] {
+  const out: string[] = []
+  const walk = (node: ProseNode) => {
+    const audio = proseAudioAttrs(node)
+    if (audio) out.push(audio.src)
+    node.content?.forEach(walk)
+  }
+  doc.content?.forEach(walk)
+  return out
+}
+
+/**
+ * Upraví zvuky v dokumentu: `update` dostane atributy zvuku a vrátí nové (null = zvuk z textu odstranit,
+ * undefined = beze změny). Vrací nový dokument a počet zasažených zvuků; dokument beze změny vrací jako tentýž objekt.
+ */
+export function updateProseSounds(doc: ProseDoc, update: (audio: ProseAudioAttrs) => Partial<ProseAudioAttrs> | null | undefined): { doc: ProseDoc; changed: number } {
+  let changed = 0
+  const walk = (node: ProseNode): ProseNode | null => {
+    const audio = proseAudioAttrs(node)
+    if (audio) {
+      const next = update(audio)
+      if (next === undefined) return node
+      changed++
+      return next === null ? null : { ...node, attrs: { ...node.attrs, ...next } }
+    }
+    if (!node.content) return node
+    return { ...node, content: node.content.map(walk).filter((n): n is ProseNode => n !== null) }
   }
   const content = (doc.content ?? []).map(walk).filter((n): n is ProseNode => n !== null)
   return changed === 0 ? { doc, changed: 0 } : { doc: { ...doc, content }, changed }
@@ -1325,10 +1426,45 @@ export const SceneSummaryResponseSchema = z.object({
   summary: z.string(),
   /** Nové questy, které podle AI scéna otevírá a které ještě v seznamu questů nejsou (prázdné = žádné) */
   quests: z.array(QuestProposalSchema),
+  /**
+   * Nový název scény místo výchozího „Scéna N“ – z úvodního nadpisu H1 prózy, jinak návrh AI. Null = scéna má vlastní
+   * název (nebo ho AI nenavrhla) a nemá se měnit. Hromadné doplnění ho rovnou uloží, dialog scény ho předvyplní.
+   */
+  title: z.string().nullable(),
   /** Surová odpověď modelu (pro ladění promptu) */
   raw: z.string(),
 })
 export type SceneSummaryResponse = z.infer<typeof SceneSummaryResponseSchema>
+
+/** Maximální délka názvu scény (viz SceneInputSchema) */
+export const SCENE_TITLE_MAX = 100
+
+/** Výchozí název nové scény „Scéna N“ – takovou scénu AI shrnutí zároveň pojmenuje */
+export function isDefaultSceneTitle(title: string): boolean {
+  return /^scéna\s+\d+$/i.test(title.trim())
+}
+
+/** Uklidí navržený název scény (mezery, uvozovky, délka); prázdný nebo opět výchozí „Scéna N“ → null */
+export function cleanSceneTitle(raw: string): string | null {
+  let title = raw.replace(/\s+/g, ' ').trim().replace(/^["'„“”«»]+|["'„“”«»]+$/g, '').trim()
+  if (title.length > SCENE_TITLE_MAX) title = title.slice(0, SCENE_TITLE_MAX).trim()
+  return title && !isDefaultSceneTitle(title) ? title : null
+}
+
+/**
+ * Text nadpisu H1, pokud je prvním textem dokumentu prózy (obrázky, zvuky, oddělovače a prázdné odstavce před ním
+ * se přeskočí). Když dokument začíná jiným textem nebo jiným nadpisem, vrací null.
+ */
+export function proseLeadingHeading(doc: ProseDoc | null): string | null {
+  const text = (node: ProseNode): string =>
+    node.type === 'text' ? (node.text ?? '') : node.type === 'hardBreak' ? ' ' : (node.content ?? []).map(text).join('')
+  for (const node of doc?.content ?? []) {
+    const content = text(node).trim()
+    if (!content) continue
+    return node.type === 'heading' && node.attrs?.level === 1 ? cleanSceneTitle(content) : null
+  }
+  return null
+}
 
 /**
  * Tělo `POST /api/games/:game/scenes/:scene/prose/ai`.

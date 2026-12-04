@@ -1,7 +1,8 @@
-import type { Character, CharacterInput, Faction, FactionInput, GameAiConfig, GameDetail, GameMeta, GameSession, GameSessionInput, GameSettings, GameSetup, LocationInput, LoreEntry, LoreInput, Narrator, NarratorInput, Note, NoteInput, ProseDoc, ProseImage, Quest, QuestInput, SceneDirector, SceneInput, SceneMeta, SessionDraft, StoryEntry, StoryLocation, StoryThread, ThreadInput, AssetKind } from '@solo-rpg/shared'
+import type { Character, CharacterInput, Faction, FactionInput, GameAiConfig, GameDetail, GameMeta, GameSession, GameSessionInput, GameSettings, GameSetup, LocationInput, LoreEntry, LoreInput, Narrator, NarratorInput, Note, NoteInput, ProseDoc, ProseImage, ProseSound, Quest, QuestInput, SceneDirector, SceneInput, SceneMeta, SessionDraft, SoundKind, StoryEntry, StoryLocation, StoryThread, ThreadInput, AssetKind } from '@solo-rpg/shared'
 
 export interface AssetInput {
-  kind: AssetKind
+  /** Druh obrázku, nebo druh zvuku (knihovna zvuků) */
+  kind: AssetKind | SoundKind
   /** Celé jméno postavy (portrait), jméno vypravěče (narrator), název scény (scene), frakce (faction) či lokace (location) – určuje název souboru */
   ownerName?: string
   /** Původní název souboru (pro odvození přípony a jména pozadí) */
@@ -42,6 +43,17 @@ export interface StorageProvider {
   replaceProseImage(name: string, assetId: string, asset: AssetInput): Promise<string>
   /** Smaže obrázek z knihovny včetně všech odkazů (uzly v textech scén, pozadí scén). Vrací počet odstraněných odkazů */
   deleteProseImage(name: string, assetId: string): Promise<number>
+
+  /** Knihovna zvuků (per kampaň): assety druhu `narration` / `ambient` s počtem vložení v textech, od nejnovějšího */
+  listProseSounds(name: string): Promise<ProseSound[]>
+  /** Změní druh zvuku v knihovně i u všech jeho vložení v textech */
+  setProseSoundKind(name: string, assetId: string, kind: SoundKind): Promise<void>
+  /** Přejmenuje zvuk v knihovně (jen zobrazovaný název; uložený soubor ani popisky ikonek v textech se nemění) */
+  renameProseSound(name: string, assetId: string, soundName: string): Promise<void>
+  /** Nahradí zvuk novým souborem (druh zůstane), přepíše odkazy v textech a starý asset smaže. Vrací nový odkaz */
+  replaceProseSound(name: string, assetId: string, asset: AssetInput): Promise<string>
+  /** Smaže zvuk z knihovny i všechna jeho vložení v textech. Vrací počet odstraněných vložení */
+  deleteProseSound(name: string, assetId: string): Promise<number>
 
   listScenes(name: string): Promise<SceneMeta[]>
   createScene(name: string, input: SceneInput): Promise<SceneMeta>

@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises'
-import { QuestProposalSchema, campaignNarratorName, type AiUsage, type Quest, type QuestProposal, type SceneMeta, type SceneSummaryResponse } from '@solo-rpg/shared'
+import { QuestProposalSchema, SCENE_TITLE_MAX, campaignNarratorName, cleanSceneTitle, isDefaultSceneTitle, proseLeadingHeading, type AiUsage, type Quest, type QuestProposal, type SceneMeta, type SceneSummaryResponse } from '@solo-rpg/shared'
 import { z } from 'zod'
 import type { FastifyBaseLogger as Logger } from 'fastify'
 import type { Config } from '../config.js'
@@ -32,6 +32,11 @@ export async function summarizeScene(storage: StorageProvider, config: Config, g
     throw new AiError(400, isProse ? 'Scéna zatím nemá žádný text – není co shrnout.' : 'Scéna zatím nemá žádné záznamy – není co shrnout.')
   }
 
+  // Výchozí název „Scéna N“ se nahradí: úvodním nadpisem H1 prózy, jinak názvem, který navrhne AI spolu se shrnutím
+  const defaultTitle = isDefaultSceneTitle(scene.title)
+  const headingTitle = defaultTitle ? proseLeadingHeading(proseDoc) : null
+  const askTitle = defaultTitle && !headingTitle
+
   let prompt: string
   try {
     prompt = await fs.readFile(config.ai.summaryPromptPath, 'utf8')
@@ -52,7 +57,11 @@ export async function summarizeScene(storage: StorageProvider, config: Config, g
   if (scene.summary.trim()) sections.push(`## Dosavadní shrnutí (nahraď novým, aktualizovaným)\n${scene.summary.trim()}`)
   sections.push(formatExistingQuests(detail.quests))
   sections.push(isProse ? `## Text scény (próza)\n${proseText}` : `## Přepis scény\n${formatTranscript(entries, characters, campaignNarratorName(detail.setup.narratorName))}`)
-  sections.push('## Úkol\nShrň děj této scény podle pokynů a na konec přidej JSON blok s novými questy (nebo prázdným seznamem).')
+  sections.push(askTitle
+    ? '## Úkol\nShrň děj této scény podle pokynů a na konec přidej JSON blok s novými questy (nebo prázdným seznamem).\n'
+      + 'Scéna má zatím jen výchozí název, proto do stejného JSON bloku přidej i klíč `"title"` s krátkým výstižným názvem scény '
+      + '(česky, nejvýše 6 slov, bez uvozovek a bez slova „Scéna“), např. `{"title": "Přepadení u brodu", "quests": []}`.'
+    : '## Úkol\nShrň děj této scény podle pokynů a na konec přidej JSON blok s novými questy (nebo prázdným seznamem).')
 
   const messages: ChatMessage[] = [
     // Pravidla se ke shrnutí přikládají vždy (přepínač rulesInAi se týká jen generování textů vypravěče)
@@ -73,8 +82,21 @@ export async function summarizeScene(storage: StorageProvider, config: Config, g
   })
   if (config.ai.debug) log?.info(`[AI shrnutí] odpověď modelu:\n${raw}`)
 
-  const { summary, quests } = parseSummaryReply(raw, detail.quests)
-  return { summary, quests, raw }
+  const { summary, quests, title: aiTitle } = parseSummaryReply(raw, detail.quests)
+  const proposed = headingTitle ?? (askTitle ? aiTitle : null)
+  const title = proposed ? uniqueSceneTitle(proposed, detail.scenes.filter(s => s.id !== scene.id).map(s => s.title)) : null
+  return { summary, quests, title, raw }
+}
+
+/** Název, který nekoliduje s ostatními scénami (bez ohledu na velikost písmen): při shodě přidá „ (2)“, „ (3)“… */
+export function uniqueSceneTitle(title: string, taken: readonly string[]): string {
+  const used = new Set(taken.map(t => t.trim().toLocaleLowerCase('cs')))
+  if (!used.has(title.toLocaleLowerCase('cs'))) return title
+  for (let n = 2; ; n++) {
+    const suffix = ` (${n})`
+    const candidate = `${title.slice(0, SCENE_TITLE_MAX - suffix.length).trim()}${suffix}`
+    if (!used.has(candidate.toLocaleLowerCase('cs'))) return candidate
+  }
 }
 
 /** Které použití AI shrnuje danou scénu: scény s obsahem pro dospělé mají vlastní (typicky necenzurovanou) AI */
@@ -92,22 +114,26 @@ export function formatExistingQuests(quests: readonly Quest[]): string {
   return `## Existující questy (nenavrhuj znovu ani pod jiným názvem)\n${lines.join('\n')}`
 }
 
-const QuestBlockSchema = z.object({ quests: z.array(QuestProposalSchema).default([]) })
+const QuestBlockSchema = z.object({ quests: z.array(QuestProposalSchema).default([]), title: z.string().optional() })
 
 /**
- * Oddělí od odpovědi závěrečný ```json blok s navrženými questy. Bez bloku / s nevalidním JSON → shrnutí celé, questy prázdné.
+ * Oddělí od odpovědi závěrečný ```json blok s navrženými questy (a případně názvem scény `title`). Bez bloku / s nevalidním
+ * JSON → shrnutí celé, questy prázdné, název null.
  * Návrhy shodné názvem (bez ohledu na velikost písmen) s existujícím questem se vyhodí – pojistka proti duplikaci.
  */
-export function parseSummaryReply(raw: string, existing: readonly Pick<Quest, 'title'>[]): { summary: string; quests: QuestProposal[] } {
+export function parseSummaryReply(raw: string, existing: readonly Pick<Quest, 'title'>[]): { summary: string; quests: QuestProposal[]; title: string | null } {
   const text = raw.trim()
   const match = /```(?:json)?\s*(\{[\s\S]*?\})\s*```\s*$/i.exec(text)
-  if (!match) return { summary: text, quests: [] }
+  if (!match) return { summary: text, quests: [], title: null }
   const summary = text.slice(0, match.index).trim()
   let quests: QuestProposal[]
+  let title: string | null
   try {
-    quests = QuestBlockSchema.parse(JSON.parse(match[1])).quests
+    const block = QuestBlockSchema.parse(JSON.parse(match[1]))
+    quests = block.quests
+    title = block.title ? cleanSceneTitle(block.title) : null
   } catch {
-    return { summary, quests: [] }
+    return { summary, quests: [], title: null }
   }
   const taken = new Set(existing.map(q => q.title.trim().toLocaleLowerCase('cs')))
   const unique: QuestProposal[] = []
@@ -117,5 +143,5 @@ export function parseSummaryReply(raw: string, existing: readonly Pick<Quest, 't
     taken.add(key)
     unique.push({ title: q.title.trim(), description: q.description.trim() })
   }
-  return { summary, quests: unique }
+  return { summary, quests: unique, title }
 }

@@ -380,6 +380,13 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   a poznámek, pozadí scén, záznamy `background`), takže nemůže zastarat. Nahrazení / smazání obrázku přepíše všechny odkazy
   (`remapProseReferences`, včetně portrétů). Portrét postavy se vybírá v `CharacterModal` stejným dialogem jako pozadí scény
   (`ProseBackgroundModal variant="play"`: soubor, URL, schránka, knihovna). Vypravěči, frakce a lokace zatím knihovnu nepoužívají.
+- **Zvuky v próze** (jen scény typu próza, `ProseEditor soundsEnabled`): knihovna `ProseSoundLibraryModal` (🎧 Zvuky; nahrání s volbou
+  druhu `narration` = namluvený příběh (výchozí) / `ambient`, náhled, změna druhu, ✎ přejmenování (jen zobrazovaný název, přípona
+  zůstane), nahrazení, smazání s varováním) nad
+  `…/prose-sounds`. 🔊 Zvuk vloží blokový uzel `audio` (`utils/proseAudioNode.ts`, NodeView `ProseAudioView` – ikonka, ✎ = popisek
+  a úsek od–do, takže jedna dlouhá nahrávka jde použít na více místech). Klik na ikonku → `utils/audioPlayer.ts` (store mimo editor,
+  hraje i po přepnutí scény) → plovoucí `AudioPlayerWindow` (mountnutý jednou ve `StoryEditor`): naráz jedno vyprávění (nové nahradí
+  staré) + libovolně ambientů, každá stopa s posuvníkem, smyčkou (ambient výchozí zapnutá) a hlasitostí. Korekce/AI uzel přeskakují.
 - **Datový model:** `Narrator.aiPrompt` (tělo souboru za `<!-- ai-prompt -->`, `NarratorInput.aiPrompt?`), `SceneMeta.ai` +
   `SceneMeta.aiCharacters` (frontmatter `ai`, `aiCharacters` wikilinky; `SceneInput.ai?/aiCharacters?`, undefined = beze změny).
 - **Režim AI per scéna** (`SceneMeta.aiMode: AiMode = 'basic' | 'advanced'`, `SceneMeta.rulesInAi: boolean`; scene schema v4,
@@ -504,7 +511,7 @@ POST /api/games/:name/scenes/:id/import ({ text, resolutions? } – import odehr
   vypravěči scény) i ostatní vypravěči hry pod svým jménem; tučné neznámé jméno (≤3 slova) = dočasná postava, netučné
   `Něco: text` = pokračování předchozího záznamu (markdown). Postavy hry mluvící v přepisu, které ve scéně chybí, import do
   scény doplní. FE: ikona 📥 v `CharacterBar` → `ImportTranscriptModal` → `handleImportTranscript`.
-POST /api/games/:name/scenes/:id/summary (AI shrnutí děje scény – `ai/sceneSummary.ts`, prompt `prompts/scene-summary-prompt.md`, teplota max 0.3; nic neukládá → { summary, quests: navržené nové questy [{title, description}], raw }; 400 bez záznamů)
+POST /api/games/:name/scenes/:id/summary (AI shrnutí děje scény – `ai/sceneSummary.ts`, prompt `prompts/scene-summary-prompt.md`, teplota max 0.3; nic neukládá → { summary, quests: navržené nové questy [{title, description}], title, raw }; 400 bez záznamů; `title` = nový název scény s výchozím názvem „Scéna N“ (`isDefaultSceneTitle`): u prózy z úvodního H1 (`proseLeadingHeading`, bez AI), jinak AI dostane pokyn přidat `"title"` do JSON bloku; unikátní vůči ostatním scénám (`uniqueSceneTitle`), jinak null. Hromadné doplnění ho uloží, `SceneModal` předvyplní pole Název)
   Oba AI endpointy (ai i summary) připojují k system promptu `ai/rulesPrompt.ts#buildRulesSection`: obsah
   `prompts/rules-prompt.md` (`AI_RULES_PROMPT_PATH` – orákulum, hody zapsané v textu jsou fakta, AI nehází) +
   `## Herní pravidla pod příběhem` = `setup.rules` (nebo věta „žádný konkrétní systém“, když je prázdné).

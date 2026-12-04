@@ -314,6 +314,57 @@ describe('postavy a scény', () => {
     expect((await read()).map(e => e.id)).toEqual(['t1', 't2'])
     await storage.deleteScene(G, scene.id)
   })
+
+  it('knihovna zvuků: druh při nahrání, použití v textech, změna druhu, nahrazení a smazání přepíšou vložení', async () => {
+    const scene = await storage.createScene(G, { title: 'Scéna se zvukem', mode: 'prose' })
+    const note = await storage.createNote(G, { title: 'Poznámky se zvukem' })
+    const story = await storage.saveAsset(G, { kind: 'narration', filename: 'Příběh.mp3', mimeType: 'audio/mpeg', data: Buffer.from('story-audio') })
+    const rain = await storage.saveAsset(G, { kind: 'ambient', filename: 'dest.ogg', mimeType: '', data: Buffer.from('rain-audio') })
+    expect(story).toMatch(/^assets\/.+\.mp3$/)
+    expect(rain).toMatch(/^assets\/.+\.ogg$/)
+    // Zvuky nejsou v knihovně obrázků
+    expect((await storage.listProseImages(G)).some(i => i.path === story || i.path === rain)).toBe(false)
+
+    const audio = (src: string, start: number | null = null) => ({ type: 'audio', attrs: { src, kind: 'narration', title: 'Kapitola', start, end: null } })
+    await storage.saveSceneDocument(G, scene.id, { type: 'doc', content: [audio(story), { type: 'paragraph', content: [{ type: 'text', text: 'Text' }] }, audio(story, 90)] })
+    await storage.saveNoteDocument(G, note.id, { type: 'doc', content: [audio(story)] })
+    const find = async (path: string) => (await storage.listProseSounds(G)).find(s => s.path === path)
+    expect(await find(story)).toMatchObject({ kind: 'narration', name: 'Příběh.mp3', usage: 3, places: ['Próza: Scéna se zvukem', 'Poznámky: Poznámky se zvukem'] })
+    expect(await find(rain)).toMatchObject({ kind: 'ambient', usage: 0, places: [] })
+    // Prohlížeč neposlal MIME → odvodí se z přípony
+    expect((await storage.getAsset(G, rain.slice('assets/'.length)))?.mime).toBe('audio/ogg')
+
+    const assetId = (path: string) => path.replace(/^assets\//, '').replace(/\.[a-z0-9]+$/i, '')
+    await storage.setProseSoundKind(G, assetId(story), 'ambient')
+    expect((await find(story))?.kind).toBe('ambient')
+    const sceneDoc = async () => (await storage.getSceneDocument(G, scene.id))!
+    expect((await sceneDoc()).content?.filter(n => n.type === 'audio').map(n => n.attrs?.kind)).toEqual(['ambient', 'ambient'])
+
+    // Přejmenování mění jen název v knihovně – cesta (uložený soubor) ani popisky ikonek v textech se nemění
+    const storageKey = (await storage.getAsset(G, story.slice('assets/'.length)))?.storageKey
+    await storage.renameProseSound(G, assetId(story), '  Kapitola 1 – příjezd.mp3 ')
+    expect(await find(story)).toMatchObject({ name: 'Kapitola 1 – příjezd.mp3', usage: 3 })
+    expect((await storage.getAsset(G, story.slice('assets/'.length)))?.storageKey).toBe(storageKey)
+    expect((await sceneDoc()).content?.filter(n => n.type === 'audio').map(n => n.attrs?.title)).toEqual(['Kapitola', 'Kapitola'])
+
+    const replaced = await storage.replaceProseSound(G, assetId(story), { kind: 'narration', filename: 'novy.mp3', mimeType: 'audio/mpeg', data: Buffer.from('story-audio-2') })
+    expect(await find(replaced)).toMatchObject({ kind: 'ambient', usage: 3 })
+    expect(await find(story)).toBeUndefined()
+    // Úsek nahrávky (start) zůstane
+    expect((await sceneDoc()).content?.filter(n => n.type === 'audio').map(n => [n.attrs?.src, n.attrs?.start])).toEqual([[replaced, null], [replaced, 90]])
+
+    expect(await storage.deleteProseSound(G, assetId(replaced))).toBe(3)
+    expect((await sceneDoc()).content?.map(n => n.type)).toEqual(['paragraph'])
+    expect(await storage.getNoteDocument(G, note.id)).toEqual({ type: 'doc', content: [] })
+    await expect(storage.deleteProseSound(G, assetId(replaced))).rejects.toBeInstanceOf(NotFoundError)
+    // Obrázek knihovnou zvuků smazat nejde
+    const image = await storage.saveAsset(G, { kind: 'illustration', filename: 'x.png', mimeType: 'image/png', data: Buffer.from('not-a-sound') })
+    await expect(storage.deleteProseSound(G, assetId(image))).rejects.toBeInstanceOf(NotFoundError)
+
+    await storage.deleteProseSound(G, assetId(rain))
+    await storage.deleteScene(G, scene.id)
+    await storage.deleteNote(G, note.id)
+  })
 })
 
 describe('vypravěči a setup', () => {
@@ -465,6 +516,7 @@ describe('export → import (round trip přes Obsidian vault)', () => {
     const vault = path.join(tmp, 'vault')
     // Prózová scéna s obrázkem z assetů – do vaultu se musí dostat jako markdown s překopírovaným obrázkem
     const illustration = await storage.saveAsset(G, { kind: 'illustration', ownerName: 'Próza', filename: 'ilu.png', mimeType: 'image/png', data: Buffer.from('ilu') })
+    const sound = await storage.saveAsset(G, { kind: 'narration', filename: 'kapitola.mp3', mimeType: 'audio/mpeg', data: Buffer.from('kapitola-audio') })
     const prose = await storage.createScene(G, { title: 'Próza', mode: 'prose' })
     await storage.saveSceneDocument(G, prose.id, {
       type: 'doc',
@@ -472,6 +524,7 @@ describe('export → import (round trip přes Obsidian vault)', () => {
         { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Kapitola' }] },
         { type: 'paragraph', content: [{ type: 'text', text: 'Souvislý ', marks: [{ type: 'bold' }] }, { type: 'text', text: 'text.' }] },
         { type: 'image', attrs: { src: illustration, layout: 'left', alt: 'ilu' } },
+        { type: 'audio', attrs: { src: sound, kind: 'narration', title: 'Úvod', start: 5, end: null } },
       ],
     })
     // Próza s textem se počítá jako „má co shrnout“ a změna textu označí shrnutí za zastaralé
@@ -492,6 +545,8 @@ describe('export → import (round trip přes Obsidian vault)', () => {
     expect(proseBody).toContain('## Kapitola')
     expect(proseBody).toContain('**Souvislý** text.')
     expect(proseBody).toMatch(/!\[ilu\]\(illustrations\/[^)]+\) <!-- layout="left" -->/)
+    expect(proseBody).toContain('![🔊 Úvod](sounds/%C3%9Avod.mp3) <!-- sound kind="narration" start="5" -->')
+    expect((await fs.readFile(path.join(dir, 'sounds', 'Úvod.mp3'))).toString()).toBe('kapitola-audio')
     expect(exported?.setup.characters.map(c => c.name)).toEqual(original.setup.characters.map(c => c.name))
     expect(exported?.scenes.map(s => [s.order, s.title, s.characters])).toEqual(original.scenes.map(s => [s.order, s.title, s.characters]))
     expect(exported?.quests[0].objectives).toEqual(original.quests[0].objectives)
