@@ -38,7 +38,7 @@ settings: { leveling: 'xp' | 'milestone' }        // výchozí 'xp'
 | Klíč dat | Rozsah | Tvar | Zapisuje |
 |---|---|---|---|
 | `sheet` | entita `character` | `{ active: boolean, level: 1–20, xp: number ≥ 0 }` – existence záznamu = postava je modulem spravovaná | klient i server |
-| `encounter` | kampaň | `{ items: { key, name, cr, xp, source, count }[] }` – u položky je **snímek** jména, CR a XP, aby encounter přežil změnu souborů | klient |
+| `encounter` | kampaň | `{ items: { key, name, cr, xp, source, tag, count }[] }` – u položky je **snímek** jména, CR, XP a zdroje, aby encounter přežil změnu souborů | klient |
 | `supplies` | kampaň | `{ rations: number, water: number, torches: number }` (≥ 0) | klient |
 | `xp-log` | kampaň, kolekce | `{ createdAt, kind: 'character' \| 'party' \| 'encounter', total, grants: { characterId, characterName, amount }[], note, revertedAt: number \| null }` | jen server |
 
@@ -87,15 +87,22 @@ Tabulky dát jako **data** (`shared/tables.ts` nebo JSON), ne rozeseté konstant
 
 ```json
 {
-  "source": "Monster Manual (2024)",
+  "source": "Monster Manual (2025)",
+  "tag": "MM",
   "monsters": [
     { "name": "Goblin Warrior", "cr": "1/4", "xp": 50, "type": "Fey (Goblinoid)", "size": "Small", "ac": 15, "hp": 10, "page": 142, "notes": "" }
   ]
 }
 ```
 
-  Povinné: `name`, `cr` (řetězec `"0"`, `"1/8"`, `"1/4"`, `"1/2"`, `"1"` … `"30"`). `xp` volitelné – chybí‑li, dopočítá
-  se z CR. Ostatní pole volitelná, jen pro zobrazení; neznámá pole ignorovat. `source` chybí → název souboru.
+  **Zdroj nestvůry** (požadavek Lukáše): každý soubor nese plný název zdroje `source` a krátkou značku `tag`
+  (`MM` = Monster Manual, `R` = Ravenloft: The Horrors Within, `AU` = Arcana Unleashed…; 1–6 znaků, zobrazuje se
+  velkými písmeny). Všechny nestvůry v souboru zdroj dědí; jednotlivá nestvůra ho může přepsat vlastním `source` + `tag`
+  (pro soubor míchající víc zdrojů). Chybí‑li `source`, použije se název souboru; chybí‑li `tag`, zobrazí se plný
+  název. Stejná značka u dvou různých zdrojů se nahlásí mezi problémy (načtení to nebrání).
+
+  Povinné u nestvůry: `name`, `cr` (řetězec `"0"`, `"1/8"`, `"1/4"`, `"1/2"`, `"1"` … `"30"`). `xp` volitelné – chybí‑li, dopočítá
+  se z CR. Ostatní pole volitelná, jen pro zobrazení; neznámá pole ignorovat.
 - Routa modulu `GET …/modules/dnd-5-5/monsters` vrátí všechny nestvůry ze všech souborů + seznam problémů
   (soubor nejde přečíst, položka neprošla validací – se jménem souboru a pořadím položky). Vadná položka se přeskočí,
   zbytek se načte. Cache podle času změny souborů; v UI tlačítko „Načíst znovu“.
@@ -130,9 +137,10 @@ Tři panely v levém okně modulů (`panels`): 🛡️ **Družina**, ⚔️ **En
   Esc zavře bez změny. Součet 0 nejde potvrdit.
 
 ### 6.3 Encounter
-- **Přidání nestvůry** tlačítkem **+**: vyhledávání podle jména, filtr podle zdroje a CR; u výsledku jméno, CR, XP,
-  zdroj. Opakované přidání téže nestvůry zvýší počet. Navíc „vlastní položka“ (jméno + XP) pro nestvůru, která v souborech není.
-- **Seznam**: jméno, CR, XP za kus, počet (+/−, 0 = odebrat), XP celkem za řádek.
+- **Přidání nestvůry** tlačítkem **+**: vyhledávání podle jména, filtr podle zdroje a CR; u výsledku jméno, CR, XP
+  a **značka zdroje** jako malý štítek (`MM`, `R`, `AU`; plný název v tooltipu). Filtr zdrojů nabízí značku i plný
+  název. Opakované přidání téže nestvůry zvýší počet. Navíc „vlastní položka“ (jméno + XP) pro nestvůru, která v souborech není.
+- **Seznam**: jméno se štítkem zdroje, CR, XP za kus, počet (+/−, 0 = odebrat), XP celkem za řádek.
 - Pod seznamem: **celkové XP**; pod tím **obtížnost** vůči aktivním postavám – slovně i pruhem se třemi prahy
   družiny (nízká / střední / vysoká) a výpisem, z jakých postav a úrovní se počítá.
 - Pod tím (jen režim XP): **„Rozdat XP družině“** – ukáže dělení, po potvrzení přidá XP aktivním postavám, zapíše do
@@ -182,6 +190,7 @@ Po každé fázi build, testy, lint zelené a samostatný commit.
 3. +XP družině 610 při 4 aktivních → každá +152, v historii jeden záznam; „Vrátit“ odečte 152 každé a záznam je označen jako vrácený.
 4. Pasivní postava nedostane XP z družiny ani z encounteru a nepočítá se do obtížnosti; své hodnoty si drží.
 5. Encounter načte nestvůry ze **všech** JSON souborů ve složce; vadný soubor nebo položka se ohlásí a zbytek funguje.
+   U každé nestvůry je vidět značka zdroje (např. `MM`) a podle zdroje jde filtrovat.
 6. Součet XP a obtížnost se přepočítají při každé změně encounteru i družiny; „Rozdat XP družině“ přidá XP, zapíše historii a vyprázdní encounter.
 7. Přepnutí na milestone skryje všechno kolem XP (družina, dialog postavy, encounter); zpět na XP: postavám, jejichž
    XP jsou pod minimem jejich úrovně, se XP zvednou na minimum.
