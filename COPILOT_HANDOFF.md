@@ -12,6 +12,13 @@ komunikuje **česky**, je fullstack (React i Java/Spring Boot na stejné úrovni
 > exportu/záloh a zdroj importu (`VaultImporter`, `ObsidianExporter`). Sekce §3 „Layout vaultu“ níže platí pro formát exportu.
 > Sekce §2 („neotevírat znovu“) stále platí pro FE/BE stack, ale **ne** pro Obsidian jako core úložiště.
 
+> **5. 12. 2026 – moduly (návrh, zatím neimplementováno).** Rozšíření aplikace půjdou přes zapínatelné moduly per kampaň
+> a pokročilý AI vypravěč (Režie/Director, puls, kontext kampaně) se stěhuje z jádra do modulu „Experimentální AI vypravěč“.
+> Architektura: **`docs/ARCHITECTURE_MODULES.md`**, zadání implementace: **`docs/TASK_MODULES_PHASE1.md`**.
+> **Pravidlo pro každý budoucí modul:** kód modulu se nikdy nevkládá do souborů jádra. Chybí‑li v jádru místo (slot)
+> nebo hook, nejdřív se obecně doplní do jádra a katalogu, teprve pak ho modul použije (`ARCHITECTURE_MODULES.md` §8.6).
+> `docs/ARCHITECTURE_V2.md` je k témuž dni přepsaná: plán „AI vede kampaň“ (Director v jádru, extrakce stavu) je zrušen.
+
 ---
 
 ## 1. Vize projektu (co Lukáš chce)

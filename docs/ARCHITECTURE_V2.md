@@ -1,8 +1,10 @@
-# Solo RPG – Architektura v2 (plán přestavby)
+# Solo RPG – Architektura v2
 
-Tento dokument je výstup rozhovoru Lukáš ↔ Copilot (Claude Fable 5.1) z 6. 10. 2026. Je psaný „od Copilota pro Copilota“:
-nová session z něj má vycházet, než začne cokoli měnit. Doplňuje `COPILOT_HANDOFF.md` (popis **současného** stavu v1);
-tam, kde si odporují, platí tento dokument. Uživatel je Lukáš (@lukas2035), komunikuje **česky**, je fullstack.
+Vznikl jako plán přestavby z rozhovoru Lukáš ↔ Copilot 6. 10. 2026; **aktualizováno 5. 12. 2026**: přestavba úložiště
+je hotová a původní pojetí AI („AI vede kampaň“ – Director, extrakce stavu) bylo opuštěno, viz §4 a §6. Dokument teď
+popisuje **platnou architekturu jádra** a plán. Rozšíření aplikace přes moduly popisuje `docs/ARCHITECTURE_MODULES.md`.
+Doplňuje `COPILOT_HANDOFF.md` (podrobný popis stavu, formát exportu do vaultu); tam, kde si odporují, platí tento
+dokument. Uživatel je Lukáš (@lukas2035), komunikuje **česky**, je fullstack.
 
 Styl práce, který si Lukáš přeje: před zásadními rozhodnutími se **zeptat** (`ask_user`), jinak pracovat samostatně;
 odpovídat stručně a upřímně, i když to znamená opravit dřívější tvrzení (viz MinIO níže).
@@ -18,29 +20,35 @@ odpovídat stručně a upřímně, i když to znamená opravit dřívější tvr
 | Identita | Všude **ID** (`npc_…`, `loc_…` + nanoid). Jméno je měnitelné pole; doplňuje se jen pro UI a do promptu. |
 | Assety | **Filesystem** (`./data/assets/<hash>`), rozhraní `AssetStore` tvarované podle S3; v cloudu `S3AssetStore` (Cloudflare R2). Žádné MinIO/RustFS/LocalStack. |
 | Záloha | Dva soubory: `pg_dump` + ZIP složky `./data/assets` → OneDrive. Aplikační export hry (JSON + assety) až později kvůli SaaS. |
-| AI | Dvě vrstvy: **Director** (rozhodovací, v kódu, deterministický) → `NarrativeBrief` → **Narrative** (LLM interpretuje) → `Suggestion` → Accept/Reject → extrakce stavu → `Patch` → event log. |
-| Nasazení | Měsíce lokálně, pak SaaS se subscription. `tenant_id` ve schématu od začátku, auth/billing/metering až po tom, co Director prokáže, že je zábavný. |
+| AI | **Úzké, konkrétní úlohy na pokyn hráče** (vypravěč hrané scény, shrnutí, próza, korekce, prompty obrázků); výstup je vždy návrh → přijmout / odmítnout. Kampaň má vlastní pojmenované AI přiřazené k použitím. Stav entit spravuje hráč, ne AI. Vše širší je **modul**. |
+| Rozšíření | **Moduly** zapínané per kampaň (`docs/ARCHITECTURE_MODULES.md`); jádro funguje i bez nich. |
+| Nasazení | Lokálně. SaaS je vzdálený cíl – drží se jen připravenost (`tenant_id` ve schématu, `AssetStore` podle S3). |
 | Zůstává | Fastify 5 + TS, Vite + React 19 SPA, `packages/shared` + Zod, npm workspaces, Windows/PowerShell 5 (`npm.cmd`, bez `&&`). |
 
 ---
 
-## 1. Proč přestavba (motivace)
+## 1. Cíle a motivace
 
-- Dnes AI jen pomáhá psát krátkou scénu; kontext jí Lukáš dává ručně. Hráč sám určuje questy, nebezpečí, cenu neúspěchu
-  → pro **samostatné hraní** to nestačí.
-- Cíl: každá entita (postava, nit, frakce, quest, lokace, lore, scéna…) umí **odkazovat na jakoukoli jinou** a má textovou
-  část, kterou **aktualizuje AI** podle toho, co se v příběhu stalo. Aplikace připraví relevantní data, pošle AI,
-  AI interpretuje do příběhu a z její odpovědi se aktualizuje stav dotčených entit.
+### 1.1 Cíle (platné od 5. 12. 2026)
+- **Správce sólového hraní RPG** nezávislý na herním systému: kampaň, scény (hrané repliky i próza), postavy,
+  vypravěči, nitě, questy, frakce, lokace, lore, poznámky, herní sezení. Každá entita umí odkazovat na jakoukoli jinou.
+- **Hráč má kampaň v rukou.** Entity a jejich stav spravuje sám; AI je nástroj pro konkrétní úkoly (§4), ne autonomní
+  vypravěč celé kampaně.
+- **Rozšiřitelnost přes moduly**, které jdou v kampani kdykoli zapnout a vypnout (pomůcky pro konkrétní pravidla,
+  generátory, experimentální AI) – bez zásahů do jádra a bez podmínek rozesetých po kódu.
+- Data v Postgresu, prohlížení v aplikaci, volitelný jednosměrný export do Obsidianu.
+- Výhledově možná SaaS – proto doménový model nezávislý na úložišti a `tenant_id` od začátku.
+
+### 1.2 Proč přestavba úložiště (historie, hotovo)
 - Obsidian jako obousměrné úložiště byl hlavní zdroj komplexity (`ObsidianVaultProvider.ts` ≈ 114 KB / ~150 funkcí:
   identita podle jména + wikilinky, kaskádové přejmenování souborů, zachování cizího frontmatteru, watcher, migrace).
   Lukáš **už na Obsidianu jako core úložišti netrvá** – stačí data prohlížet v appce a volitelně exportovat do vaultu.
 - Do budoucna SaaS → potřeba multi‑tenant DB, relace, audit log, metering tokenů.
 
-### Co v1 architektura neunese (diagnóza)
-1. Identita podle jména – AI bude jména komolit/duplikovat; přejmenování = kaskáda přes soubory.
+### Co v1 architektura neunesla (diagnóza)
+1. Identita podle jména – přejmenování = kaskáda přes soubory.
 2. Vazby typované per dvojici (`Quest.characters`, `Faction.locations`, …) – N×N polí, každé s vlastním parserem a zpětným dopočtem.
-3. `StorageProvider` má ~60 metod po typech – nová entita = 4 metody + provider + routa + FE util.
-4. Chybí vrstva mezi úložištěm a promptem (`buildMessages` dostává hotové postavy; žádný výběr relevance, graf, token budget).
+3. `StorageProvider` má ~60 metod po typech – nová entita = 4 metody + provider + routa + FE util. *(Trvá, viz §5 technický dluh.)*
 
 ---
 
@@ -110,7 +118,7 @@ services:
 games     ( id, tenant_id, name, settings jsonb, created_at, updated_at, deleted_at )
 entities  ( id, tenant_id, game_id, kind, name, aliases text[],
             fields jsonb, schema_version int,
-            ai_state text,          -- text vlastněný AI („aktuální stav“)
+            ai_state text,          -- nevyužito (původně text vlastněný AI; zrušeno, viz §4)
             notes text,             -- text vlastněný uživatelem, AI nesahá
             created_at, updated_at, deleted_at )
 links     ( id, game_id, from_id, to_id, kind, note, created_at )      -- generické hrany
@@ -156,10 +164,10 @@ Entity {
   id: string            // 'npc_V1StGXR8', 'loc_…', 'thr_…', 'fac_…', 'qst_…', 'lor_…', 'scn_…', 'nar_…'
   kind: EntityKind
   name: string
-  aliases: string[]     // pro resolver jmen z AI výstupu
+  aliases: string[]     // nevyužito (původně pro resolver jmen z výstupu AI)
   fields: unknown       // validuje Zod schéma per kind, verze schema_version
   notes: string         // uživatel
-  aiState: { text: string; updatedAt: string; sourceSceneId: string | null }   // AI
+  aiState: string       // nevyužito (sloupec ai_state)
   links: Link[]         // { to, kind?, note? } – dopočítané backlinky ve FE / dotazem
 }
 ```
@@ -180,148 +188,131 @@ Entity {
 
 ---
 
-## 4. AI – dvouvrstvá architektura
+## 4. AI v jádru
 
-### 4.1 Director (rozhodovací vrstva) – uvnitř aplikace, nezávislá na RPG systému
-Rozhoduje *co* se má stát z hlediska herní logiky a pacingu: pokračování vs. nový event; escalation / consequence / resolution;
-typ eventu (obstacle / neutral / opportunity / reward); difficulty 1–5; stakes; intenzita; koho se týká; krátkodobé i dlouhodobé
-směřování; významný story beat (zrada, odhalení, nová skutečnost).
+> **Změna směru (5. 12. 2026).** Původní plán byl dvouvrstvý „AI vypravěč, který vede kampaň“: rozhodovací vrstva
+> Director (puls kampaně, tabulky, `NarrativeBrief`), automatický výběr kontextu kampaně a po každém přijatém textu
+> extrakce stavu do entit (`Patch`). Director a kontext kampaně byly implementovány jako „pokročilý“ režim AI scény
+> a při hraní se **neosvědčily** – úloha je pro dnešní modely příliš široká a obecná. Proto:
+> - Director, puls, brief, události i automatický kontext kampaně **odcházejí z jádra** do vypínatelného modulu
+>   „Experimentální AI vypravěč“ (`docs/ARCHITECTURE_MODULES.md` §9, zadání `docs/TASK_MODULES_PHASE1.md`).
+> - Extrakce stavu → `Patch` → diff UI, text entity vlastněný AI (`ai_state`), resolver jmen z výstupu AI a
+>   „důvod odmítnutí jako constraint entity“ se **ruší bez náhrady**. Entity (postavy, nitě, questy, frakce, lokace,
+>   lore) si spravuje hráč sám.
+> - Další práce s AI půjde cestou **úzkých, konkrétně zadaných úloh řízených per scéna**, každá jako samostatný modul.
+>
+> Dokud není zadání `TASK_MODULES_PHASE1.md` hotové, kód pokročilý režim ještě obsahuje (`solo-rpg-be/src/director/`,
+> `narrative/contextBuilder.ts`, `SceneMeta.aiMode`, `DirectorPanel`); tato kapitola popisuje **cílový stav jádra**.
 
-- Používá **náhodné tabulky + weighted random**; AI dostane jen vybrané výsledky, ne tabulky.
-- **Potřebuje stav, ne jen tabulky**: `CampaignPulse` (tension 0–10, fáze pacingu, dluh následků, počet beatů od posledního
-  zvratu, otevřené nitě/questy, typ scény) – váhy tabulek se podle něj mění.
-- **Konkrétní entity vybírá aplikace** (relevance / čerstvost / vazby), ne AI → brief obsahuje `npcId: npc_julia`, ne „existing NPC“.
-- Čisté funkce, **seeded RNG**, unit testy; tabulky jako data (JSON v repu, později per žánr / uživatelsky editovatelné).
-- Výstup: `NarrativeBrief` (strukturovaný objekt).
-- **Rules adapter** (samostatný, volitelný): mapuje abstraktní difficulty 1–5 ↔ D&D DC / VtM Difficulty. Director o systému neví.
+### 4.1 Zásady
+- **AI dělá jednu konkrétní věc na výslovný pokyn hráče** (napiš pokračování scény, shrň scénu, oprav text, připrav
+  prompt obrázku). Jádro neobsahuje nic, co by „vedlo kampaň“.
+- **AI nikdy nezapisuje přímo.** Výstup je návrh, který hráč přijme, upraví nebo odmítne.
+- **Stav kampaně vlastní hráč.** AI smí nanejvýš navrhnout (např. návrhy questů po shrnutí scény), nic neaplikuje sama.
+- Vše širší nebo experimentální patří do **modulu**, ne do jádra.
 
-### 4.2 Narrative (interpretační vrstva) – externí LLM
-- Neurčuje pravděpodobnosti, difficulty, stakes, typ eventu ani outcome, pokud ho stanovila aplikace.
-- Z `NarrativeBrief` + kontextu kampaně generuje dialog NPC, popis scény, konkrétní podobu překážky/odměny/následku, pokračování.
-- Výstup je **`Suggestion`**: `Accept` → kánon; `Reject` → pole „Why?“ → důvod jde do dalšího pokusu.
-- **Důvod rejectu je kánon**: „Julia není Klářina kamarádka“ je fakt o světě → uložit jako constraint k entitě / do `notes`
-  (po potvrzení), ne jen do příštího promptu.
-- Modely přes stávající `ai/provider.ts` (OpenRouter / Mistral); přidat **structured output** (JSON schema / tool calling).
-  Levný model na extrakci, drahý na prózu.
+### 4.2 AI kampaně
+- Provideři jsou dané natvrdo v kódu (`solo-rpg-be/src/ai/registry.ts`: OpenRouter, Mistral, Venice); API klíče jen
+  v `solo-rpg-be/.env`, na FE se neposílají.
+- Každá kampaň má vlastní seznam pojmenovaných „AI“ (provider + model) a přiřazení AI k jednotlivým použitím –
+  `GameAiConfig` (`games.ai_config`), dialog 🧠 „Nastavení AI“, výběr na serveru v `ai/gameAi.ts`.
+- Každý požadavek na AI (i neúspěšný) se zapisuje do historie `ai_requests` (metadata, tokeny, cena; text odpovědi jen
+  u neúspěšných, texty promptů nikdy).
 
-### 4.3 Beat jako stavový automat
-```
-Brief → Suggestion → Accept
-      → [hráč hodí podle svého systému; adapter: difficulty→DC]
-      → Outcome (success | partial | fail)
-      → Consequence Brief → Suggestion → Accept → …
-```
-Po každém Acceptu:
-1. **Extrakce stavu** – druhé volání se structured outputem → pole `Patch`
-   (`{ entityId | newEntity, aiStateText, links +/-, fieldChanges }`), validace Zodem.
-2. Nízkorizikové patche (přidat vazbu) auto‑apply; vysokorizikové (změna statusu, smrt NPC, nová entita) k potvrzení (diff UI).
-3. Vše do `events` → stav entity lze rekonstruovat, uživatel vidí „proč si to AI myslí“, undo.
-AI **nikdy nezapisuje přímo**.
+### 4.3 Použití AI v jádru
+| Použití | Co dělá | Kde |
+|---|---|---|
+| `narrator` | návrh pokračování hrané scény | `ai/sceneAi.ts`, `ai/scenePrompt.ts` |
+| `summary`, `summary-adult` | shrnutí scény (+ návrhy questů, pojmenování scény s výchozím názvem) | `ai/sceneSummary.ts` |
+| `prose` | pokračování / přepis úseku v editoru prózy | `ai/proseAi.ts` |
+| `correction` | jazyková korekce a revize textů | `ai/correction.ts`, `ai/correctionRewrite.ts` |
+| `image-prompt` | příprava promptu pro generátor obrázků | `ai/imagePrompt.ts` |
 
-*(Stav: smyčka Brief → Accept → Outcome → Consequence je realizována jako `DirectorEvent` persistovaný u scény – beat
-`rollPhase: before` zastaví před hodem, další beat `after` čeká na `outcome`, beat `resolution` událost uzavře. Extrakce stavu
-(body 1–3) zatím jen u questů – návrhy po shrnutí scény.)*
+**Vypravěč hrané scény** dostane jen to, co se týká scény: výchozí prompt (`prompts/scene-prompt.md`), při zapnutém
+`rulesInAi` sekci o kostkách a pravidlech, postavy hráče a postavy hrané AI, popis scény a doplňující popis situace,
+dosavadní průběh scény (ořezaný od nejstarších na rozpočet tokenů), pokyny vypravěče, důvody odmítnutí předchozích
+návrhů a případný jednorázový pokyn hráče. Přesné pořadí je v záhlaví `ai/scenePrompt.ts`. Žádný kontext kampaně –
+ten může do promptu doplnit jen zapnutý modul.
 
-### 4.4 Kontext pro AI (největší technické riziko)
-- `ContextBuilder` nad **in‑memory indexem hry** (načíst jednou, invalidovat při zápisu), ne čtení z úložiště per request.
-  *(Krok 2 zatím staví graf z `getGame()` per request – čistá funkce nad `GameDetail`; index až když bude výkon bolet.)*
-- Výběr: entity scény → graf do hloubky N → váha relevance (hrany, recency, otevřené nitě) → token budget → ořez.
-- Do promptu **ID i jméno** (`Julia Kreuzová (id: npc_julia)`); ve structured outputu vyžadovat ID.
-- Resolver zpět: `id → přesné jméno → alias → fuzzy shoda s potvrzením uživatele → nová entita`.
-- Využít existující scene summaries. `pgvector` až když to nestačí.
+### 4.4 Smyčka návrh → přijetí
+`narrative/suggestions.ts`: `generate` vrátí `AiSuggestion` (nic neukládá), hráč návrh v panelu upraví a **přijme**
+(celý nebo po částech – repliky se připíší do scény), nebo **odmítne** s důvodem (posledních 5 důvodů jde do dalšího
+pokusu). Rozpracovaný návrh je v paměti procesu per scéna (restart BE = hráč si vygeneruje nový). Každý krok se
+zapisuje do `events` (`ai.suggestion.created / accepted / rejected`). Jednorázový pokyn hráče se uloží do scény jako
+záznam `kind: 'prompt'` až s první přijatou replikou; texty od AI nesou `ai: true` a `promptId`.
 
-### 4.5 Hranice systém ↔ AI (shrnutí)
-Uvnitř (DB, links, events, API, FE state, repliky `speakerId`) jen ID. Jména se doplňují až pro UI a pro prompt.
-Obsidian export odvozuje názvy souborů a wikilinky ze jmen při generování.
+### 4.5 Rozšiřování AI moduly
+Moduly se do AI zapojují dvěma způsoby (`docs/ARCHITECTURE_MODULES.md` §6.3 a §7): **hooky vypravěče** (modul přidá
+sekce do promptu, může generování podmínit a dozví se o přijetí či odmítnutí návrhu) a **vlastní použití AI**
+(modul si sám poskládá prompt a zavolá AI, kterou mu hráč v 🧠 přiřadil).
+
+### 4.6 Hranice systém ↔ AI
+V DB (entity, `links`, `events`, repliky `speaker_id`) jen ID. Do promptu jdou jména; odpověď vypravěče se na mluvčí
+páruje podle jmen a přezdívek postav scény (`parseSpeakerLines`). Export do Obsidianu odvozuje názvy souborů
+a wikilinky ze jmen při generování.
 
 ---
 
-## 5. Cílová struktura BE
+## 5. Struktura kódu
+
 ```
+packages/shared/            typy + Zod schémata sdílená BE a FE
 solo-rpg-be/src/
-  domain/      Entity, Link, Event – čisté typy + graf index (bez IO)
-  director/    pulse, tabulky (data), briefBuilder – čisté funkce, seeded RNG, testy
-  narrative/   contextBuilder, prompty, suggestion lifecycle, stateExtractor (patche)
-  storage/     Postgres (drizzle schema + repository), FsAssetStore, ObsidianExporter (jednosměrný)
-  ai/          provider.ts, openRouter.ts, mistral.ts (zůstává) + structured output
-  routes/      generické /games/:gameId/entities?kind=…, /assets, /ai/…
+  ai/         provideři, AI kampaně, vypravěč, shrnutí, próza, korekce, prompty obrázků, historie požadavků
+  narrative/  smyčka návrh → přijetí (suggestions.ts)
+  routes/     games.ts, ai.ts, vault.ts
+  storage/    Postgres (Drizzle schéma, PostgresProvider, kinds.ts), AssetStore, VaultImporter, ObsidianExporter
+  vault/      StorageProvider (interface), zbytky v1: VaultManager, ObsidianVaultProvider (čtečka pro import / zapisovač exportu)
+  system/     nativní dialogy Windows
+solo-rpg-fe/src/            pages/StoryEditor.tsx (editor kampaně), components/, utils/api.ts
 ```
-**Vypadne:** `GameWatcher`, nativní dialogy (`system/dialogs.ts`), `VaultManager`, `x-vault-path`, ~90 % `ObsidianVaultProvider`,
-`sceneMarkdown`/`sessionsMarkdown` (zůstanou jen jako součást importéru/exportéru).
-`StorageProvider` se zúží na generické `getEntity / listEntities(kind) / saveEntity / patchEntities(batch) / …`.
+S moduly přibude `packages/module-sdk`, `modules/`, `solo-rpg-be/src/moduleHost/`, `solo-rpg-fe/src/moduleHost/`
+a z BE zmizí `director/`, `narrative/contextBuilder.ts`, `ai/sceneContextScenes.ts` (viz `ARCHITECTURE_MODULES.md` §3).
 
-FE: `utils/api.ts` přejde na generické entity endpointy; `vaultPath.ts`, `VaultGate`, `VaultSetup` vypadnou (cesta k exportu je nastavení).
-
----
-
-## 6. Pořadí prací (nic nebourat najednou)
-
-> **Stav (8. 10. 2026):** kroky 1, 2 i 3 jsou implementované.
-> *Krok 1* (`solo-rpg-be/src/storage/*`: schéma, `PostgresProvider` nad v1
-> rozhraním `StorageProvider`, `FsAssetStore`, `VaultImporter`, `ObsidianExporter`, migrace v `solo-rpg-be/drizzle/`,
-> testy `solo-rpg-be/test/`, `scripts/backup.ps1`). FE beze změny – stále mluví jmény; překlad jméno ↔ id dělá
-> `PostgresProvider` (`Snapshot`). `ObsidianVaultProvider` zůstává jen jako čtečka pro import a zapisovač pro export.
-> Složka vaultu v UI („Změnit složku“) teď znamená *kam exportovat*. `GameWatcher` je nahrazen `NoopNotifier` (SSE jen heartbeat).
-> Záloha/obnova ověřena (včetně obnovy do úplně prázdné DB). Obě hry importované z `c:\Lukas\ttrpg games` (vault zůstává jako v1 záloha).
-> *Krok 2* (`solo-rpg-be/src/narrative/contextBuilder.ts` + `suggestions.ts`, routy `…/scenes/:id/ai*`, FE `AiSuggestionPanel`):
-> AI vypravěč už **neukládá rovnou**, vrací `AiSuggestion`, kterou hráč v panelu pod scénou upraví (text, mluvčí, smazat řádek) a
-> přijme / odmítne (s důvodem → důvody jdou do dalšího pokusu, max 5) / zkusí znovu. Stav návrhu je in‑memory per scéna
-> (restart BE = ztráta, FE si ho načte přes GET). Každý krok (`ai.suggestion.created/accepted/rejected`) je první zapisovač do `events`.
-> `ContextBuilder` = čistá funkce nad `GameDetail` (graf podle jmen, BFS hloubka 2 od postav + lokace scény, skóre vzdálenost/recency/stav,
-> token budget `AI_CONTEXT_TOKENS` 12k při 3,5 zn/token, 30 % na shrnutí předchozích scén, tajemství v oddělené sekci
-> „Tajemství (hráč nezná)“, entity v promptu s `(id: …)`), přepis ořezaný od nejstarších (`AI_TRANSCRIPT_TOKENS` 8k).
-> Rozhodnutí z `ask_user`: bez streamingu; reject‑důvod se zatím neváže na entity (až krok 4); žádný in‑memory index hry
-> (stačí `getGame` per request – řeší se, až to bude bolet). Testy: `test/contextBuilder.test.ts` (bez DB), `test/suggestions.test.ts` (Postgres, AI mock).
-> **Teď:** play‑test kroku 2 s reálným Mistralem – ověřit, že delší prompt (kontext + tajemství + odmítnuté návrhy) nezhorší
-> kvalitu odpovědí, doladit váhy skóre v `contextBuilder.ts`.
-> *Krok 3* (`solo-rpg-be/src/director/*`, routy `…/scenes/:id/director*`, FE `DirectorPanel` + 🎬 v `InputArea`, select systému
-> pravidel v `RulesModal`): `CampaignPulse` se počítá z dat (nitě, questy, hodiny, historie beatů z `events`) s ruční korekcí
-> `GameSettings.pulseOverride`; seedované tabulky `tables/director-tables.json` → `NarrativeBrief`; rules adapter v1
-> (`GameSettings.rulesSystem`) jen překládá obtížnost 1–5, hráč hází sám a zadá výsledek. Rozhodnutí z `ask_user`: **viditelný krok**
-> (brief se ukáže před psaním, lze přehodit/upravit/přeskočit), puls automaticky + ruční přepis, jednoduchý adapter bez
-> implementace mechanik. Brief in‑memory per scéna, spotřebuje se přijetím návrhu (`director.beat.accepted`). Detaily v `COPILOT_HANDOFF.md` § Director v1.
-> **Další krok: 4** (Extrakce → Patch → events) – po přijetí návrhu AI navrhne `Patch` (stav nití/questů, hodiny, nové entity),
-> hráč schválí v panelu; teprve pak zápis + event. Před tím play‑test Directoru s reálným modelem.
->
-> **Stav (12. 10. 2026) – odchylky od plánu po play‑testu:**
-> - **Režim AI per scéna** `SceneMeta.aiMode: 'basic' | 'advanced'` (dědí se do nové scény, první scéna `basic`). *basic* = jen prompt
->   vypravěče + popis scény + přepis (chování v1, bez `ContextBuilder`, Directoru i pulsu); *advanced* = celý pipeline z § 4.
->   Dokument výše předpokládá vždy plný pipeline – pro krátké / vedlejší scény to Lukáš nechce. Krok 4 se týká **jen advanced**.
-> - Nastavení přesunutá ze hry do scény (dědí se ze sousední scény): `rulesInAi` (migrace `0002`), `darkBackground` (migrace `0004`).
->   `GameSettings` už nemá `brightBackground` ani `rulesInAi`.
-> - `DirectorEvent` (rozehraná událost + beaty) je **vázaný na scénu** (`SceneFields.director`), nepřenáší se do další scény;
->   `CampaignPulse` se počítá pro celou kampaň (z dat + `GameSettings.pulseOverride`). Dialog 🤖 AI v advanced ukazuje `DirectorSummary`.
-> - **Prompt hráče pro AI** (`POST …/ai { prompt }`): jednorázový pokyn pro jedno volání (sekce „Pokyn hráče pro tento krok“).
->   Do scény se ukládá jako replika `kind: 'prompt'` (bez mluvčího) až s první přijatou replikou; AI texty mají `ai: true` +
->   `promptId`. `scene_entries` má tedy navíc `speaker_kind = 'prompt'`, `ai`, `prompt_id` (migrace `0003`). Prompty se nikdy
->   neposílají do AI přepisu, shrnutí ani exportu.
-> - Hráč zadává do advanced smyčky také `outcome` hodu ručně (rules adapter zůstává jen překlad obtížnosti) – beze změny proti kroku 3.
->
-> **Z plánu zatím neimplementováno** (nad rámec kroku 4): structured output v `ai/provider.ts` (quest návrhy se parsují z JSON
-> bloku v textu); resolver jmen a `entities.aliases` (sloupec existuje, nic ho neplní); `entities.ai_state` a `deleted_at`
-> (sloupce bez logiky – soft‑delete se nedělá); reject‑důvod → constraint u entity; assety bez `sharp`, dedupe GC a kvót;
-> eager migrace `fields` + fixture testy per verzi; úklid v1 z § 5 (`GameWatcher`, `VaultManager`, `x-vault-path`,
-> `system/dialogs.ts`, `routes/vault.ts`, FE `VaultGate`/`VaultSetup`/`vaultPath`) stále v repu, `StorageProvider` má ~47 metod
-> po typech, žádné generické `/entities?kind=` routy, FE `api.ts` mluví jmény; krok 5 (SaaS) jen `tenant_id` konstanta.
-
-1. **Model + úložiště**: `shared` schémata (Entity/Link/Event/Brief/Suggestion/Patch, per‑kind Zod + verze), Drizzle schéma,
-   `docker-compose.yml`, `FsAssetStore`, **importér ze stávajícího vaultu** (ať nepřijdeš o hry; mapování je v
-   `COPILOT_HANDOFF.md` § Layout vaultu), `ObsidianExporter`, `scripts\backup.ps1`. FE přepnout na nové API při zachování UI.
-2. ~~**Smyčka Suggestion/Accept/Reject + ContextBuilder** na *dnešním* scénovém módu~~ – hotovo (viz Stav).
-3. **Director v1**: `CampaignPulse` + 3–4 tabulky + `NarrativeBrief` + rules adapter (1–5 ↔ DC).
-4. **Extrakce → Patch → events**, diff UI, resolver jmen, reject‑reason → constraint.
-5. Příprava na SaaS: auth, metering tokenů per uživatel, kvóty assetů, eager migrace, aplikační export/import hry, `S3AssetStore` (R2), billing.
-
-Před každým krokem: krátký návrh → `ask_user` na sporné body → implementace → testy (director a migrace jsou povinně testované).
+### Známý technický dluh
+- **API a FE mluví jmény, DB používá ID.** Scéna v API nese jména postav a vypravěče, kampaň se adresuje názvem;
+  překlad jméno ↔ id dělá `PostgresProvider` (`Snapshot`). Funguje to (unikátní index nedovolí dvě stejně pojmenované
+  entity téhož druhu v kampani), ale je to mezivrstva navíc a `StorageProvider` má desítky metod po typech.
+- **Zbytky v1** po Obsidianu jako úložišti: `VaultManager`, `x-vault-path`, `routes/vault.ts`, `system/dialogs.ts`,
+  FE `VaultGate` / `VaultSetup` / `vaultPath`, většina `ObsidianVaultProvider`.
+- Velké soubory: `StoryEditor.tsx`, `routes/games.ts`, `packages/shared/src/index.ts`, `PostgresProvider.ts`.
 
 ---
 
-## 7. Otevřené otázky (zeptat se, až budou na řadě)
-- Přesný seznam `kind` v2 a která typovaná pole přežijí vs. přejdou na `links.kind`.
-- ~~Konkrétní podoba `CampaignPulse` a první sada tabulek~~ – v1 hotovo (`director/pulse.ts`, `tables/director-tables.json`); otevřené: per žánr / editovatelné hráčem.
-- Které patche jsou „nízkorizikové“ (auto‑apply) – odsouhlasit seznam (krok 4).
-- Zda má krok 4 (extrakce stavu) běžet i nad `basic` scénami (alespoň shrnutí + questy), nebo striktně jen `advanced`.
-- Kdy začít úklid v1 (§ 5) – samostatný krok mezi 4 a 5, nebo až s přechodem FE na generické entity endpointy?
-- ~~Zda scény zůstávají samostatnou entitou s replikami v `scene_entries`~~ – zůstávají (`scene_entries` + `events` jen jako log).
-- Granularita exportu do Obsidianu (celá hra při kliknutí vs. průběžně).
-- Lokalizace: UI česky, AI prompty česky/anglicky? (dnes česky)
+## 6. Stav a plán
+
+### Hotovo
+- **Úložiště v2:** Postgres + Drizzle, generické entity a hrany, assety na disku, import ze starého vaultu,
+  jednosměrný export do Obsidianu, záloha (`scripts/backup.ps1`).
+- **Smyčka návrh → přijetí** pro AI vypravěče hraných scén, jednorázový pokyn hráče, způsoby schvalování textů.
+- **Scény v režimu prózy** (editor, knihovny obrázků a zvuků, AI pokračování a přepis), poznámkové listy, herní sezení.
+- **AI kampaně** (více providerů, pojmenované AI, přiřazení k použitím), historie AI požadavků, korekce, shrnutí scén
+  s návrhy questů, prompty obrázků.
+
+### Zrušeno
+- Director a automatický kontext kampaně **v jádru** (→ modul „Experimentální AI vypravěč“).
+- Extrakce stavu → `Patch` → diff UI, text entity vlastněný AI, resolver jmen z výstupu AI, důvod odmítnutí jako
+  constraint entity. Sloupce `entities.ai_state` a `entities.aliases` zůstávají ve schématu nevyužité.
+
+### Plán
+1. **Moduly** – framework a přestěhování pokročilého režimu do modulu (`docs/TASK_MODULES_PHASE1.md`).
+2. **Jednotlivé moduly** podle potřeby (D&D 5.5, generátor místností dungeonu, narativní generátor scén, Mythic GME 2e…);
+   každý nový rozšiřující bod se nejdřív doplní do kontraktu (`ARCHITECTURE_MODULES.md` §8.6).
+3. **Přechod API a FE na ID + úklid v1** – samostatný krok až po modulech (odstraní technický dluh z §5; rozhodnuto
+   5. 12. 2026, že to moduly neblokuje).
+4. **SaaS** – vzdálený cíl. Teď se pro něj nedělá nic kromě zachování připravenosti (`tenant_id` ve schématu, rozhraní
+   `AssetStore` podle S3). Auth, metering tokenů, kvóty, billing a `S3AssetStore` až jednou.
+
+### Bez termínu (jen aby se nezapomnělo)
+Structured output v `ai/provider.ts` (návrhy questů se dnes parsují z JSON bloku v textu); zpracování obrázků při
+uploadu (`sharp`), dedupe GC a kvóty assetů; eager migrace `fields` + fixture testy per verzi; soft‑delete; streaming
+odpovědí AI.
+
+Před každým větším krokem: krátký návrh → `ask_user` na sporné body → implementace → testy.
+
+---
+
+## 7. Otevřené otázky
+- Export do Obsidianu: granularita (celá hra při kliknutí vs. průběžně) a zda do něj patří data modulů.
+- Jazyk promptů pro AI (dnes česky).
+- Kdy a jak rozdělit velké soubory z §5 (souvisí s krokem 3 plánu).

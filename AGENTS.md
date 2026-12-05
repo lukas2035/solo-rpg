@@ -1,0 +1,60 @@
+# Solo RPG – pokyny pro AI agenty
+
+Jediný zdroj pravidel pro všechny AI nástroje v tomto repu (Claude Code, GitHub Copilot a další). `CLAUDE.md` tento
+soubor jen importuje – pravidla piš sem, ne tam.
+
+## Projekt
+Správce sólového hraní RPG (kampaně, scény, postavy, AI vypravěč), běží lokálně. Monorepo přes npm workspaces:
+`packages/shared` (typy + Zod), `solo-rpg-be` (Fastify 5 + TypeScript, Postgres přes Drizzle, běh přes `tsx`),
+`solo-rpg-fe` (Vite + React 19 + Tailwind). Nic se nekompiluje do `dist` – balíčky exportují přímo `.ts` zdroje.
+
+## Než začneš
+1. `docs/ARCHITECTURE_V2.md` – platná architektura jádra, cíle a plán.
+2. `docs/ARCHITECTURE_MODULES.md` – architektura modulů (závazná pro cokoli, co se modulů týká).
+3. `docs/TASK_MODULES_PHASE1.md` – aktuální zadání (framework modulů + modul „Experimentální AI vypravěč“);
+   navazuje `docs/TASK_MODULE_DND.md` (modul D&D 5.5).
+4. `COPILOT_HANDOFF.md` – podrobný popis stavu a historie; je dlouhý, hledej v něm cíleně.
+
+Složka `reference/` obsahuje Lukášovy podklady (exporty knih pravidel apod.). Necommituje se; smíš z ní číst, ale
+obsah knih nekopíruj do repozitáře.
+
+## Spolupráce s Lukášem
+- Komunikace **česky a stručně**. Komentáře v kódu a texty v UI česky.
+- Před zásadním rozhodnutím (architektura, chování, rozsah) se **zeptej**; jinak pracuj samostatně.
+- Říkej věci na rovinu, i když to znamená opravit dřívější tvrzení. Co není ověřené, označ jako neověřené.
+- Terminologie: „vypravěč“ / „narrator“, nikdy „DM“ (aplikace není vázaná na D&D).
+
+## Prostředí (Windows, PowerShell 5)
+- Spouštění skriptů PowerShellu je vypnuté → **`npm.cmd` / `npx.cmd`**, ne `npm` / `npx`.
+- PowerShell 5 nezná `&&` ani `||` → příkazy odděluj `;`.
+- Do řetězců v příkazech PowerShellu nedávej české uvozovky „ “ ani jiné ne‑ASCII znaky (poškodí se); takové
+  úpravy dělej editací souboru, ne skriptem.
+
+## Příkazy
+| Účel | Příkaz (z kořene repa) |
+|---|---|
+| Typová kontrola všeho | `npm.cmd run build` |
+| Testy BE (potřebují běžící Postgres) | `npm.cmd run db:up` ; `npm.cmd run test -w solo-rpg-be` |
+| Lint | `npm.cmd run lint` |
+| Vývojový běh (Docker + BE + FE) | `npm.cmd run dev` |
+| Migrace schématu DB | `npm.cmd run db:generate -w solo-rpg-be` |
+
+## Zvyklosti v kódu
+- FE: **Tailwind**, ne inline styly; barvy přes CSS proměnné aplikace (`var(--accent)`).
+- Typy sdílené BE a FE patří do `packages/shared` se Zod schématem. Typy patřící jednomu modulu tam **nepatří**.
+- Tvar `entities.fields` se mění jen se zvýšením verze a migrací ve stejném commitu (`solo-rpg-be/src/storage/kinds.ts`);
+  `fields` se nikdy nečtou bez průchodu Zodem.
+- AI nikdy nezapisuje do kampaně přímo – výstup je návrh, který hráč přijme nebo odmítne.
+- Komentuj jen to, co vyžaduje vysvětlení.
+- V pracovním stromu bývají Lukášovy rozdělané změny – nepřepisuj je a nepřibaluj je do svých commitů.
+
+## Moduly – závazná pravidla
+Rozšíření aplikace jsou moduly ve složce `modules/<id>/` zapínané per kampaň (stav: návrh, viz zadání výše).
+- Modul mluví s jádrem **jen přes kontrakt** (`packages/module-sdk`): sloty v UI, okna, hooky, vlastní routy, data, použití AI.
+- **Nikdy nevkládej kód modulu, jeho import ani podmínku „je modul zapnutý“ do souborů jádra**
+  (`solo-rpg-be`, `solo-rpg-fe`, `packages/`).
+- **Chybí‑li v jádru místo (slot) nebo hook, který modul potřebuje:** nejdřív ho do jádra doplň **obecně** – pojmenovaný
+  podle místa v aplikaci, ne podle modulu, s props použitelnými pro libovolný modul – a zapiš do katalogu
+  (`docs/ARCHITECTURE_MODULES.md` §8.3, §6.3). Teprve pak ho v modulu použij. Postup je v §8.6 téhož dokumentu.
+- Modul si svá data ukládá jen do vlastního úložiště modulů, ne do `fields` entit jádra.
+- Modul neimportuje nic z `solo-rpg-be`, `solo-rpg-fe` ani z jiného modulu (výjimky v §3.4).

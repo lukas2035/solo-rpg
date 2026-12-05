@@ -30,3 +30,7 @@ Thumbs.db
 
 # Lokální data (Postgres bind mount + assety) – zálohovat mimo repo, viz docs/ARCHITECTURE_V2.md
 /data/
+
+# Podklady a dočasné zdroje informací (exporty knih apod.) – necommitují se, jen README
+/reference/*
+!/reference/README.md
