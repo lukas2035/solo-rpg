@@ -1,0 +1,36 @@
+# D&D 5.5 (`dnd-5-5`)
+
+Pomůcky pro hraní podle pravidel D&D 2024 (5.5): družina a zkušenosti (XP), encounter z nestvůr a zásoby.
+Modul nic neposílá AI ani nemění texty kampaně. Zapíná se per kampaň (okno Moduly). Zadání je v
+`docs/TASK_MODULE_DND.md`.
+
+## Data
+- **Nastavení modulu v kampani** (`DndSettings`): `leveling` – `xp` (postup za XP), nebo `milestone` (úroveň se
+  zvyšuje ručně, XP se nepočítají).
+- **List postavy** (`sheet`, scope `entity`, verze 1): `active`, `level`, `xp`. Postava je v družině modulu,
+  právě když má list. List se maže spolu s postavou.
+- **Historie XP** (`xp-log/<id>`, kolekce): kdo kolik dostal, druh (`character`/`party`/`encounter`), poznámka,
+  `revertedAt`. Jména postav se ukládají, takže historie přežije smazání postavy.
+- **Encounter** a **zásoby** (fáze 4 a 5 zadání).
+
+## Rozšiřující body
+Server (`server/`):
+- routy pod `/api/games/:game/modules/dnd-5-5`:
+  - `POST /xp/grant` – přidá XP postavě nebo družině (každé aktivní `floor(total / počet)`) a zapíše záznam historie;
+  - `POST /xp/revert/:logId` – odečte přesně to, co záznam přidal, a označí ho jako vrácený (podruhé 409);
+  - v režimu milestone obě vrací 400.
+
+  List postavy klient zapisuje přes obecné REST rozhraní dat modulu (`/data/sheet?entity=`).
+
+Klient (`client/`):
+- `Provider` (`PartyProvider`) – listy postav, historie XP a operace nad nimi; po načtení kampaně se znovu načte;
+- panel **Družina** (🛡️) – aktivní a pasivní postavy, přidání XP, zvýšení úrovně, historie s „Vrátit“;
+- slot `entity.form` – sekce „Spravovat v modulu D&D 5.5“ v dialogu postavy, ukládá se přes `useFormSubmit`.
+
+## Data nestvůr
+`scripts/` převádí exporty příruček na JSON nestvůr do `data/modules/dnd-5-5/monsters/` (necommituje se).
+Skript běží mimo aplikaci (výjimka v `docs/ARCHITECTURE_MODULES.md` §3.4).
+
+## Testy
+`test/` běží v testech BE nad skutečným Postgresem (`npm.cmd run test -w solo-rpg-be`). Testy smějí importovat
+z jádra (výjimka v `docs/ARCHITECTURE_MODULES.md` §3.4).

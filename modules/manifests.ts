@@ -1,5 +1,6 @@
 import type { ModuleManifest } from '@solo-rpg/module-sdk'
+import { manifest as dnd55 } from './dnd-5-5/manifest.js'
 import { manifest as experimentalNarrator } from './experimental-narrator/manifest.js'
 
 /** Manifesty všech modulů v pořadí registrace (viz modules/README.md) */
-export const MODULE_MANIFESTS: ModuleManifest[] = [experimentalNarrator]
+export const MODULE_MANIFESTS: ModuleManifest[] = [experimentalNarrator, dnd55]

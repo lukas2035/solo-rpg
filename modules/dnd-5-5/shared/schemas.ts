@@ -66,6 +66,33 @@ export const XpLogEntrySchema = z.object({
   revertedAt: z.number().nullable(),
 })
 export type XpLogEntry = z.infer<typeof XpLogEntrySchema>
+export interface XpLogItem {
+  id: string
+  data: XpLogEntry
+}
+
+/** Cíl přidání XP: jedna postava nebo aktivní družina (dělení rovným dílem, §4) */
+export const XpTargetSchema = z.union([z.literal('party'), z.object({ characterId: z.string().min(1) })])
+export type XpTarget = z.infer<typeof XpTargetSchema>
+
+/** `POST /xp/grant`; postava → `kind: 'character'`, družina → `'party'` nebo `'encounter'` */
+export const XpGrantRequestSchema = z
+  .object({
+    target: XpTargetSchema,
+    total: z.number().int().positive(),
+    kind: XpLogKindSchema,
+    note: z.string().max(500).default(''),
+  })
+  .refine((r) => (r.target === 'party') === (r.kind !== 'character'), {
+    message: 'Druh záznamu neodpovídá cíli (postava → character, družina → party nebo encounter).',
+  })
+export type XpGrantRequest = z.input<typeof XpGrantRequestSchema>
+
+/** Odpověď `/xp/grant` i `/xp/revert/:logId`: změněné listy (podle id postavy) a záznam historie */
+export interface XpChangeResult {
+  sheets: Record<string, Sheet>
+  entry: XpLogItem
+}
 
 /** Nestvůra načtená ze souborů (§5); `key` = `source + '/' + name` */
 export const MonsterSchema = z.object({
