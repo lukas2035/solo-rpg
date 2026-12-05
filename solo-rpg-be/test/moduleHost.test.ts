@@ -67,7 +67,7 @@ const alphaManifest = defineManifest<{ level: number }>({
     sheet: { scope: 'entity', entityKinds: ['character'], schema: z.object({ hp: z.number() }), version: 1 },
     rooms: { scope: 'campaign', collection: true, schema: z.object({ name: z.string() }), version: 1, clientWritable: true },
   },
-  aiUsages: [{ key: 'rooms', label: 'Místnosti', hint: 'Generování místností', fallback: 'context' }],
+  aiUsages: [{ key: 'rooms', label: 'Místnosti', hint: 'Generování místností', fallback: 'narrator' }],
 })
 
 const alpha: ServerModule = defineServerModule({
@@ -142,7 +142,7 @@ describe('registr modulů', () => {
     expect(() => validateRegistry([m({ id: 'a', requires: ['b'] })])).toThrow('neexistující')
     expect(() => validateRegistry([m({ id: 'a', requires: ['a'] })])).toThrow('sám sebe')
     expect(() => validateRegistry([m({ id: 'a', data: { 'x/y': { scope: 'campaign', schema: z.string(), version: 1 } } })])).toThrow('nesmí')
-    const usage = { key: 'k', label: '', hint: '', fallback: 'context' as const }
+    const usage = { key: 'k', label: '', hint: '', fallback: 'narrator' as const }
     expect(() => validateRegistry([m({ id: 'a', aiUsages: [usage, usage] })])).toThrow('dvakrát')
     expect(() => validateRegistry([alpha, beta, gamma])).not.toThrow()
   })
@@ -434,13 +434,12 @@ describe('pipeline vypravěče', () => {
     expect(warnings.some(w => w.includes('a.onSuggestionAccepted'))).toBe(true)
   })
 
-  it('host: přispěvatelé jsou vnitřní a pak jen zapnuté moduly; tag modulu se uloží pod jeho id', async () => {
-    const internal = { id: 'core', hooks: {} }
+  it('host: přispěvatelé jsou jen zapnuté moduly; tag modulu se uloží pod jeho id', async () => {
     await host.update(G, 'alpha', { enabled: false })
-    expect((await host.narratorContributors(G, [internal])).map(c => c.id)).toEqual(['core'])
+    expect((await host.narratorContributors(G)).map(c => c.id)).toEqual([])
     await host.update(G, 'alpha', { enabled: true })
-    expect((await host.narratorContributors(G, [internal])).map(c => c.id)).toEqual(['core', 'alpha'])
-    const additions = await host.narratorPipeline([internal]).beforeGenerate(turn)
+    expect((await host.narratorContributors(G)).map(c => c.id)).toEqual(['alpha'])
+    const additions = await host.narratorPipeline().beforeGenerate(turn)
     expect(additions).toEqual({ context: ['alfa kontext'], direction: [], included: ['alfa'], tags: { alpha: { from: 'alpha' } } })
   })
 })
@@ -453,10 +452,10 @@ describe('AI pro moduly', () => {
 
   it('nepřiřazené použití = AI fallback použití jádra; přiřazené = vybraná AI; bez klíče 503', () => {
     const ai = withAis()
-    expect(resolveModuleAi(config, ai, 'alpha:rooms', 'context').model).toBe(defaultGameAiConfig().ais[0].model)
+    expect(resolveModuleAi(config, ai, 'alpha:rooms', 'narrator').model).toBe(defaultGameAiConfig().ais[0].model)
     const assigned = { ...ai, moduleUsage: { 'alpha:rooms': 'restricted' } }
-    expect(resolveModuleAi(config, assigned, 'alpha:rooms', 'context')).toMatchObject({ provider: 'openrouter', apiKey: 'or-key' })
-    expect(() => requireModuleAi(config, { ...ai, moduleUsage: { 'alpha:rooms': 'mistral' } }, 'alpha:rooms', 'context')).toThrow(AiError)
+    expect(resolveModuleAi(config, assigned, 'alpha:rooms', 'narrator')).toMatchObject({ provider: 'openrouter', apiKey: 'or-key' })
+    expect(() => requireModuleAi(config, { ...ai, moduleUsage: { 'alpha:rooms': 'mistral' } }, 'alpha:rooms', 'narrator')).toThrow(AiError)
   })
 
   it('použití modulu drží AI před smazáním; přiřazení na neexistující AI se zahodí', () => {

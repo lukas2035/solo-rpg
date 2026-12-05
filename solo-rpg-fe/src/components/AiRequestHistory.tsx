@@ -8,6 +8,7 @@ const PAGE_SIZE = 100
 const PURPOSE_LABELS: Record<string, string> = {
   narrator: '🎭 Vypravěč',
   summary: '📚 Shrnutí scény',
+  // Jen pro staré záznamy historie – výběr kontextových scén se z jádra přesunul do modulu
   context: '🧩 Výběr kontextu',
   prose: '✍️ Próza – pokračování',
   'prose-rewrite': '✍️ Próza – přepis',

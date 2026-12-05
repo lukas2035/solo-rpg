@@ -17,7 +17,7 @@ describe('výchozí nastavení AI kampaně', () => {
       { id: 'restricted', name: 'AI s restrikcemi', uncensored: false, provider: 'openrouter', model: 'openai/gpt-6.2-sol' },
       { id: 'image-prompt', name: 'AI pro prompty obrázků', uncensored: false, provider: 'openrouter', model: 'openai/gpt-6-luna' },
     ])
-    expect(ai.usage).toEqual({ narrator: 'uncensored', summary: 'restricted', 'summary-adult': 'uncensored', context: 'uncensored', prose: 'uncensored', correction: 'restricted', 'image-prompt': 'image-prompt' })
+    expect(ai.usage).toEqual({ narrator: 'uncensored', summary: 'restricted', 'summary-adult': 'uncensored', prose: 'uncensored', correction: 'restricted', 'image-prompt': 'image-prompt' })
     expect(ai.correctionEnabled).toBe(false)
     expect(GameAiConfigSchema.safeParse(ai).success).toBe(true)
     expect(validateGameAiConfig(ai)).toBeNull()
@@ -34,7 +34,7 @@ describe('validateGameAiConfig', () => {
     const withoutRestricted = { ...base(), ais: base().ais.filter(a => a.id !== 'restricted') }
     expect(validateGameAiConfig(withoutRestricted)).toContain('nejde smazat')
     expect(usagesOfAi(base(), 'restricted')).toEqual(['summary', 'correction'])
-    expect(usagesOfAi(base(), 'uncensored')).toEqual(['narrator', 'summary-adult', 'context', 'prose'])
+    expect(usagesOfAi(base(), 'uncensored')).toEqual(['narrator', 'summary-adult', 'prose'])
 
     const extra = { ...base(), ais: [...base().ais, { id: 'x', name: 'Zkušební', uncensored: false, provider: 'mistral' as const, model: 'm' }] }
     expect(validateGameAiConfig(extra)).toBeNull()
@@ -53,7 +53,7 @@ describe('validateGameAiConfig', () => {
     expect(GameAiConfigSchema.safeParse({ ...base(), ais: [{ ...base().ais[0], model: '  ' }, base().ais[1]] }).success).toBe(false)
     const { correction: _omitted, ...partialUsage } = base().usage
     expect(GameAiConfigSchema.safeParse({ ...base(), usage: partialUsage }).success).toBe(false)
-    expect(AI_USAGES).toEqual(['narrator', 'summary', 'summary-adult', 'context', 'prose', 'correction', 'image-prompt'])
+    expect(AI_USAGES).toEqual(['narrator', 'summary', 'summary-adult', 'prose', 'correction', 'image-prompt'])
   })
 
   it('uložené nastavení z doby před shrnutím 🔞 scén: nové použití převezme AI, která dosud shrnovala všechno', () => {
@@ -80,6 +80,12 @@ describe('validateGameAiConfig', () => {
     const reused = GameAiConfigSchema.parse(upgradeGameAiConfig(own))
     expect(reused.ais).toHaveLength(3)
     expect(reused.usage['image-prompt']).toBe('mine')
+  })
+
+  it('uložené nastavení z doby výběru kontextových scén v jádru: použití `context` zahodí', () => {
+    const old = { ...base(), usage: { ...base().usage, context: 'restricted' } }
+    const upgraded = GameAiConfigSchema.parse(upgradeGameAiConfig(old))
+    expect(upgraded.usage).toEqual(base().usage)
   })
 
   it('shrnutí si AI vybírá podle příznaku scény: 🔞 scéna → summary-adult, běžná → summary', () => {

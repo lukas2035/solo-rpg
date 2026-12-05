@@ -27,7 +27,6 @@ import type {
   Quest,
   QuestInput,
   QuestObjective,
-  SceneDirector,
   SceneInput,
   SceneMeta,
   SessionDraft,
@@ -37,7 +36,7 @@ import type {
   StoryThread,
   ThreadInput,
 } from '@solo-rpg/shared'
-import { campaignPreferencesFrom, DEFAULT_PROSE_BACKGROUND, defaultGameAiConfig, GameAiConfigSchema, gameModulesStateFrom, pruneModuleUsage, upgradeGameAiConfig, validateGameAiConfig, fullName, isRemoteImage, isValidGameName, PROSE_FONT_LIGHT, ProseFontPresetSchema, proseImageRefs, proseSoundRefs, PulseOverrideSchema, remapProseImages, RulesSystemSchema, SessionDraftSchema, SOUND_KINDS, SoundKindSchema, updateProseSounds } from '@solo-rpg/shared'
+import { campaignPreferencesFrom, DEFAULT_PROSE_BACKGROUND, defaultGameAiConfig, GameAiConfigSchema, gameModulesStateFrom, pruneModuleUsage, upgradeGameAiConfig, validateGameAiConfig, fullName, isRemoteImage, isValidGameName, PROSE_FONT_LIGHT, ProseFontPresetSchema, proseImageRefs, proseSoundRefs, remapProseImages, SessionDraftSchema, SOUND_KINDS, SoundKindSchema, updateProseSounds } from '@solo-rpg/shared'
 import { ConflictError, NotFoundError, ValidationError, type AssetInput, type GameEvent, type GameEventInput, type StorageProvider } from '../vault/StorageProvider.js'
 import { audioExtension, audioMimeType, imageExtension, safeFileName } from '../vault/fsUtils.js'
 import { assetKey, sha256, type AssetStore } from './AssetStore.js'
@@ -677,7 +676,6 @@ export class PostgresProvider implements StorageProvider {
       ai: e.fields.ai,
       aiCharacters: snap.manyNames(e, 'aiCharacters'),
       aiPrompt: e.fields.aiPrompt,
-      aiMode: e.fields.aiMode,
       rulesInAi: e.fields.rulesInAi,
       aiReview: e.fields.aiReview,
       darkBackground: e.fields.darkBackground,
@@ -689,7 +687,6 @@ export class PostgresProvider implements StorageProvider {
       summary: e.fields.summary,
       summaryStale: e.fields.summaryStale,
       entryCount: snap.entryCounts.get(e.row.id) ?? 0,
-      contextScenes: snap.manyNames(e, 'contextScenes'),
       notes: snap.manyNames(e, 'notes'),
       createdAt: ms(e.row.createdAt),
       updatedAt: ms(e.row.updatedAt),
@@ -827,8 +824,6 @@ export class PostgresProvider implements StorageProvider {
       narrators: snap.list('narrator').map(n => this.toNarrator(n, paths)),
       backgroundImage: g.backgroundUrl ?? (g.backgroundAssetId ? (paths.get(g.backgroundAssetId) ?? null) : null),
       rules: g.rules,
-      rulesSystem: RulesSystemSchema.catch('none').parse(g.rulesSystem),
-      pulseOverride: PulseOverrideSchema.catch({ tension: null, phase: null }).parse(g.pulseOverride),
       narratorName: g.narratorName,
       proseFonts: z.array(ProseFontPresetSchema).catch([]).parse(g.proseFonts),
       preferences: campaignPreferencesFrom(g.preferences),
@@ -963,8 +958,6 @@ export class PostgresProvider implements StorageProvider {
           backgroundAssetId: bg.imageAssetId,
           backgroundUrl: bg.imageUrl,
           rules: settings.rules,
-          rulesSystem: settings.rulesSystem,
-          pulseOverride: settings.pulseOverride,
           narratorName: settings.narratorName.trim(),
           proseFonts: settings.proseFonts,
           preferences: settings.preferences,
@@ -1102,8 +1095,7 @@ export class PostgresProvider implements StorageProvider {
       const neighbor = position > 1 ? scenes[position - 2] : scenes[0]
       const characterIds = input.characters ? snap.resolveMany('character', input.characters) : neighbor ? snap.many(neighbor, 'characters').map(c => c.row.id) : []
       const ai = input.ai ?? neighbor?.fields.ai ?? false
-      // Režim AI a přepínač pravidel se dědí ze sousední scény; první scéna hry začíná v základním režimu bez pravidel
-      const aiMode = input.aiMode ?? neighbor?.fields.aiMode ?? 'basic'
+      // Přepínač pravidel se dědí ze sousední scény; první scéna hry začíná bez pravidel
       const rulesInAi = input.rulesInAi ?? neighbor?.fields.rulesInAi ?? false
       // Ztmavení pozadí se také dědí; první scéna má původní jas
       const darkBackground = input.darkBackground ?? neighbor?.fields.darkBackground ?? false
@@ -1120,7 +1112,7 @@ export class PostgresProvider implements StorageProvider {
       const id = await this.insertEntity(tx, snap.game.id, 'scene', {
         name: title,
         // Doplňující popis situace (aiPrompt) je specifický pro scénu – nedědí se
-        fields: { description: input.description ?? '', ai, aiPrompt: input.aiPrompt ?? '', aiMode, rulesInAi, aiReview, darkBackground, adult: input.adult ?? false, mode, proseBackground, proseFont, prosePrompts: input.prosePrompts ?? [], summary: input.summary ?? '', summaryStale: false, director: null },
+        fields: { description: input.description ?? '', ai, aiPrompt: input.aiPrompt ?? '', rulesInAi, aiReview, darkBackground, adult: input.adult ?? false, mode, proseBackground, proseFont, prosePrompts: input.prosePrompts ?? [], summary: input.summary ?? '', summaryStale: false },
         sortOrder: position,
         image: this.imageColumns(input.image ?? null, paths),
       })
@@ -1130,7 +1122,6 @@ export class PostgresProvider implements StorageProvider {
       await this.setLinks(tx, snap.game.id, id, 'aiCharacters', aiCharacterIds)
       await this.setLink(tx, snap.game.id, id, 'location', snap.resolveOne('location', input.location))
       await this.setLink(tx, snap.game.id, id, 'narrator', narratorId)
-      await this.setLinks(tx, snap.game.id, id, 'contextScenes', snap.resolveMany('scene', input.contextScenes, id))
       // Připnuté poznámkové listy se dědí ze sousední scény
       const noteIds = input.notes ? snap.resolveMany('note', input.notes) : neighbor ? snap.many(neighbor, 'notes').map(n => n.row.id) : []
       await this.setLinks(tx, snap.game.id, id, 'notes', noteIds)
@@ -1170,7 +1161,6 @@ export class PostgresProvider implements StorageProvider {
           summaryStale,
           ai: input.ai ?? current.fields.ai,
           aiPrompt: input.aiPrompt ?? current.fields.aiPrompt,
-          aiMode: input.aiMode ?? current.fields.aiMode,
           rulesInAi: input.rulesInAi ?? current.fields.rulesInAi,
           aiReview: input.aiReview ?? current.fields.aiReview,
           darkBackground: input.darkBackground ?? current.fields.darkBackground,
@@ -1188,7 +1178,6 @@ export class PostgresProvider implements StorageProvider {
       await this.setLinks(tx, snap.game.id, sceneId, 'aiCharacters', aiCharacterIds)
       if (input.location !== undefined) await this.setLink(tx, snap.game.id, sceneId, 'location', snap.resolveOne('location', input.location))
       if (input.narrator !== undefined) await this.setLink(tx, snap.game.id, sceneId, 'narrator', snap.requireOne('narrator', input.narrator))
-      if (input.contextScenes) await this.setLinks(tx, snap.game.id, sceneId, 'contextScenes', snap.resolveMany('scene', input.contextScenes, sceneId))
       if (input.notes) await this.setLinks(tx, snap.game.id, sceneId, 'notes', snap.resolveMany('note', input.notes))
 
       // Přesun na jinou pozici: přeskládat a přečíslovat
@@ -1839,24 +1828,6 @@ export class PostgresProvider implements StorageProvider {
       .orderBy(desc(events.createdAt), desc(events.id))
       .limit(limit)
     return rows.map(r => ({ id: r.id, sceneId: r.sceneId, kind: r.kind, payload: r.payload, createdAt: ms(r.createdAt) }))
-  }
-
-  // ---------- Director (stav u scény) ----------
-
-  async getSceneDirector(gameName: string, sceneId: string): Promise<SceneDirector | null> {
-    const game = await this.requireGameRow(this.db, gameName)
-    const snap = await this.loadSnapshot(this.db, game)
-    const scene = snap.get('scene', sceneId)
-    return scene ? (scene.fields.director ?? { brief: null, event: null }) : null
-  }
-
-  /** Ukládá se bez posunu `updatedAt` scény – režie není změna obsahu scény */
-  async saveSceneDirector(gameName: string, sceneId: string, director: SceneDirector): Promise<void> {
-    await this.mutate(gameName, async (tx, snap) => {
-      const scene = snap.require('scene', sceneId)
-      const stored: SceneDirector | null = director.brief || director.event ? director : null
-      await this.updateEntity(tx, sceneId, { fields: { ...scene.fields, director: stored }, updatedAt: scene.row.updatedAt })
-    })
   }
 
   // ---------- import (hromadný zápis se zachováním časů) ----------

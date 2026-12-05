@@ -12,8 +12,10 @@ komunikuje **česky**, je fullstack (React i Java/Spring Boot na stejné úrovni
 > exportu/záloh a zdroj importu (`VaultImporter`, `ObsidianExporter`). Sekce §3 „Layout vaultu“ níže platí pro formát exportu.
 > Sekce §2 („neotevírat znovu“) stále platí pro FE/BE stack, ale **ne** pro Obsidian jako core úložiště.
 
-> **5. 12. 2026 – moduly (návrh, zatím neimplementováno).** Rozšíření aplikace půjdou přes zapínatelné moduly per kampaň
-> a pokročilý AI vypravěč (Režie/Director, puls, kontext kampaně) se stěhuje z jádra do modulu „Experimentální AI vypravěč“.
+> **5. 12. 2026 – moduly (fáze 0–4 zadání hotové).** Rozšíření aplikace jdou přes zapínatelné moduly per kampaň
+> a pokročilý AI vypravěč (Režie/Director, puls, kontext kampaně) je přestěhovaný z jádra do modulu
+> `modules/experimental-narrator/` (viz jeho README). Popisy Directoru, pulsu, `aiMode`, `rulesSystem`/`pulseOverride`,
+> `contextBuilder` a kontextových scén níže jsou **historické** – v jádru už nejsou (scene schema v12, migrace DB 0015).
 > Architektura: **`docs/ARCHITECTURE_MODULES.md`**, zadání implementace: **`docs/TASK_MODULES_PHASE1.md`**.
 > **Pravidlo pro každý budoucí modul:** kód modulu se nikdy nevkládá do souborů jádra. Chybí‑li v jádru místo (slot)
 > nebo hook, nejdřív se obecně doplní do jádra a katalogu, teprve pak ho modul použije (`ARCHITECTURE_MODULES.md` §8.6).
@@ -129,7 +131,7 @@ vault/<Název hry>/
   scenes/001 - Název.md   frontmatter: id, title, order, image, characters (wikilinky `[[Celé jméno]]` postav ve scéně), location,
                           narrator (wikilink `[[Jméno]]` vypravěče scény | null = bez vypravěče; klíč chybí → legacy `game.md narrator`;
                           dědí se do nové scény; neznámé jméno → 404; Postgres = link kind `narrator`),
-                          ai (bool – AI vypravěč zapnutý), aiMode (`basic` | `advanced`; chybí → `advanced`), rulesInAi (bool – posílat AI
+                          ai (bool – AI vypravěč zapnutý), aiMode (historické, při čtení se ignoruje), rulesInAi (bool – posílat AI
                           kostky/pravidla; chybí → legacy `game.md rulesInAi`), darkBackground (bool – ztmavený obrázek pozadí při přehrávání scény;
                           zapisuje se jen `true`, chybí → legacy `game.md brightBackground === false`; dědí se do nové scény; checkbox 🌙 v `InputArea`,
                           `StoryEditor.handleDarkBackgroundChange` = optimistický PATCH scény), adult (bool – scéna obsahuje obsah pro dospělé / explicitní erotiku;
@@ -396,7 +398,8 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   staré) + libovolně ambientů, každá stopa s posuvníkem, smyčkou (ambient výchozí zapnutá) a hlasitostí. Korekce/AI uzel přeskakují.
 - **Datový model:** `Narrator.aiPrompt` (tělo souboru za `<!-- ai-prompt -->`, `NarratorInput.aiPrompt?`), `SceneMeta.ai` +
   `SceneMeta.aiCharacters` (frontmatter `ai`, `aiCharacters` wikilinky; `SceneInput.ai?/aiCharacters?`, undefined = beze změny).
-- **Režim AI per scéna** (`SceneMeta.aiMode: AiMode = 'basic' | 'advanced'`, `SceneMeta.rulesInAi: boolean`; scene schema v4,
+- **Režim AI per scéna** *(historické – od scene schema v12 v jádru není, nahradilo ho zapnutí modulu ve scéně)*
+  (`SceneMeta.aiMode: AiMode = 'basic' | 'advanced'`, `SceneMeta.rulesInAi: boolean`; scene schema v4,
   Postgres migrace `0002_scene_ai_mode.sql` nastaví existujícím scénám `advanced` + `rulesInAi` ze hry a smaže `games.rules_in_ai`):
   **basic** = `sceneAi.ts` posílá jen system prompt + postavy s poznámkami + popis scény (název, lokace, popis, aiPrompt) + průběh +
   pokyny vypravěče + důvody odmítnutí; bez kontextu kampaně (`contextBuilder`) a bez Režie (`directorService.pending()` vrací null,
@@ -422,7 +425,8 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   pokračování (markdown), code fence se odstraní, „neznámé jméno“ jen ≤ 3 slova bez uvozovek, jinak pokračování),
   `sceneAi.ts` (`draftSceneReply`: getGame → aktuální vypravěč (400 bez něj) → postavy scény rozdělené podle `aiCharacters`
   → entries → `buildSceneContext` → prompt (+ odmítnuté důvody) → provider → parse → vrací `{ entries, raw, context }` – **neukládá**).
-- **Návrhy AI (krok 2 v2, `src/narrative/`):** `contextBuilder.ts` (`buildSceneContext(detail, scene, {budgetTokens})` – graf
+- **Návrhy AI (krok 2 v2, `src/narrative/`):** `contextBuilder.ts` *(historické – přesunut do modulu experimental-narrator)*
+  (`buildSceneContext(detail, scene, {budgetTokens})` – graf
   podle jmen, BFS hloubka 2 od postav + lokace scény, skóre vzdálenost/recency/stav, sekce Shrnutí předchozích scén (30 % budgetu)
   → Lokace → Questy → Nitě → Frakce → Postavy mimo scénu → Lore → „Tajemství (hráč nezná)“ (`secrets`, `revealCondition`);
   entity s `(id: …)`; `transcriptCutoff` ořeže přepis od nejstarších). `suggestions.ts` (`SuggestionService` – in‑memory stav per
@@ -488,7 +492,7 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
 ```
 GET  /api/health
 GET/POST /api/games            GET/PATCH(rename)/DELETE /api/games/:name
-PUT  /api/games/:name/setup    (GameSettings: backgroundImage, rules, rulesSystem, pulseOverride; vypravěč je per scéna – `PATCH scenes/:id { narrator }`, 404 pro neznámého)
+PUT  /api/games/:name/setup    (GameSettings: backgroundImage, rules, narratorName, proseFonts, preferences; vypravěč je per scéna – `PATCH scenes/:id { narrator }`, 404 pro neznámého)
 POST /api/games/:name/characters             PUT/DELETE /api/games/:name/characters/:id
 POST /api/games/:name/narrators              PUT/DELETE /api/games/:name/narrators/:id   ({ name, description?, aiPrompt?, image? })
 GET/POST /api/games/:name/threads            PUT/DELETE /api/games/:name/threads/:id     (ThreadInput; title+type povinné)
@@ -496,19 +500,14 @@ GET/POST /api/games/:name/factions           PUT/DELETE /api/games/:name/faction
 GET/POST /api/games/:name/quests             PUT/DELETE /api/games/:name/quests/:id      (QuestInput; jen title povinný, type default side)
 POST /api/games/:name/assets (multipart: kind portrait|narrator|faction|background|scene, ownerName?, file)
 POST /api/games/:name/assets/from-url ({ kind, url, ownerName? })
-GET/POST /api/games/:name/scenes ({title, description?, image?, characters?, location?, ai?, aiMode?, rulesInAi?, aiReview?, darkBackground?, adult?, aiCharacters?})
+GET/POST /api/games/:name/scenes ({title, description?, image?, characters?, location?, ai?, rulesInAi?, aiReview?, darkBackground?, adult?, aiCharacters?})
 GET(záznamy)/PUT(záznamy)/PATCH(meta)/DELETE /api/games/:name/scenes/:id
 POST /api/games/:name/scenes/:id/ai  ({ prompt? } – jednorázový pokyn hráče; AI vypravěč navrhne pokračování, NEUKLÁDÁ; → AiSuggestion (+ promptEntry); 503 bez klíče, 400 bez vypravěče, 502 chyba providera)
 GET  /api/games/:name/scenes/:id/ai/suggestion  (→ { suggestion | null, rejectedReasons })
 POST /api/games/:name/scenes/:id/ai/suggestions/:sug/accept ({ entries, partial? } – upravené repliky; → { entries, suggestion: zbylý návrh | null }; partial nechá nepřijaté repliky jako návrh; 404 neaktuální návrh)
 POST /api/games/:name/scenes/:id/ai/suggestions/:sug/reject ({ reason } → AiSuggestionState; 404 neaktuální návrh)
-POST /api/games/:name/scenes/:id/context-scenes  (AI vybere předchozí scény relevantní pro scénu; → { scenes, raw }; neukládá; 400 bez předchozích scén se shrnutím)
 POST /api/games/:name/scenes/:id/image-prompt  ({ request, includeCurrentSummary, includePreviousSummary } → { prompt }; prompt pro Midjourney; neukládá)
-GET  /api/games/:name/scenes/:id/director        (→ DirectorState { pulse, brief: NarrativeBrief | null, event: DirectorEvent | null })
-POST /api/games/:name/scenes/:id/director/brief  ({ seed?, resolve?: { outcome } } → NarrativeBrief; nahradí brief scény, persistováno)
-PATCH /api/games/:name/scenes/:id/director/brief (BriefPatch – ruční úpravy hráče; → NarrativeBrief; 404 bez briefu)
-DELETE /api/games/:name/scenes/:id/director/brief (přeskočit režii → 204; událost zůstává)
-DELETE /api/games/:name/scenes/:id/director/event (zahodit probíhající událost i její brief → DirectorState)
+   (Režie a výběr kontextových scén jsou routy modulu pod /api/games/:name/modules/experimental-narrator/… – README modulu)
 POST /api/games/:name/scenes/:id/import ({ text, resolutions? } – import odehraného přepisu, `vault/sceneImport.ts`; → { entries, addedCharacters, ambiguous }; 400 prázdný/nerozpoznaný text)
   Přepis `**Jméno**: text` / `**Jméno:** text` (tučné nepovinné) parsuje `ai/scenePrompt.ts#parseSpeakerLines` (společné jádro
   s `parseAiReply`) s volbou `unknownSpeaker: 'bold-character'` a vlastním `matchCharacter`: celé jméno → jednoznačné; jinak
@@ -572,7 +571,8 @@ GET  /vault/*  (statické soubory z aktuálně otevřené složky s hrami)
   z dialogu scény i z hromadného doplnění (`addQuestProposals`, dedup proti questům i čekajícím návrhům), „✅ Vytvořit quest“ =
   `createQuest({title, description, status:'available'})`, „❌ Zamítnout“, ✏️ úprava před schválením. `QuestInput.type` je
   **nepovinný** (BE default `side`, při úpravě zachová původní); `QuestModal` typ nevyžaduje. Test `test/sceneSummary.test.ts`.
-- **Výběr scén pro kontext (`SceneMeta.contextScenes`)** – vazba scéna → scéna (`links.kind = contextScenes`, frontmatter wikilinky).
+- **Výběr scén pro kontext (`SceneMeta.contextScenes`)** *(historické – teď `contextSceneIds` v datech modulu experimental-narrator)*
+  – vazba scéna → scéna (`links.kind = contextScenes`, frontmatter wikilinky).
   Prázdné = `contextBuilder` posílá shrnutí všech předchozích scén (od nejnovější do 30 % rozpočtu); neprázdné = jen těchto scén
   (i pozdějších). `ai/sceneContextScenes.ts#suggestContextScenes` (prompt `prompts/scene-context-prompt.md`, `AI_CONTEXT_PROMPT_PATH`,
   temperature 0) pošle modelu postavy/název/popis/lokaci scény + shrnutí všech předchozích scén a čeká seznam id (`parseSelectedScenes`,
@@ -587,6 +587,9 @@ GET  /vault/*  (statické soubory z aktuálně otevřené složky s hrami)
   v upravitelném poli s „📋 Kopírovat“; zadání se pamatuje ve `StoryEditor` mezi otevřeními. Midjourney nemá API → jen schránka.
 
 ### Director v1 – režie beatu (`solo-rpg-be/src/director/`, FE `DirectorPanel`) – jen scény s `aiMode === 'advanced'`
+> *Historické:* celá sekce popisuje stav před přestěhováním do modulu `modules/experimental-narrator/` (fáze 3–4 zadání
+> `TASK_MODULES_PHASE1.md`). Logika zůstala, ale cesty, routy, ukládání (data modulu místo `SceneFields.director`,
+> nastavení modulu místo `GameSettings.rulesSystem/pulseOverride`) a názvy událostí jsou jiné – viz README modulu.
 - **Viditelný krok před psaním AI:** 🤖 bez briefu → `POST …/director/brief` a panel „🎬 Režie“ pod scénou (hráč může přehodit
   se seedem, upravit cokoli, přeskočit = `DELETE` + psát volně, nebo „Nechat AI psát“). S briefem 🤖 rovnou píše; brief se
   **spotřebuje až přijetím návrhu** (`director.consume` → event `director.beat.accepted` {suggestionId, brief, summary});

@@ -40,8 +40,6 @@ export interface Config {
     promptPath: string
     /** Absolutní cesta k souboru s promptem pro AI shrnutí děje scény */
     summaryPromptPath: string
-    /** Absolutní cesta k souboru s promptem pro AI výběr relevantních předchozích scén (kontext vypravěče) */
-    contextPromptPath: string
     /** Absolutní cesta k souboru s promptem o kostkách/orákulu a herních pravidlech pod příběhem */
     rulesPromptPath: string
     /** Absolutní cesta k souboru se systémovým promptem pro AI pokračování prózy (režim scény „próza“) */
@@ -78,7 +76,6 @@ export function loadConfig(): Config {
   ) as Record<AiProvider, AiProviderConfig>
   const promptPath = path.resolve(process.cwd(), process.env.AI_PROMPT_PATH ?? 'prompts/scene-prompt.md')
   const summaryPromptPath = path.resolve(process.cwd(), process.env.AI_SUMMARY_PROMPT_PATH ?? 'prompts/scene-summary-prompt.md')
-  const contextPromptPath = path.resolve(process.cwd(), process.env.AI_CONTEXT_PROMPT_PATH ?? 'prompts/scene-context-prompt.md')
   const rulesPromptPath = path.resolve(process.cwd(), process.env.AI_RULES_PROMPT_PATH ?? 'prompts/rules-prompt.md')
   const prosePromptPath = path.resolve(process.cwd(), process.env.AI_PROSE_PROMPT_PATH ?? 'prompts/prose-prompt.md')
   const proseRewritePromptPath = path.resolve(process.cwd(), process.env.AI_PROSE_REWRITE_PROMPT_PATH ?? 'prompts/prose-rewrite-prompt.md')
@@ -102,6 +99,6 @@ export function loadConfig(): Config {
     port,
     databaseUrl,
     dataDir,
-    ai: { providers, correctionPromptPath, correctionModePromptPaths, correctionRewriteReasoningEffort, promptPath, summaryPromptPath, contextPromptPath, rulesPromptPath, prosePromptPath, proseRewritePromptPath, imagePromptPath, maxTokens, temperature, contextTokens, transcriptTokens, debug },
+    ai: { providers, correctionPromptPath, correctionModePromptPaths, correctionRewriteReasoningEffort, promptPath, summaryPromptPath, rulesPromptPath, prosePromptPath, proseRewritePromptPath, imagePromptPath, maxTokens, temperature, contextTokens, transcriptTokens, debug },
   }
 }

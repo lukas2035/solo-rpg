@@ -47,7 +47,6 @@ import {
   type Quest,
   type QuestInput,
   type QuestObjective,
-  type SceneDirector,
   type SceneInput,
   type SceneMeta,
   type StoryEntry,
@@ -64,10 +63,8 @@ import {
   LoreTruthSchema,
   LoreTypeSchema,
   ObjectiveStatusSchema,
-  PulseOverrideSchema,
   QuestStatusSchema,
   QuestTypeSchema,
-  RulesSystemSchema,
   ThreadCertaintySchema,
   ThreadHorizonSchema,
   ThreadStatusSchema,
@@ -433,11 +430,6 @@ export class ObsidianVaultProvider implements StorageProvider {
       narrators,
       backgroundImage: stringOrNull(file.data.background),
       rules: splitGameBody(file.body).rules,
-      rulesSystem: RulesSystemSchema.catch('none').parse(file.data.rulesSystem ?? 'none'),
-      pulseOverride: PulseOverrideSchema.catch({ tension: null, phase: null }).parse({
-        tension: typeof file.data.pulseTension === 'number' ? file.data.pulseTension : null,
-        phase: file.data.pulsePhase ?? null,
-      }),
       narratorName: typeof file.data.narratorName === 'string' ? file.data.narratorName.trim() : '',
       proseFonts: z.array(ProseFontPresetSchema).catch([]).parse(file.data.proseFonts ?? []),
       preferences: campaignPreferencesFrom(file.data.preferences),
@@ -973,13 +965,6 @@ export class ObsidianVaultProvider implements StorageProvider {
       // Přepínač pravidel pro AI a ztmavení pozadí jsou dnes per scéna – staré klíče hry smazat
       delete file.data.rulesInAi
       delete file.data.brightBackground
-      // YAML nezapisuje undefined – nepoužité klíče Directoru smazat
-      if (settings.rulesSystem === 'none') delete file.data.rulesSystem
-      else file.data.rulesSystem = settings.rulesSystem
-      if (settings.pulseOverride.tension === null) delete file.data.pulseTension
-      else file.data.pulseTension = settings.pulseOverride.tension
-      if (settings.pulseOverride.phase === null) delete file.data.pulsePhase
-      else file.data.pulsePhase = settings.pulseOverride.phase
       // Název vypravěče kampaně – prázdný (výchozí) se nezapisuje
       if (settings.narratorName.trim()) file.data.narratorName = settings.narratorName.trim()
       else delete file.data.narratorName
@@ -1197,8 +1182,6 @@ export class ObsidianVaultProvider implements StorageProvider {
           ai: data.ai === true,
           aiCharacters: parseCharacterLinks(data.aiCharacters),
           aiPrompt: stringOrNull(data.aiPrompt) ?? '',
-          // Soubor bez `aiMode` = scéna z doby před režimy → pokročilá (zachová dosavadní chování)
-          aiMode: data.aiMode === 'basic' ? 'basic' : 'advanced',
           rulesInAi: typeof data.rulesInAi === 'boolean' ? data.rulesInAi : (gameRulesInAi ?? false),
           aiReview: AiReviewSchema.catch('panel').parse(data.aiReview ?? 'panel'),
           darkBackground: typeof data.darkBackground === 'boolean' ? data.darkBackground : (gameDarkBackground ?? false),
@@ -1206,7 +1189,6 @@ export class ObsidianVaultProvider implements StorageProvider {
           mode: SceneModeSchema.catch('play').parse(data.mode ?? 'play'),
           ...readProseAppearance(data),
           prosePrompts: legacyProsePrompts(data.prosePrompts),
-          contextScenes: parseCharacterLinks(data.contextScenes),
           notes: parseCharacterLinks(data.notes),
           createdAt: toTimestamp(data.createdAt, stat.birthtimeMs),
           updatedAt: toTimestamp(data.updatedAt, stat.mtimeMs),
@@ -1260,7 +1242,6 @@ export class ObsidianVaultProvider implements StorageProvider {
       ai: meta.ai,
       aiCharacters: toCharacterLinks(meta.aiCharacters),
       aiPrompt: meta.aiPrompt.trim() ? meta.aiPrompt.trim() : null,
-      aiMode: meta.aiMode,
       rulesInAi: meta.rulesInAi,
       // Výchozí hodnoty (panel, původní jas) se do frontmatteru nezapisují
       aiReview: meta.aiReview === 'panel' ? null : meta.aiReview,
@@ -1275,7 +1256,6 @@ export class ObsidianVaultProvider implements StorageProvider {
       proseFont: meta.mode === 'prose' ? meta.proseFont : null,
       prosePrompts: meta.prosePrompts.length ? meta.prosePrompts : null,
       summaryStale: meta.summaryStale ? true : null,
-      contextScenes: meta.contextScenes.length ? toCharacterLinks(meta.contextScenes) : null,
       notes: meta.notes.length ? toCharacterLinks(meta.notes) : null,
       createdAt: toIso(meta.createdAt),
       updatedAt: toIso(meta.updatedAt),
@@ -1349,7 +1329,6 @@ export class ObsidianVaultProvider implements StorageProvider {
     const characters = await this.normalizeSceneCharacters(dir, input.characters ?? neighbor?.meta.characters ?? [])
     // AI nastavení se do nové scény přenáší ze sousední (stejně jako postavy), jen pro postavy, které v nové scéně jsou
     const ai = input.ai ?? neighbor?.meta.ai ?? false
-    const aiMode = input.aiMode ?? neighbor?.meta.aiMode ?? 'basic'
     const rulesInAi = input.rulesInAi ?? neighbor?.meta.rulesInAi ?? false
     const darkBackground = input.darkBackground ?? neighbor?.meta.darkBackground ?? false
     const aiReview = input.aiReview ?? neighbor?.meta.aiReview ?? 'panel'
@@ -1367,7 +1346,6 @@ export class ObsidianVaultProvider implements StorageProvider {
       summary: input.summary ?? '',
       summaryStale: false,
       entryCount: 0,
-      contextScenes: (input.contextScenes ?? []).filter(t => scenes.some(s => s.meta.title === t)),
       // Připnuté poznámkové listy se dědí ze sousední scény
       notes: await this.normalizeNoteRefs(dir, input.notes ?? neighbor?.meta.notes ?? []),
       image: input.image ?? null,
@@ -1375,7 +1353,6 @@ export class ObsidianVaultProvider implements StorageProvider {
       location: await this.normalizeLocationRef(dir, input.location ?? null),
       narrator,
       ai,
-      aiMode,
       rulesInAi,
       aiReview,
       darkBackground,
@@ -1444,7 +1421,6 @@ export class ObsidianVaultProvider implements StorageProvider {
       location: input.location === undefined ? previous.location : await this.normalizeLocationRef(dir, input.location),
       narrator: input.narrator === undefined ? previous.narrator : await this.normalizeNarratorRef(dir, input.narrator),
       ai: input.ai ?? previous.ai,
-      aiMode: input.aiMode ?? previous.aiMode,
       rulesInAi: input.rulesInAi ?? previous.rulesInAi,
       aiReview: input.aiReview ?? previous.aiReview,
       darkBackground: input.darkBackground ?? previous.darkBackground,
@@ -1456,7 +1432,6 @@ export class ObsidianVaultProvider implements StorageProvider {
       // AI může hrát jen postavy, které ve scéně jsou
       aiCharacters: aiCharacters.filter(n => characters.includes(n)),
       aiPrompt: input.aiPrompt ?? previous.aiPrompt,
-      contextScenes: input.contextScenes ? input.contextScenes.filter(t => t !== title && scenes.some(s => s.meta.title === t)) : previous.contextScenes,
       notes: input.notes ? await this.normalizeNoteRefs(dir, input.notes) : previous.notes,
       updatedAt: Date.now(),
     }
@@ -2893,17 +2868,9 @@ export class ObsidianVaultProvider implements StorageProvider {
     else this.sessionDrafts.delete(name)
   }
 
-  /** Vault je jen cíl exportu / zdroj importu – log událostí nevede a stav Directoru drží jen v paměti */
+  /** Vault je jen cíl exportu / zdroj importu – log událostí nevede */
   async appendEvent(): Promise<void> {}
   async listEvents(): Promise<GameEvent[]> {
     return []
-  }
-
-  private readonly directors = new Map<string, SceneDirector>()
-  async getSceneDirector(gameName: string, sceneId: string): Promise<SceneDirector | null> {
-    return this.directors.get(`${gameName}::${sceneId}`) ?? { brief: null, event: null }
-  }
-  async saveSceneDirector(gameName: string, sceneId: string, director: SceneDirector): Promise<void> {
-    this.directors.set(`${gameName}::${sceneId}`, director)
   }
 }

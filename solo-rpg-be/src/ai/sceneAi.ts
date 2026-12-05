@@ -137,7 +137,7 @@ export async function draftSceneReply(
     const dump = messages.map(m => `───── ${m.role.toUpperCase()} ─────\n${m.content}`).join('\n\n')
     const modules = Object.keys(additions.tags)
     log?.info(
-      `[AI] ${describeAi(ai)} scéna="${scene.title}" režim=${scene.aiMode} hráč=[${playerCharacters.map(c => c.name).join(', ')}] AI=[${aiCharacters.map(c => c.name).join(', ')}] kontext=${additions.included.length} položek${modules.length ? ` moduly=[${modules.join(', ')}]` : ''}${userPrompt.trim() ? ' prompt=ano' : ''}\n${dump}`,
+      `[AI] ${describeAi(ai)} scéna="${scene.title}" hráč=[${playerCharacters.map(c => c.name).join(', ')}] AI=[${aiCharacters.map(c => c.name).join(', ')}] kontext=${additions.included.length} položek${modules.length ? ` moduly=[${modules.join(', ')}]` : ''}${userPrompt.trim() ? ' prompt=ano' : ''}\n${dump}`,
     )
   }
   // Řádky uvozené názvem vypravěče kampaně (nebo jménem dřívějšího vypravěče scény) se uloží pod aktuálního

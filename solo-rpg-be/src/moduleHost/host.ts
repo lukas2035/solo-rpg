@@ -188,16 +188,15 @@ export class ModuleHost {
     return this.deps.repo.updateModules(game, () => ({ [moduleId]: null }))
   }
 
-  /** Přispěvatelé do vypravěče: vnitřní (jádro) a pak zapnuté moduly kampaně v pořadí registrace */
-  async narratorContributors(game: string, internal: readonly NarratorContributor[] = []): Promise<NarratorContributor[]> {
+  /** Přispěvatelé do vypravěče: zapnuté moduly kampaně v pořadí registrace */
+  async narratorContributors(game: string): Promise<NarratorContributor[]> {
     const withHooks = this.modules.filter(m => m.module.narrator)
-    if (!withHooks.length) return [...internal]
+    if (!withHooks.length) return []
     const state = await this.deps.repo.state(game)
-    const modules = withHooks.filter(m => state[m.module.manifest.id]?.enabled === true).map(m => ({ id: m.module.manifest.id, hooks: m.module.narrator! }))
-    return [...internal, ...modules]
+    return withHooks.filter(m => state[m.module.manifest.id]?.enabled === true).map(m => ({ id: m.module.manifest.id, hooks: m.module.narrator! }))
   }
 
-  narratorPipeline(internal: readonly NarratorContributor[] = []): NarratorPipeline {
-    return createNarratorPipeline(game => this.narratorContributors(game, internal), this.deps.log)
+  narratorPipeline(): NarratorPipeline {
+    return createNarratorPipeline(game => this.narratorContributors(game), this.deps.log)
   }
 }

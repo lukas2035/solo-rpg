@@ -91,7 +91,7 @@ export class SuggestionService {
   }
 
   /**
-   * Přijme návrh: `entries` (hráčem upravené) připíše na konec scény. Celé přijetí vynuluje důvody odmítnutí a spotřebuje brief;
+   * Přijme návrh: `entries` (hráčem upravené) připíše na konec scény. Celé přijetí vynuluje důvody odmítnutí a ohlásí ho modulům (hook);
    * `partial` nechá zbylé (nepřijaté) repliky jako návrh k dalšímu hodnocení – vrací je jako `suggestion`.
    */
   async accept(game: string, sceneId: string, suggestionId: string, entries: StoryEntry[], partial = false): Promise<{ entries: StoryEntry[]; suggestion: AiSuggestion | null }> {

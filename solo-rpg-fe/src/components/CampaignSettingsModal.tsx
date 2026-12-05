@@ -1,14 +1,12 @@
 import { useEffect, useState } from 'react'
 import { CORRECTION_MODES, DEFAULT_NARRATOR_NAME, INTERACTIVE_TEXT_WIDTH_DEFAULT, INTERACTIVE_TEXT_WIDTH_MIN } from '@solo-rpg/shared'
-import type { CampaignPreferences, CorrectionMode, GameSettings, PacingPhase, PulseOverride } from '@solo-rpg/shared'
+import type { CampaignPreferences, CorrectionMode, GameSettings } from '@solo-rpg/shared'
 import { inputClass } from '../utils/forms'
-import { PHASE_LABEL, RULES_SYSTEM_OPTIONS } from '../utils/director'
 import { clampInteractiveTextWidth, maxInteractiveTextWidth, useViewportWidth } from '../utils/interactiveView'
 
 /** Hodnoty, které se v dialogu přímo upravují (pravidla, písma a AI mají vlastní dialogy) */
 export interface CampaignSettingsValues {
   narratorName: string
-  pulseOverride: PulseOverride
   preferences: CampaignPreferences
 }
 
@@ -62,11 +60,10 @@ function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange
 
 /**
  * Dialog ⚙️ Nastavení kampaně: přehled všeho, co se ukládá pro celou kampaň (ne pro jednotlivou scénu) – předvolby
- * zobrazení, vypravěč, puls, pravidla, knihovna písem, pozadí hry a odkaz na nastavení AI. Uloží se hned tlačítkem Uložit.
+ * zobrazení, vypravěč, pravidla, knihovna písem, pozadí hry a odkaz na nastavení AI. Uloží se hned tlačítkem Uložit.
  */
 export default function CampaignSettingsModal({ settings, backgroundImageUrl, onSubmit, onOpenRules, onOpenAi, covered = false, onClose }: CampaignSettingsModalProps) {
   const [narratorName, setNarratorName] = useState(settings.narratorName)
-  const [pulseOverride, setPulseOverride] = useState<PulseOverride>(settings.pulseOverride)
   const [preferences, setPreferences] = useState<CampaignPreferences>(settings.preferences)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -91,7 +88,7 @@ export default function CampaignSettingsModal({ settings, backgroundImageUrl, on
     setSaving(true)
     setError(null)
     try {
-      await onSubmit({ narratorName: narratorName.trim(), pulseOverride, preferences: { ...preferences, interactiveTextWidth: clampInteractiveTextWidth(preferences.interactiveTextWidth) } })
+      await onSubmit({ narratorName: narratorName.trim(), preferences: { ...preferences, interactiveTextWidth: clampInteractiveTextWidth(preferences.interactiveTextWidth) } })
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Uložení nastavení kampaně selhalo.')
@@ -100,7 +97,6 @@ export default function CampaignSettingsModal({ settings, backgroundImageUrl, on
     }
   }
 
-  const rulesSystemLabel = RULES_SYSTEM_OPTIONS.find(o => o.value === settings.rulesSystem)?.label ?? settings.rulesSystem
   const rulesPreview = settings.rules.trim()
 
   return (
@@ -210,7 +206,7 @@ export default function CampaignSettingsModal({ settings, backgroundImageUrl, on
         </section>
 
         <section className={sectionClass}>
-          <h3 className={headingClass}>🎙️ Vypravěč a režie</h3>
+          <h3 className={headingClass}>🎙️ Vypravěč</h3>
           <label className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">
             <span>
               <span className="font-semibold">Název vypravěče kampaně</span>
@@ -224,45 +220,12 @@ export default function CampaignSettingsModal({ settings, backgroundImageUrl, on
               className={inputClass}
             />
           </label>
-          <div className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">
-            <span>
-              <span className="font-semibold">Ruční korekce pulsu kampaně</span>
-              <span className="block opacity-70">Přebije vypočtené napětí a fázi příběhu v režii (Director); auto = počítá se z průběhu hry.</span>
-            </span>
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="flex items-center gap-2">
-                Napětí
-                <select
-                  value={pulseOverride.tension ?? 'auto'}
-                  onChange={e => setPulseOverride(prev => ({ ...prev, tension: e.target.value === 'auto' ? null : Number(e.target.value) }))}
-                  className={inputClass}
-                >
-                  <option value="auto">auto</option>
-                  {Array.from({ length: 11 }, (_, i) => <option key={i} value={i}>{i}/10</option>)}
-                </select>
-              </label>
-              <label className="flex items-center gap-2">
-                Fáze
-                <select
-                  value={pulseOverride.phase ?? 'auto'}
-                  onChange={e => setPulseOverride(prev => ({ ...prev, phase: e.target.value === 'auto' ? null : (e.target.value as PacingPhase) }))}
-                  className={inputClass}
-                >
-                  <option value="auto">auto</option>
-                  {(Object.keys(PHASE_LABEL) as PacingPhase[]).map(p => <option key={p} value={p}>{PHASE_LABEL[p]}</option>)}
-                </select>
-              </label>
-            </div>
-          </div>
         </section>
 
         <section className={sectionClass}>
           <div className="flex items-center gap-3">
             <h3 className={headingClass}>🎲 Pravidla pod příběhem</h3>
             <button type="button" onClick={onOpenRules} className={`${secondaryButton} ml-auto`}>Upravit pravidla…</button>
-          </div>
-          <div className="text-left text-sm text-[var(--text)]">
-            <span className="font-semibold">Systém pro režii:</span> <span className="opacity-80">{rulesSystemLabel}</span>
           </div>
           <div className="text-left text-sm text-[var(--text)]">
             <span className="font-semibold">Popis pravidel:</span>{' '}

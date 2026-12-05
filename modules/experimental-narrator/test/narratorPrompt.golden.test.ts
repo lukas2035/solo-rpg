@@ -17,7 +17,7 @@ const DAY = 86_400_000
 
 const character = (id: string, name: string, notes = '') => ({ id, name, firstName: name.split(' ')[0], lastName: name.split(' ')[1] ?? '', nickname: name.split(' ')[0], image: null, link: null, sceneAddedAt: null, notes })
 const scene = (p: Partial<SceneMeta> & { id: string; title: string; order: number }): SceneMeta => ({
-  description: '', image: null, characters: [], location: null, narrator: 'Vypravěč', ai: true, aiCharacters: [], aiPrompt: '', aiMode: 'basic', rulesInAi: false, aiReview: 'panel', darkBackground: false, adult: false, mode: 'play', proseBackground: DEFAULT_PROSE_BACKGROUND, proseFont: PROSE_FONT_LIGHT, prosePrompts: [], summary: '', summaryStale: false, entryCount: 0, contextScenes: [], notes: [], createdAt: NOW - 3 * DAY, updatedAt: NOW - 3 * DAY, ...p,
+  description: '', image: null, characters: [], location: null, narrator: 'Vypravěč', ai: true, aiCharacters: [], aiPrompt: '', rulesInAi: false, aiReview: 'panel', darkBackground: false, adult: false, mode: 'play', proseBackground: DEFAULT_PROSE_BACKGROUND, proseFont: PROSE_FONT_LIGHT, prosePrompts: [], summary: '', summaryStale: false, entryCount: 0, notes: [], createdAt: NOW - 3 * DAY, updatedAt: NOW - 3 * DAY, ...p,
 })
 const thread = (p: Partial<StoryThread> & { id: string; title: string }): StoryThread => ({
   type: 'threat', status: 'active', horizon: 'short-term', certainty: 'confirmed', revealCondition: '', clock: null,
@@ -43,7 +43,7 @@ const entry = (id: string, characterName: string | null, text: string, extra: Pa
 })
 
 /** Kampaň: Klára (hráč) a Julia (AI) v noční Praze; Marek mimo scénu. Scéna „Noc“ je aktuální. */
-function campaign(aiMode: SceneMeta['aiMode']): GameDetail {
+function campaign(): GameDetail {
   return {
     meta: { name: 'Zlatá kampaň', createdAt: NOW - 40 * DAY, updatedAt: NOW },
     setup: {
@@ -53,13 +53,13 @@ function campaign(aiMode: SceneMeta['aiMode']): GameDetail {
         character('chr_marek', 'Marek Horák', 'Starý přítel Kláry.'),
       ],
       narrators: [{ id: 'nar_1', name: 'Vypravěč', description: '', aiPrompt: 'Piš temně a stručně, v přítomném čase.', image: null }],
-      backgroundImage: null, rules: 'Hází se 2k6.', rulesSystem: 'dnd5e', pulseOverride: { tension: null, phase: null }, narratorName: 'Storyteller', proseFonts: [], preferences: DEFAULT_CAMPAIGN_PREFERENCES, modules: {},
+      backgroundImage: null, rules: 'Hází se 2k6.', narratorName: 'Storyteller', proseFonts: [], preferences: DEFAULT_CAMPAIGN_PREFERENCES, modules: {},
     },
     scenes: [
       scene({ id: 'scn_1', title: 'Úvod', order: 1, summary: 'Klára přijela do Prahy a ubytovala se v penzionu.', characters: ['Klára Nováková'] }),
       scene({ id: 'scn_2', title: 'Kavárna', order: 2, summary: 'Klára se v kavárně setkala s Julií, která o bratrovi něco ví.', characters: ['Klára Nováková', 'Julia Kreuzová'] }),
       scene({
-        id: 'scn_3', title: 'Noc', order: 3, aiMode, characters: ['Klára Nováková', 'Julia Kreuzová'], aiCharacters: ['Julia Kreuzová'], location: 'Praha',
+        id: 'scn_3', title: 'Noc', order: 3, characters: ['Klára Nováková', 'Julia Kreuzová'], aiCharacters: ['Julia Kreuzová'], location: 'Praha',
         description: 'Půlnoc na Karlově mostě. Mlha, plynové lampy.', aiPrompt: 'Julia ví víc, než říká.', createdAt: NOW - DAY, updatedAt: NOW - DAY,
       }),
       scene({ id: 'scn_4', title: 'Později', order: 4, summary: 'Budoucnost – nesmí být v kontextu.' }),
@@ -139,15 +139,15 @@ async function render({ detail, brief = null, event = null }: Case): Promise<str
 
 describe('zlaté testy promptu vypravěče (modul experimental-narrator)', () => {
   it('modul vypnutý ve scéně do promptu nepřispívá', () => {
-    const detail = campaign('basic')
+    const detail = campaign()
     expect(directorContribution({ detail, scene: detail.scenes[2], active: false, contextSceneIds: [], brief: BRIEF, event: EVENT, budget: { contextTokens: 12000 }, now: NOW })).toBeNull()
   })
 
   it('(b) modul zapnutý ve scéně, bez briefu', async () => {
-    await expect(await render({ detail: campaign('advanced') })).toMatchFileSnapshot('./__snapshots__/narratorPrompt/b-advanced.md')
+    await expect(await render({ detail: campaign() })).toMatchFileSnapshot('./__snapshots__/narratorPrompt/b-advanced.md')
   })
 
   it('(c) modul zapnutý ve scéně, s briefem a probíhající událostí', async () => {
-    await expect(await render({ detail: campaign('advanced'), brief: BRIEF, event: EVENT })).toMatchFileSnapshot('./__snapshots__/narratorPrompt/c-advanced-brief.md')
+    await expect(await render({ detail: campaign(), brief: BRIEF, event: EVENT })).toMatchFileSnapshot('./__snapshots__/narratorPrompt/c-advanced-brief.md')
   })
 })

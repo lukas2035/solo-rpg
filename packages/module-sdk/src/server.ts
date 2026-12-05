@@ -18,7 +18,7 @@ export interface NarratorHooks {
    * `ValidationError` („Nejdřív v režii zadej výsledek hodu.“). Null = modul se této scény neúčastní.
    */
   beforeGenerate?(turn: NarratorTurn): Promise<NarratorContribution | null>
-  /** Návrh byl celý přijat (ne po částech) → např. brief se stane beatem */
+  /** Návrh byl celý přijat (ne po částech) → např. modul zapíše, co se v příběhu odehrálo */
   onSuggestionAccepted?(event: { game: string; sceneId: string; suggestion: AiSuggestion; tag: unknown }): Promise<void>
   onSuggestionRejected?(event: { game: string; sceneId: string; suggestion: AiSuggestion; reason: string; tag: unknown }): Promise<void>
   /** Stav scény se zahazuje (smazání scény) */

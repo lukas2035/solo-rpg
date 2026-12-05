@@ -109,24 +109,6 @@ export function narratorDisplayName(narratorName: string | null | undefined, spe
   return s === c || s.startsWith(`${c} `) ? specific : `${campaign} ${specific}`
 }
 
-/**
- * Systém pravidel pro rules adapter Directoru: abstraktní obtížnost 1–5 se překládá na konkrétní hodnotu systému
- * (D&D 5e DC, VtM 5e Difficulty, Fate žebřík). `none` = v briefu zůstane jen 1–5.
- */
-export const RulesSystemSchema = z.enum(['none', 'dnd5e', 'vtm5e', 'fate'])
-export type RulesSystem = z.infer<typeof RulesSystemSchema>
-
-/** Fáze pacingu kampaně (odvozená z napětí, nebo ručně přepsaná) */
-export const PacingPhaseSchema = z.enum(['calm', 'rising', 'peak', 'aftermath'])
-export type PacingPhase = z.infer<typeof PacingPhaseSchema>
-
-/** Ruční korekce pulsu kampaně hráčem; null = nechat dopočítat */
-export const PulseOverrideSchema = z.object({
-  tension: z.number().int().min(0).max(10).nullable(),
-  phase: PacingPhaseSchema.nullable(),
-})
-export type PulseOverride = z.infer<typeof PulseOverrideSchema>
-
 /** Barva písma prózy ve starém tvaru (do v9 fields / starý frontmatter `proseTextColor`); dnes nahrazena `ProseFont` */
 export const ProseTextColorSchema = z.enum(['light', 'dark'])
 export type ProseTextColor = z.infer<typeof ProseTextColorSchema>
@@ -324,10 +306,6 @@ export const GameSettingsSchema = z.object({
   narratorName: z.string().trim().max(60).default(''),
   /** Popis herních pravidel běžících pod příběhem (VtM 5e, D&D 5e, Fate…; markdown, tělo `game.md` za `<!-- rules -->`); prázdné = bez pravidel */
   rules: z.string().max(20000),
-  /** Systém pravidel pro překlad obtížnosti v briefu Directoru; frontmatter `rulesSystem` */
-  rulesSystem: RulesSystemSchema,
-  /** Ruční korekce pulsu kampaně (napětí / fáze); frontmatter `pulseTension`, `pulsePhase` */
-  pulseOverride: PulseOverrideSchema,
   /** Knihovna písem prózy kampaně (frontmatter `proseFonts`) – pojmenovaná nastavení k použití v libovolné scéně */
   proseFonts: z.array(ProseFontPresetSchema).max(100),
   /** Nastavení zobrazení a výchozích hodnot kampaně (šířka interaktivního pohledu, automatické pozadí, 🔞 nových scén) */
@@ -388,14 +366,6 @@ export const GameMetaSchema = z.object({
   updatedAt: z.number(),
 })
 export type GameMeta = z.infer<typeof GameMetaSchema>
-
-/**
- * Režim AI vypravěče scény (frontmatter `aiMode`):
- * - `basic` – prompt jen z vypravěče, postav, popisu scény a jejího průběhu; bez kontextu kampaně a bez Režie (Director)
- * - `advanced` – navíc kontext kampaně (shrnutí jiných scén, lokace, questy, nitě, frakce, lore) a Režie (puls, brief, události)
- */
-export const AiModeSchema = z.enum(['basic', 'advanced'])
-export type AiMode = z.infer<typeof AiModeSchema>
 
 /**
  * Způsob schvalování textů od AI ve scéně (frontmatter `aiReview`):
@@ -588,8 +558,6 @@ export const SceneMetaSchema = z.object({
   aiCharacters: z.array(z.string()),
   /** Volitelný doplňující/shrnující popis situace jen pro AI (frontmatter `aiPrompt`); vloží se za popis scény */
   aiPrompt: z.string(),
-  /** Režim AI vypravěče – základní / pokročilá (dědí se do nové scény; první scéna hry `basic`) */
-  aiMode: AiModeSchema,
   /** Posílat AI vypravěči sekci o kostkách a pravidlech hry při generování textů této scény (frontmatter `rulesInAi`; dědí se do nové scény) */
   rulesInAi: z.boolean(),
   /** Způsob schvalování textů od AI (frontmatter `aiReview`; dědí se do nové scény; výchozí `panel`) */
@@ -612,11 +580,6 @@ export const SceneMetaSchema = z.object({
   summaryStale: z.boolean(),
   /** Počet záznamů (replik) ve scéně; u prózy 1, když má dokument text – FE podle něj pozná, že scéna má co shrnout */
   entryCount: z.number().int().nonnegative(),
-  /**
-   * Názvy jiných scén, jejichž shrnutí dostane AI vypravěč jako kontext (frontmatter `contextScenes` jako wikilinky).
-   * Prázdné = výchozí chování (všechny předchozí scény se shrnutím, od nejnovější, do rozpočtu).
-   */
-  contextScenes: z.array(z.string()),
   /** Názvy poznámkových listů připnutých k této scéně (frontmatter `notes` jako wikilinky; dědí se do nové scény) */
   notes: z.array(z.string()),
   createdAt: z.number(),
@@ -641,7 +604,6 @@ export const SceneInputSchema = z.object({
   ai: z.boolean().optional(),
   aiCharacters: z.array(z.string().trim().min(1)).optional(),
   aiPrompt: z.string().max(5000).optional(),
-  aiMode: AiModeSchema.optional(),
   rulesInAi: z.boolean().optional(),
   aiReview: AiReviewSchema.optional(),
   darkBackground: z.boolean().optional(),
@@ -655,7 +617,6 @@ export const SceneInputSchema = z.object({
   proseFont: ProseFontSchema.optional(),
   prosePrompts: z.array(ProsePromptEntrySchema).max(100).optional(),
   summary: z.string().max(20000).optional(),
-  contextScenes: z.array(z.string().trim().min(1)).max(50).optional(),
   /** Názvy poznámkových listů připnutých ke scéně; undefined při vytvoření = převzít ze sousední scény */
   notes: z.array(z.string().trim().min(1)).max(100).optional(),
 })
@@ -1281,187 +1242,6 @@ export const AiSuggestionRejectRequestSchema = z.object({
 })
 export type AiSuggestionRejectRequest = z.infer<typeof AiSuggestionRejectRequestSchema>
 
-// ---------- Director (docs/ARCHITECTURE_V2.md §4.1) ----------
-
-/**
- * Puls kampaně – stav, podle kterého Director mění váhy tabulek. Dopočítává se z nití (stav, hodiny), questů a
- * historie přijatých beatů v `events`; hráč může napětí a fázi přepsat (`GameSettings.pulseOverride`).
- */
-export const CampaignPulseSchema = z.object({
-  /** Napětí 0–10 */
-  tension: z.number().int().min(0).max(10),
-  phase: PacingPhaseSchema,
-  /** Kolik následků „dluží“ příběh hráči (neúspěchy bez odezvy); > 0 → Director vynutí beat typu consequence */
-  consequenceDebt: z.number().int().nonnegative(),
-  /** Počet přijatých beatů od posledního zvratu */
-  beatsSinceTwist: z.number().int().nonnegative(),
-  openThreads: z.number().int().nonnegative(),
-  escalatedThreads: z.number().int().nonnegative(),
-  openQuests: z.number().int().nonnegative(),
-  /** Které hodnoty jsou ručně přepsané */
-  overridden: z.object({ tension: z.boolean(), phase: z.boolean() }),
-  /** Čitelné vysvětlení, z čeho se napětí skládá (pro UI „proč“) */
-  signals: z.array(z.string()),
-})
-export type CampaignPulse = z.infer<typeof CampaignPulseSchema>
-
-/** `continue` = jen rozvíjet rozehranou situaci; `event` = Director vnese nový prvek */
-export const BriefModeSchema = z.enum(['continue', 'event'])
-export type BriefMode = z.infer<typeof BriefModeSchema>
-
-export const EventTypeSchema = z.enum(['obstacle', 'neutral', 'opportunity', 'reward'])
-export type EventType = z.infer<typeof EventTypeSchema>
-
-/**
- * Podoba překážky (jen při `eventType = obstacle`): `check` zkouška dovednosti / jeden hod, `social` střet vůlí
- * (přesvědčování, výslech, vyjednávání), `encounter` fyzický střet / boj s protivníkem – řeší se podle pravidel hráče,
- * ne jedním hodem, `hazard` nebezpečí prostředí (past, požár, pronásledování), `dilemma` volba bez hodu – obě cesty něco stojí.
- */
-export const ObstacleKindSchema = z.enum(['check', 'social', 'encounter', 'hazard', 'dilemma'])
-export type ObstacleKind = z.infer<typeof ObstacleKindSchema>
-/** Překážky, které se neřeší jedním hodem na obtížnost (brief má `difficulty = null`) */
-export const NO_ROLL_OBSTACLES: readonly ObstacleKind[] = ['encounter', 'dilemma']
-
-/** Dramatická funkce beatu */
-export const BeatKindSchema = z.enum(['escalation', 'consequence', 'resolution', 'reveal'])
-export type BeatKind = z.infer<typeof BeatKindSchema>
-
-export const StakesSchema = z.enum(['low', 'medium', 'high'])
-export type Stakes = z.infer<typeof StakesSchema>
-
-/** Výsledek hodu hráče podle jeho systému (zadává ručně před psaním AI) */
-export const RollOutcomeSchema = z.enum(['success', 'partial', 'fail'])
-export type RollOutcome = z.infer<typeof RollOutcomeSchema>
-
-/**
- * Fáze hodu v beatu: `none` bez hodu; `before` AI dovede scénu k hodu / střetu a zastaví se (hráč pak hází či bojuje);
- * `after` hráč už hodil / odehrál střet – do briefu zadá `outcome` a AI popíše dopad
- */
-export const RollPhaseSchema = z.enum(['none', 'before', 'after'])
-export type RollPhase = z.infer<typeof RollPhaseSchema>
-
-/** Entity, kterých se beat týká – vybírá aplikace (ne AI); jména + id, aby je AI mohla citovat */
-export const BriefFocusSchema = z.object({
-  characters: z.array(z.string()),
-  thread: z.string().nullable(),
-  quest: z.string().nullable(),
-  faction: z.string().nullable(),
-  location: z.string().nullable(),
-})
-export type BriefFocus = z.infer<typeof BriefFocusSchema>
-
-/**
- * Režijní zadání pro AI vypravěče – výstup Directoru. Hráč ho v panelu může přehodit (nový seed), upravit nebo
- * přeskočit; teprve pak AI píše. Uložen u scény (`SceneDirector`), do `events` jde při přijetí návrhu.
- */
-export const NarrativeBriefSchema = z.object({
-  id: z.string().min(1),
-  sceneId: z.string().min(1),
-  /** Seed RNG – stejný seed nad stejným stavem dá stejný brief */
-  seed: z.number().int(),
-  mode: BriefModeSchema,
-  /** null při `mode = continue` */
-  eventType: EventTypeSchema.nullable(),
-  /** Podoba překážky; null mimo `eventType = obstacle` */
-  obstacleKind: ObstacleKindSchema.nullable(),
-  beatKind: BeatKindSchema,
-  /** Abstraktní obtížnost 1–5; null = beat nevyžaduje hod */
-  difficulty: z.number().int().min(1).max(5).nullable(),
-  /** Překlad obtížnosti do systému hry (`DC 15`, `Difficulty 4`, `+3 (Good)`); null bez systému / bez hodu */
-  difficultyLabel: z.string().nullable(),
-  /** Fáze hodu: `before` = zastavit před hodem/střetem, `after` = výsledek už padl (`outcome` povinný před psaním) */
-  rollPhase: RollPhaseSchema,
-  stakes: StakesSchema,
-  /** Významný zvrat (zrada, odhalení, nová skutečnost) */
-  twist: z.boolean(),
-  focus: BriefFocusSchema,
-  /** Výsledek hodu hráče; null = ještě nehodil / hod není potřeba */
-  outcome: RollOutcomeSchema.nullable(),
-  /** Volná poznámka hráče pro AI („ať se objeví ten dopis“) */
-  notes: z.string(),
-  /** Probíhající událost scény, jejímž beatem tento brief je; null = pokračování nebo první beat nové události */
-  eventId: z.string().nullable(),
-  /** Snímek pulsu, ze kterého brief vznikl */
-  pulse: CampaignPulseSchema,
-  createdAt: z.number(),
-})
-export type NarrativeBrief = z.infer<typeof NarrativeBriefSchema>
-
-/** Jeden přijatý beat uvnitř události */
-export const EventBeatSchema = z.object({
-  briefId: z.string(),
-  suggestionId: z.string(),
-  beatKind: BeatKindSchema,
-  rollPhase: RollPhaseSchema,
-  difficulty: z.number().int().min(1).max(5).nullable(),
-  outcome: RollOutcomeSchema.nullable(),
-  twist: z.boolean(),
-  createdAt: z.number(),
-})
-export type EventBeat = z.infer<typeof EventBeatSchema>
-
-export const DirectorEventStatusSchema = z.enum(['active', 'resolved', 'abandoned'])
-export type DirectorEventStatus = z.infer<typeof DirectorEventStatusSchema>
-
-/**
- * Událost Directoru – trvá přes několik beatů (uvedení → hod/střet → dopad → rozuzlení). Vzniká přijetím prvního beatu
- * briefu `mode = event`, uzavře ji beat `resolution` (nebo hráč ručně). Scéna má nejvýš jednu aktivní; uložena u scény.
- */
-export const DirectorEventSchema = z.object({
-  id: z.string().min(1),
-  sceneId: z.string().min(1),
-  eventType: EventTypeSchema,
-  obstacleKind: ObstacleKindSchema.nullable(),
-  stakes: StakesSchema,
-  focus: BriefFocusSchema,
-  status: DirectorEventStatusSchema,
-  beats: z.array(EventBeatSchema),
-  createdAt: z.number(),
-  resolvedAt: z.number().nullable(),
-})
-export type DirectorEvent = z.infer<typeof DirectorEventSchema>
-
-/** Stav Directoru uložený u scény (přežije restart BE) */
-export const SceneDirectorSchema = z.object({
-  brief: NarrativeBriefSchema.nullable(),
-  event: DirectorEventSchema.nullable(),
-})
-export type SceneDirector = z.infer<typeof SceneDirectorSchema>
-
-/** Odpověď `GET …/scenes/:scene/director` – aktuální puls, rozpracovaný brief a probíhající událost scény */
-export const DirectorStateSchema = z.object({
-  pulse: CampaignPulseSchema,
-  brief: NarrativeBriefSchema.nullable(),
-  event: DirectorEventSchema.nullable(),
-})
-export type DirectorState = z.infer<typeof DirectorStateSchema>
-
-/**
- * Tělo `POST …/director/brief` – volitelný seed (bez něj náhodný = „přehodit“). `resolve` při aktivní události
- * vynutí beat rozuzlení s daným celkovým výsledkem (null = bez hodu) – „uzavřít událost“.
- */
-export const BriefRequestSchema = z.object({
-  seed: z.number().int().optional(),
-  resolve: z.object({ outcome: RollOutcomeSchema.nullable() }).optional(),
-})
-export type BriefRequest = z.infer<typeof BriefRequestSchema>
-
-/** Tělo `PATCH …/director/brief` – ruční úpravy hráče; `difficulty` se přepočítá i do `difficultyLabel` */
-export const BriefPatchSchema = z.object({
-  mode: BriefModeSchema.optional(),
-  eventType: EventTypeSchema.nullable().optional(),
-  obstacleKind: ObstacleKindSchema.nullable().optional(),
-  beatKind: BeatKindSchema.optional(),
-  difficulty: z.number().int().min(1).max(5).nullable().optional(),
-  rollPhase: RollPhaseSchema.optional(),
-  stakes: StakesSchema.optional(),
-  twist: z.boolean().optional(),
-  outcome: RollOutcomeSchema.nullable().optional(),
-  notes: z.string().trim().max(2000).optional(),
-  focus: BriefFocusSchema.partial().optional(),
-})
-export type BriefPatch = z.infer<typeof BriefPatchSchema>
-
 /** Quest, který AI při shrnutí scény navrhla jako nový (hráč ho v UI schválí → `POST /quests`, nebo zamítne) */
 export const QuestProposalSchema = z.object({
   title: z.string().trim().min(1).max(100),
@@ -1582,14 +1362,6 @@ export const SceneCorrectionResponseSchema = z.object({
   errors: z.array(z.string()),
 })
 export type SceneCorrectionResponse = z.infer<typeof SceneCorrectionResponseSchema>
-
-/** Odpověď `POST /api/games/:game/scenes/:scene/context-scenes` – AI výběr předchozích scén relevantních pro tuto scénu (neukládá se) */
-export const SceneContextSuggestionResponseSchema = z.object({
-  /** Názvy vybraných scén v chronologickém pořadí */
-  scenes: z.array(z.string()),
-  raw: z.string(),
-})
-export type SceneContextSuggestionResponse = z.infer<typeof SceneContextSuggestionResponseSchema>
 
 /**
  * Tělo `POST /api/games/:game/scenes/:scene/image-prompt` – AI připraví prompt pro generátor obrázků (Midjourney)
@@ -1757,7 +1529,7 @@ export type GameAi = z.infer<typeof GameAiSchema>
  * `summary` = shrnutí běžných scén, `summary-adult` = shrnutí scén označených jako obsah pro dospělé (`SceneMeta.adult`),
  * `image-prompt` = příprava promptu pro generátor obrázků (Midjourney).
  */
-export const AiUsageSchema = z.enum(['narrator', 'summary', 'summary-adult', 'context', 'prose', 'correction', 'image-prompt'])
+export const AiUsageSchema = z.enum(['narrator', 'summary', 'summary-adult', 'prose', 'correction', 'image-prompt'])
 export type AiUsage = z.infer<typeof AiUsageSchema>
 export const AI_USAGES: readonly AiUsage[] = AiUsageSchema.options
 
@@ -1799,7 +1571,6 @@ export function defaultGameAiConfig(): GameAiConfig {
       narrator: DEFAULT_UNCENSORED_AI_ID,
       summary: DEFAULT_RESTRICTED_AI_ID,
       'summary-adult': DEFAULT_UNCENSORED_AI_ID,
-      context: DEFAULT_UNCENSORED_AI_ID,
       prose: DEFAULT_UNCENSORED_AI_ID,
       correction: DEFAULT_RESTRICTED_AI_ID,
       'image-prompt': DEFAULT_IMAGE_PROMPT_AI_ID,
@@ -1813,14 +1584,17 @@ export function defaultGameAiConfig(): GameAiConfig {
  * Doplní do uloženého nastavení použití, která přibyla později, aby kvůli nim uložené nastavení nepropadlo na výchozí:
  * - `summary-adult` převezme AI, která dosud shrnovala všechny scény (`summary`);
  * - `image-prompt` dostane nově přidanou výchozí „AI pro prompty obrázků“ (když už AI s tím id nebo jménem existuje,
- *   použije se ta; když je seznam AI plný, převezme ho AI korekce).
+ *   použije se ta; když je seznam AI plný, převezme ho AI korekce);
+ * - zruší se zaniklé použití `context` (výběr kontextových scén je dnes použitím modulu).
  * Jiný než očekávaný tvar vrací beze změny.
  */
 export function upgradeGameAiConfig(raw: unknown): unknown {
   if (!raw || typeof raw !== 'object') return raw
   const { usage, ais } = raw as { usage?: unknown; ais?: unknown }
   if (!usage || typeof usage !== 'object' || !Array.isArray(ais)) return raw
-  const current = usage as Record<string, unknown>
+  const removed = 'context' in usage
+  const current = { ...(usage as Record<string, unknown>) }
+  delete current.context
   const added: Record<string, unknown> = {}
   let nextAis: unknown[] = ais
   if (current['summary-adult'] === undefined && current.summary !== undefined) added['summary-adult'] = current.summary
@@ -1837,7 +1611,7 @@ export function upgradeGameAiConfig(raw: unknown): unknown {
       added['image-prompt'] = imageAi.id
     } else if (current.correction !== undefined) added['image-prompt'] = current.correction
   }
-  if (Object.keys(added).length === 0) return raw
+  if (Object.keys(added).length === 0 && !removed) return raw
   return { ...raw, ais: nextAis, usage: { ...current, ...added } }
 }
 
@@ -1888,7 +1662,7 @@ export type AiModelInfo = z.infer<typeof AiModelInfoSchema>
 
 /** K čemu požadavek na AI sloužil: účel jádra, nebo použití modulu `module:<moduleId>:<key>` */
 export const AiRequestPurposeSchema = z.union([
-  z.enum(['narrator', 'summary', 'context', 'prose', 'prose-rewrite', 'correction', 'image-prompt']),
+  z.enum(['narrator', 'summary', 'prose', 'prose-rewrite', 'correction', 'image-prompt']),
   z.templateLiteral(['module:', z.string()]),
 ])
 export type AiRequestPurpose = z.infer<typeof AiRequestPurposeSchema>

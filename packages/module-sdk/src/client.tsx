@@ -199,7 +199,7 @@ export function useCampaignActions(): CampaignActions {
 }
 
 export interface ModuleApi {
-  /** `path` je relativní k `/api/games/:game/modules/<id>` (např. `/brief`) */
+  /** `path` je relativní k `/api/games/:game/modules/<id>` (např. `/scenes/scn_123`) */
   request<T>(method: HttpMethod, path: string, body?: unknown): Promise<T>
 }
 

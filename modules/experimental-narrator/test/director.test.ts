@@ -14,7 +14,7 @@ const NO_OVERRIDE = { tension: null, phase: null }
 
 const character = (id: string, name: string) => ({ id, name, firstName: name.split(' ')[0], lastName: name.split(' ')[1] ?? '', nickname: name.split(' ')[0], image: null, link: null, sceneAddedAt: null, notes: '' })
 const scene = (p: Partial<SceneMeta> & { id: string; title: string; order: number }): SceneMeta => ({
-  description: '', image: null, characters: [], location: null, narrator: null, ai: true, aiCharacters: [], aiPrompt: '', aiMode: 'advanced', rulesInAi: false, aiReview: 'panel', darkBackground: false, adult: false, mode: 'play', proseBackground: DEFAULT_PROSE_BACKGROUND, proseFont: PROSE_FONT_LIGHT, prosePrompts: [], summary: '', summaryStale: false, entryCount: 0, contextScenes: [], notes: [], createdAt: NOW, updatedAt: NOW, ...p,
+  description: '', image: null, characters: [], location: null, narrator: null, ai: true, aiCharacters: [], aiPrompt: '', rulesInAi: false, aiReview: 'panel', darkBackground: false, adult: false, mode: 'play', proseBackground: DEFAULT_PROSE_BACKGROUND, proseFont: PROSE_FONT_LIGHT, prosePrompts: [], summary: '', summaryStale: false, entryCount: 0, notes: [], createdAt: NOW, updatedAt: NOW, ...p,
 })
 const thread = (p: Partial<StoryThread> & { id: string; title: string }): StoryThread => ({
   type: 'threat', status: 'active', horizon: 'short-term', certainty: 'confirmed', revealCondition: '', clock: null,
@@ -31,7 +31,7 @@ function campaign(p: Partial<GameDetail> = {}): GameDetail {
     meta: { name: 'Test', createdAt: NOW, updatedAt: NOW },
     setup: {
       characters: [character('chr_klara', 'Klára Nováková'), character('chr_julia', 'Julia Kreuzová')],
-      narrators: [], backgroundImage: null, rules: '', rulesSystem: 'dnd5e', pulseOverride: NO_OVERRIDE, narratorName: '', proseFonts: [], preferences: DEFAULT_CAMPAIGN_PREFERENCES, modules: {},
+      narrators: [], backgroundImage: null, rules: '', narratorName: '', proseFonts: [], preferences: DEFAULT_CAMPAIGN_PREFERENCES, modules: {},
     },
     scenes: [scene({ id: 'scn_1', title: 'Noc', order: 1, characters: ['Klára Nováková'], location: 'Praha' })],
     threads: [

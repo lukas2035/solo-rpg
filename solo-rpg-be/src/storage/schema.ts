@@ -27,10 +27,6 @@ export const games = pgTable(
     notes: text('notes').notNull().default(''),
     /** Popis pravidel hry pod příběhem (GameSettings.rules) */
     rules: text('rules').notNull().default(''),
-    /** Systém pravidel pro rules adapter Directoru (GameSettings.rulesSystem) */
-    rulesSystem: text('rules_system').notNull().default('none'),
-    /** Ruční korekce pulsu kampaně (GameSettings.pulseOverride) */
-    pulseOverride: jsonb('pulse_override').notNull().default({ tension: null, phase: null }),
     /** Jednotný název vypravěče kampaně (GameSettings.narratorName); prázdné = výchozí „Vypravěč“ */
     narratorName: text('narrator_name').notNull().default(''),
     /** Knihovna písem prózy kampaně (GameSettings.proseFonts – pole ProseFontPreset) */

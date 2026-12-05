@@ -40,7 +40,6 @@ import type {
   SceneMeta,
   SceneProse,
   SceneSummaryResponse,
-  SceneContextSuggestionResponse,
   SceneImportRequest,
   SceneImportResponse,
   RulesPromptResponse,
@@ -63,11 +62,6 @@ import type {
   UiConfig,
   PickResponse,
   BackupGameResponse,
-  BriefPatch,
-  BriefRequest,
-  RollOutcome,
-  DirectorState,
-  NarrativeBrief,
   GameModulesState,
   ModuleStateUpdate,
   ModuleDataInfo,
@@ -382,33 +376,9 @@ export const rejectAiSuggestion = (game: string, sceneId: string, suggestionId: 
     { reason } satisfies AiSuggestionRejectRequest,
   )
 
-// ---------- Director: puls kampaně + režijní brief scény ----------
-
-const directorPath = (game: string, sceneId: string) => `${gamePath(game)}/scenes/${encodeURIComponent(sceneId)}/director`
-
-/** Aktuální puls kampaně, rozpracovaný brief a probíhající událost scény */
-export const getDirector = (game: string, sceneId: string) => request<DirectorState>('GET', directorPath(game, sceneId))
-
-/** Nový brief (nahradí rozpracovaný); bez seedu náhodný = „přehodit“; `resolve` uzavře probíhající událost rozuzlením */
-export const createBrief = (game: string, sceneId: string, seed?: number, resolve?: { outcome: RollOutcome | null }) =>
-  request<NarrativeBrief>('POST', `${directorPath(game, sceneId)}/brief`, { ...(seed === undefined ? {} : { seed }), ...(resolve ? { resolve } : {}) } satisfies BriefRequest)
-
-/** Ruční úprava briefu (typ, obtížnost, výsledek hodu, poznámka…) */
-export const patchBrief = (game: string, sceneId: string, patch: BriefPatch) => request<NarrativeBrief>('PATCH', `${directorPath(game, sceneId)}/brief`, patch)
-
-/** Přeskočit režii – další návrh AI vznikne bez briefu */
-export const clearBrief = (game: string, sceneId: string) => request<void>('DELETE', `${directorPath(game, sceneId)}/brief`)
-
-/** Zahodit probíhající událost bez rozuzlení */
-export const abandonEvent = (game: string, sceneId: string) => request<DirectorState>('DELETE', `${directorPath(game, sceneId)}/event`)
-
 /** Nechá AI shrnout děj scény (nic neukládá – výsledek se vloží do pole „Shrnutí“ v dialogu scény) */
 export const summarizeScene = (game: string, sceneId: string) =>
   request<SceneSummaryResponse>('POST', `${gamePath(game)}/scenes/${encodeURIComponent(sceneId)}/summary`)
-
-/** Nechá AI vybrat předchozí scény relevantní pro tuto scénu (nic neukládá – výsledek se vloží do dialogu scény jako `contextScenes`) */
-export const suggestContextScenes = (game: string, sceneId: string) =>
-  request<SceneContextSuggestionResponse>('POST', `${gamePath(game)}/scenes/${encodeURIComponent(sceneId)}/context-scenes`)
 
 /** Nechá AI připravit prompt pro generátor obrázků (Midjourney) podle zadání a případně shrnutí scén; nic neukládá */
 export const generateImagePrompt = (game: string, sceneId: string, body: ImagePromptRequest) =>

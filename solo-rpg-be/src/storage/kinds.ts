@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import {
-  AiModeSchema,
   AiReviewSchema,
   FactionStanceSchema,
   FactionStatusSchema,
@@ -18,7 +17,6 @@ import {
   QuestObjectiveSchema,
   QuestStatusSchema,
   QuestTypeSchema,
-  SceneDirectorSchema,
   SceneModeSchema,
   ThreadCertaintySchema,
   ThreadClockSchema,
@@ -57,8 +55,6 @@ export const SceneFields = z.object({
   description: z.string(),
   ai: z.boolean(),
   aiPrompt: z.string(),
-  /** Režim AI vypravěče (basic = bez kontextu kampaně a Režie) */
-  aiMode: AiModeSchema,
   /** Posílat AI sekci o kostkách a pravidlech při generování textů této scény */
   rulesInAi: z.boolean(),
   /** Způsob schvalování textů od AI (panel / inline / auto) */
@@ -77,8 +73,6 @@ export const SceneFields = z.object({
   prosePrompts: z.array(ProsePromptEntrySchema),
   summary: z.string(),
   summaryStale: z.boolean(),
-  /** Stav Directoru (rozpracovaný brief + probíhající událost); null = nic rozehraného */
-  director: SceneDirectorSchema.nullable(),
   ...legacy,
 })
 export const ThreadFields = z.object({
@@ -190,8 +184,10 @@ export const KIND_VERSIONS: Record<EntityKind, { current: number; migrations: Re
   // v9: historie prózy ukládá i odpověď modelu a režim (continue / rewrite); staré řetězce → položky bez odpovědi
   // v10: textura + přepínač barvy písma → pozadí (obrázek, režim, barva podkladu) a písmo (rodina, velikost, barva, stín)
   // v11: příznak obsahu pro dospělé (stávající scény ho nemají)
+  // v12: pokročilý režim AI se přestěhoval do modulu – `aiMode` a stav Režie se zahazují (vědomá výjimka z pravidla
+  //      „migrace neztrácí informaci“: modul stará data nepřebírá, všechny scény jsou po migraci základní)
   scene: {
-    current: 11,
+    current: 12,
     migrations: {
       1: old => ({ ...(old as object), summaryStale: false }),
       2: old => ({ ...(old as object), director: null }),
@@ -210,6 +206,10 @@ export const KIND_VERSIONS: Record<EntityKind, { current: number; migrations: Re
         return { ...rest, ...proseAppearanceFromLegacy(texture, ProseTextColorSchema.catch('light').parse(proseTextColor)) }
       },
       10: old => ({ ...(old as object), adult: false }),
+      11: old => {
+        const { aiMode: _aiMode, director: _director, ...rest } = old as { aiMode?: unknown; director?: unknown }
+        return rest
+      },
     },
   },
   thread: { current: 1, migrations: {} },
@@ -259,7 +259,6 @@ export const LINK_SPECS: Record<EntityKind, Record<string, LinkSpec>> = {
     characters: { target: 'character', cardinality: 'many' },
     aiCharacters: { target: 'character', cardinality: 'many' },
     location: { target: 'location', cardinality: 'one' },
-    contextScenes: { target: 'scene', cardinality: 'many' },
     /** Poznámkové listy připnuté ke scéně */
     notes: { target: 'note', cardinality: 'many' },
   },

@@ -194,15 +194,12 @@ Entity {
 > Director (puls kampaně, tabulky, `NarrativeBrief`), automatický výběr kontextu kampaně a po každém přijatém textu
 > extrakce stavu do entit (`Patch`). Director a kontext kampaně byly implementovány jako „pokročilý“ režim AI scény
 > a při hraní se **neosvědčily** – úloha je pro dnešní modely příliš široká a obecná. Proto:
-> - Director, puls, brief, události i automatický kontext kampaně **odcházejí z jádra** do vypínatelného modulu
+> - Director, puls, brief, události i automatický kontext kampaně **odešly z jádra** do vypínatelného modulu
 >   „Experimentální AI vypravěč“ (`docs/ARCHITECTURE_MODULES.md` §9, zadání `docs/TASK_MODULES_PHASE1.md`).
 > - Extrakce stavu → `Patch` → diff UI, text entity vlastněný AI (`ai_state`), resolver jmen z výstupu AI a
 >   „důvod odmítnutí jako constraint entity“ se **ruší bez náhrady**. Entity (postavy, nitě, questy, frakce, lokace,
 >   lore) si spravuje hráč sám.
 > - Další práce s AI půjde cestou **úzkých, konkrétně zadaných úloh řízených per scéna**, každá jako samostatný modul.
->
-> Dokud není zadání `TASK_MODULES_PHASE1.md` hotové, kód pokročilý režim ještě obsahuje (`solo-rpg-be/src/director/`,
-> `narrative/contextBuilder.ts`, `SceneMeta.aiMode`, `DirectorPanel`); tato kapitola popisuje **cílový stav jádra**.
 
 ### 4.1 Zásady
 - **AI dělá jednu konkrétní věc na výslovný pokyn hráče** (napiš pokračování scény, shrň scénu, oprav text, připrav
@@ -257,17 +254,18 @@ a wikilinky ze jmen při generování.
 
 ```
 packages/shared/            typy + Zod schémata sdílená BE a FE
+packages/module-sdk/        kontrakt modulů (manifest, server, client, úložiště)
+modules/<id>/               moduly zapínané per kampaň (registrace v modules/manifests.ts, server.ts, client.ts)
 solo-rpg-be/src/
   ai/         provideři, AI kampaně, vypravěč, shrnutí, próza, korekce, prompty obrázků, historie požadavků
+  moduleHost/ načtení modulů, hooky vypravěče, routy a úložiště modulů
   narrative/  smyčka návrh → přijetí (suggestions.ts)
   routes/     games.ts, ai.ts, vault.ts
   storage/    Postgres (Drizzle schéma, PostgresProvider, kinds.ts), AssetStore, VaultImporter, ObsidianExporter
   vault/      StorageProvider (interface), zbytky v1: VaultManager, ObsidianVaultProvider (čtečka pro import / zapisovač exportu)
   system/     nativní dialogy Windows
-solo-rpg-fe/src/            pages/StoryEditor.tsx (editor kampaně), components/, utils/api.ts
+solo-rpg-fe/src/            pages/StoryEditor.tsx (editor kampaně), components/, moduleHost/ (sloty, okna), utils/api.ts
 ```
-S moduly přibude `packages/module-sdk`, `modules/`, `solo-rpg-be/src/moduleHost/`, `solo-rpg-fe/src/moduleHost/`
-a z BE zmizí `director/`, `narrative/contextBuilder.ts`, `ai/sceneContextScenes.ts` (viz `ARCHITECTURE_MODULES.md` §3).
 
 ### Známý technický dluh
 - **API a FE mluví jmény, DB používá ID.** Scéna v API nese jména postav a vypravěče, kampaň se adresuje názvem;
@@ -288,6 +286,8 @@ a z BE zmizí `director/`, `narrative/contextBuilder.ts`, `ai/sceneContextScenes
 - **Scény v režimu prózy** (editor, knihovny obrázků a zvuků, AI pokračování a přepis), poznámkové listy, herní sezení.
 - **AI kampaně** (více providerů, pojmenované AI, přiřazení k použitím), historie AI požadavků, korekce, shrnutí scén
   s návrhy questů, prompty obrázků.
+- **Moduly** – framework (`packages/module-sdk`, host na BE i FE) a přestěhování pokročilého režimu do modulu
+  „Experimentální AI vypravěč“ (`docs/TASK_MODULES_PHASE1.md`).
 
 ### Zrušeno
 - Director a automatický kontext kampaně **v jádru** (→ modul „Experimentální AI vypravěč“).
@@ -295,12 +295,11 @@ a z BE zmizí `director/`, `narrative/contextBuilder.ts`, `ai/sceneContextScenes
   constraint entity. Sloupce `entities.ai_state` a `entities.aliases` zůstávají ve schématu nevyužité.
 
 ### Plán
-1. **Moduly** – framework a přestěhování pokročilého režimu do modulu (`docs/TASK_MODULES_PHASE1.md`).
-2. **Jednotlivé moduly** podle potřeby (D&D 5.5, generátor místností dungeonu, narativní generátor scén, Mythic GME 2e…);
-   každý nový rozšiřující bod se nejdřív doplní do kontraktu (`ARCHITECTURE_MODULES.md` §8.6).
-3. **Přechod API a FE na ID + úklid v1** – samostatný krok až po modulech (odstraní technický dluh z §5; rozhodnuto
+1. **Jednotlivé moduly** podle potřeby (D&D 5.5 – `docs/TASK_MODULE_DND.md`, generátor místností dungeonu, narativní
+   generátor scén, Mythic GME 2e…); každý nový rozšiřující bod se nejdřív doplní do kontraktu (`ARCHITECTURE_MODULES.md` §8.6).
+2. **Přechod API a FE na ID + úklid v1** – samostatný krok až po modulech (odstraní technický dluh z §5; rozhodnuto
    5. 12. 2026, že to moduly neblokuje).
-4. **SaaS** – vzdálený cíl. Teď se pro něj nedělá nic kromě zachování připravenosti (`tenant_id` ve schématu, rozhraní
+3. **SaaS** – vzdálený cíl. Teď se pro něj nedělá nic kromě zachování připravenosti (`tenant_id` ve schématu, rozhraní
    `AssetStore` podle S3). Auth, metering tokenů, kvóty, billing a `S3AssetStore` až jednou.
 
 ### Bez termínu (jen aby se nezapomnělo)

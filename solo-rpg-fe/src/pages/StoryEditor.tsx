@@ -1,7 +1,7 @@
 import { useParams, useNavigate } from 'react-router-dom'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { campaignNarratorName, narratorDisplayName } from '@solo-rpg/shared'
-import type { AiReview, AiSuggestion, BriefPatch, Character, CharacterInput, DirectorState, Faction, FactionInput, FactionStance, GameSettings, GameSetup, ImageRef, LocationInput, LocationStatus, LoreEntry, LoreInput, LoreKnowledge, LoreTruth, Narrator, NarratorInput, Note, ProseAiRequest, ProseBackground, ProseDoc, ProseFont, ProseFontPreset, ProsePromptEntry, PulseOverride, Quest, QuestInput, QuestProposal, QuestStatus, RollOutcome, RulesSystem, SceneInput, SceneMeta, StoryEntry as ApiStoryEntry, StoryLocation, StoryThread, ThreadInput, ThreadStatus } from '@solo-rpg/shared'
+import type { AiReview, AiSuggestion, Character, CharacterInput, Faction, FactionInput, FactionStance, GameSettings, GameSetup, ImageRef, LocationInput, LocationStatus, LoreEntry, LoreInput, LoreKnowledge, LoreTruth, Narrator, NarratorInput, Note, ProseAiRequest, ProseBackground, ProseDoc, ProseFont, ProseFontPreset, ProsePromptEntry, Quest, QuestInput, QuestProposal, QuestStatus, SceneInput, SceneMeta, StoryEntry as ApiStoryEntry, StoryLocation, StoryThread, ThreadInput, ThreadStatus } from '@solo-rpg/shared'
 import { DEFAULT_CAMPAIGN_PREFERENCES, DEFAULT_PROSE_BACKGROUND, OPEN_THREAD_STATUSES, locationPath, previousSceneWithSummary } from '@solo-rpg/shared'
 import type { CampaignPreferences } from '@solo-rpg/shared'
 import CharacterBar from '../components/CharacterBar'
@@ -24,7 +24,6 @@ import InteractiveBackdrop from '../components/InteractiveBackdrop'
 import { clampInteractiveTextWidth, useViewportWidth } from '../utils/interactiveView'
 import AiSuggestionPanel from '../components/AiSuggestionPanel'
 import AiInlineReview from '../components/AiInlineReview'
-import DirectorPanel from '../components/DirectorPanel'
 import QuestProposalsPanel, { type PendingQuestProposal } from '../components/QuestProposalsPanel'
 import RulesModal, { type RulesFormValues } from '../components/RulesModal'
 import ImportTranscriptModal from '../components/ImportTranscriptModal'
@@ -154,9 +153,6 @@ export default function StoryEditor() {
   const [showNotesPinModal, setShowNotesPinModal] = useState(false)
   /** Pravidla pod příběhem (popis systému) – součást nastavení hry; zda se posílají AI je per scéna (`SceneMeta.rulesInAi`) */
   const [rules, setRules] = useState('')
-  /** Systém pravidel pro překlad obtížnosti v režii a ruční korekce pulsu kampaně – součást nastavení hry */
-  const [rulesSystem, setRulesSystem] = useState<RulesSystem>('none')
-  const [pulseOverride, setPulseOverride] = useState<PulseOverride>({ tension: null, phase: null })
   const [proseFonts, setProseFonts] = useState<ProseFontPreset[]>([])
   /** Předvolby kampaně (šířka textu v interaktivním pohledu, automatické přepínání pozadí, výchozí 🔞…) – součást nastavení hry */
   const [preferences, setPreferences] = useState<CampaignPreferences>(DEFAULT_CAMPAIGN_PREFERENCES)
@@ -165,11 +161,6 @@ export default function StoryEditor() {
   const [campaignNarrator, setCampaignNarrator] = useState('')
   /** Název, pod kterým vypravěč vystupuje v exportech a jako první část jména ve scéně */
   const narratorLabel = campaignNarratorName(campaignNarrator)
-  /** Director: puls kampaně + rozpracovaný brief, klíčované scénou (po přepnutí scény se stav předchozí nezobrazí) */
-  const [directorBySceneId, setDirectorBySceneId] = useState<{ sceneId: string; state: DirectorState } | null>(null)
-  const [directorBusy, setDirectorBusy] = useState(false)
-  /** Scéna, pro kterou je panel režie otevřený ručně (bez briefu) */
-  const [directorOpenFor, setDirectorOpenFor] = useState<string | null>(null)
   /** AI právě generuje odpověď (jen jedna najednou) */
   const [aiBusy, setAiBusy] = useState(false)
   /** Právě probíhá přijetí návrhu AI (bez volání AI) – v inline režimu se hláška „píše…“ nezobrazuje */
@@ -594,13 +585,11 @@ export default function StoryEditor() {
     setBackgroundImage(setup.backgroundImage)
     setNarrators(setup.narrators)
     setRules(setup.rules)
-    setRulesSystem(setup.rulesSystem)
-    setPulseOverride(setup.pulseOverride)
     setProseFonts(setup.proseFonts)
     setCampaignNarrator(setup.narratorName)
     setPreferences(setup.preferences)
     setModules(setup.modules)
-    const settings: GameSettings = { backgroundImage: setup.backgroundImage, rules: setup.rules, rulesSystem: setup.rulesSystem, pulseOverride: setup.pulseOverride, narratorName: setup.narratorName, proseFonts: setup.proseFonts, preferences: setup.preferences }
+    const settings: GameSettings = { backgroundImage: setup.backgroundImage, rules: setup.rules, narratorName: setup.narratorName, proseFonts: setup.proseFonts, preferences: setup.preferences }
     lastSavedSetupRef.current = JSON.stringify(settings)
   }, [])
 
@@ -641,8 +630,8 @@ export default function StoryEditor() {
   }, [gameName, resolveEntries, applySetup])
 
   const currentSettings = useMemo<GameSettings>(
-    () => ({ backgroundImage, rules, rulesSystem, pulseOverride, narratorName: campaignNarrator.trim(), proseFonts, preferences }),
-    [backgroundImage, rules, rulesSystem, pulseOverride, campaignNarrator, proseFonts, preferences]
+    () => ({ backgroundImage, rules, narratorName: campaignNarrator.trim(), proseFonts, preferences }),
+    [backgroundImage, rules, campaignNarrator, proseFonts, preferences]
   )
 
   // Automatické ukládání nastavení (pozadí, pravidla) do vaultu – postavy a vypravěči mají vlastní endpointy
@@ -868,17 +857,6 @@ export default function StoryEditor() {
     aiReviewRef.current = currentAiReview
   }, [currentSceneId, characters, currentAiReview])
 
-  /** Znovu načte puls kampaně a brief scény (po přijetí návrhu, změně pulsu nebo systému pravidel) */
-  const refreshDirector = useCallback(async (sceneId: string): Promise<DirectorState | null> => {
-    try {
-      const state = await api.getDirector(gameName, sceneId)
-      if (currentSceneIdRef.current === sceneId) setDirectorBySceneId({ sceneId, state })
-      return state
-    } catch {
-      return null
-    }
-  }, [gameName])
-
   /** Zapíše do stavu repliky, které BE po přijetí návrhu uložil do scény; `null` ve `suggestion` = návrh vyřízen */
   const applyAcceptResult = useCallback((sceneId: string, suggestionId: string, result: { entries: ApiStoryEntry[]; suggestion: AiSuggestion | null }) => {
     const resolved = resolveEntries(result.entries, charactersRef.current, narrators)
@@ -887,12 +865,9 @@ export default function StoryEditor() {
     setScenes(prev => prev.map(s => (s.id === sceneId ? { ...s, summaryStale: true, entryCount: s.entryCount + result.entries.length } : s)))
     setAiSuggestion(result.suggestion)
     if (!result.suggestion) {
-      // Brief se přijetím poslední repliky spotřeboval → puls se přepočítá z nového beatu
-      setDirectorOpenFor(null)
-      void refreshDirector(sceneId)
       moduleRuntime.emit('suggestion.resolved', { sceneId, suggestionId, outcome: 'accepted' })
     }
-  }, [resolveEntries, narrators, refreshDirector, moduleRuntime])
+  }, [resolveEntries, narrators, moduleRuntime])
 
   /**
    * Nechá AI vypravěče navrhnout pokračování scény (po dokončení rozpracovaného uložení). Návrh se zobrazí k přijetí
@@ -932,108 +907,6 @@ export default function StoryEditor() {
       .catch(() => { /* bez návrhu */ })
     return () => { cancelled = true }
   }, [gameName, currentSceneId])
-
-  // Při přepnutí scény načíst stav Directoru (jen pokročilý režim AI); panel se otevře sám, pokud má scéna brief (křížkem ho lze skrýt)
-  const currentAiMode = currentScene?.aiMode ?? 'basic'
-  useEffect(() => {
-    if (!currentSceneId || currentAiMode !== 'advanced') return
-    let cancelled = false
-    api.getDirector(gameName, currentSceneId)
-      .then(state => {
-        if (cancelled) return
-        setDirectorBySceneId({ sceneId: currentSceneId, state })
-        if (state.brief || state.event) setDirectorOpenFor(currentSceneId)
-      })
-      .catch(() => { /* bez Directoru */ })
-    return () => { cancelled = true }
-  }, [gameName, currentSceneId, currentAiMode])
-
-  /** Režie (Director) je dostupná jen scénám v pokročilém režimu AI */
-  const directorAvailable = currentAiMode === 'advanced'
-  const directorState = directorAvailable && directorBySceneId && directorBySceneId.sceneId === currentSceneId ? directorBySceneId.state : null
-  const showDirector = directorAvailable && !!currentSceneId && directorOpenFor === currentSceneId
-  const setDirectorState = (sceneId: string, update: (prev: DirectorState | null) => DirectorState | null) => {
-    setDirectorBySceneId(prev => {
-      const state = update(prev && prev.sceneId === sceneId ? prev.state : null)
-      return state ? { sceneId, state } : null
-    })
-  }
-
-  /** Vytvoří (nebo přehodí) brief pro aktuální scénu a otevře panel režie; `resolve` = uzavřít probíhající událost rozuzlením */
-  const handleCreateBrief = async (seed?: number, resolve?: { outcome: RollOutcome | null }) => {
-    if (!currentSceneId || directorBusy) return
-    const sceneId = currentSceneId
-    setDirectorBusy(true)
-    setAiError(null)
-    try {
-      await pendingSaveRef.current
-      const brief = await api.createBrief(gameName, sceneId, seed, resolve)
-      if (currentSceneIdRef.current !== sceneId) return
-      setDirectorState(sceneId, prev => ({ pulse: brief.pulse, brief, event: prev?.event ?? null }))
-      setDirectorOpenFor(sceneId)
-    } catch (error) {
-      setAiError(error instanceof Error ? error.message : 'Příprava režie selhala.')
-    } finally {
-      setDirectorBusy(false)
-    }
-  }
-
-  const handlePatchBrief = async (patch: BriefPatch) => {
-    if (!currentSceneId || !directorState?.brief) return
-    const sceneId = currentSceneId
-    try {
-      const brief = await api.patchBrief(gameName, sceneId, patch)
-      if (currentSceneIdRef.current !== sceneId) return
-      setDirectorState(sceneId, prev => (prev ? { ...prev, brief } : { pulse: brief.pulse, brief, event: null }))
-    } catch (error) {
-      setAiError(error instanceof Error ? error.message : 'Úprava režie selhala.')
-      if (error instanceof api.ApiError && error.status === 404) void refreshDirector(sceneId)
-    }
-  }
-
-  /** Přeskočit režii: brief zahodit a nechat AI psát volně (událost zůstává) */
-  const handleSkipBrief = async () => {
-    if (!currentSceneId || aiBusy) return
-    const sceneId = currentSceneId
-    try {
-      await api.clearBrief(gameName, sceneId)
-    } catch { /* brief už neexistuje */ }
-    setDirectorState(sceneId, prev => (prev ? { ...prev, brief: null } : prev))
-    setDirectorOpenFor(null)
-    runAi(sceneId).catch(() => { /* chyba je v aiError */ })
-  }
-
-  /** Zahodit probíhající událost bez rozuzlení */
-  const handleAbandonEvent = async () => {
-    if (!currentSceneId || directorBusy || aiBusy) return
-    const sceneId = currentSceneId
-    if (!window.confirm('Zahodit probíhající událost bez rozuzlení? Přijaté beaty zůstanou v historii.')) return
-    setDirectorBusy(true)
-    try {
-      const state = await api.abandonEvent(gameName, sceneId)
-      if (currentSceneIdRef.current !== sceneId) return
-      setDirectorState(sceneId, () => state)
-    } catch (error) {
-      setAiError(error instanceof Error ? error.message : 'Zahození události selhalo.')
-    } finally {
-      setDirectorBusy(false)
-    }
-  }
-
-  /** Ruční korekce pulsu – uloží se do nastavení hry (autosave) a puls se přepočítá */
-  const handlePulseOverride = async (override: PulseOverride) => {
-    if (!currentSceneId) return
-    const sceneId = currentSceneId
-    setPulseOverride(override)
-    const next: GameSettings = { ...currentSettings, pulseOverride: override }
-    try {
-      await api.saveSetup(gameName, next)
-      lastSavedSetupRef.current = JSON.stringify(next)
-      await refreshDirector(sceneId)
-    } catch (error) {
-      setAiError(error instanceof Error ? error.message : 'Uložení pulsu selhalo.')
-    }
-  }
 
   /** Přijetí jedné repliky návrhu AI – BE ji připíše do scény a vrátí zbylé repliky jako nový stav návrhu (null = vyřízeno) */
   const handleAcceptSuggestion = async (entry: ApiStoryEntry) => {
@@ -1117,38 +990,17 @@ export default function StoryEditor() {
     return pass && currentSceneIdRef.current === sceneId
   }
 
-  /** Tlačítko 🤖 v InputArea: v pokročilém režimu bez briefu nejdřív připravit režii (viditelný krok), jinak nechat AI psát rovnou */
+  /** Tlačítko 🤖 v InputArea: nechat AI psát (po hlídačích modulů) */
   const handleGenerateAi = async () => {
     if (!currentSceneId || !currentScene?.ai || aiBusy) return
     if (!(await narratorGuardsPass(currentSceneId))) return
-    if (!directorAvailable) {
-      runAi(currentSceneId).catch(() => { /* chyba je v aiError */ })
-      return
-    }
-    const brief = directorState?.brief
-    if (brief) {
-      // Hráč hodil / dobojoval, ale výsledek nezadal – otevřít panel místo psaní
-      if (brief.rollPhase === 'after' && !brief.outcome) {
-        setDirectorOpenFor(currentSceneId)
-        setAiError('Nejdřív v režii zadej výsledek hodu / střetu.')
-        return
-      }
-      runAi(currentSceneId).catch(() => { /* chyba je v aiError */ })
-      return
-    }
-    void handleCreateBrief()
+    runAi(currentSceneId).catch(() => { /* chyba je v aiError */ })
   }
 
-  /** Odeslání promptu z dialogu „Zadat prompt“: AI píše rovnou (případný připravený brief se použije, nový se nevytváří) */
+  /** Odeslání promptu z dialogu „Zadat prompt“: AI píše rovnou podle jednorázového pokynu */
   const handlePromptAi = async (prompt: string) => {
     if (!currentSceneId || !currentScene?.ai || aiBusy) return
     if (!(await narratorGuardsPass(currentSceneId, prompt))) return
-    const brief = directorState?.brief
-    if (brief && brief.rollPhase === 'after' && !brief.outcome) {
-      setDirectorOpenFor(currentSceneId)
-      setAiError('Nejdřív v režii zadej výsledek hodu / střetu.')
-      return
-    }
     runAi(currentSceneId, prompt).catch(() => { /* chyba je v aiError */ })
   }
 
@@ -1325,10 +1177,10 @@ export default function StoryEditor() {
     setShowNarratorPicker(false)
   }
 
-  /** Uloží nastavení AI aktuální scény (zapnuto, režim, postavy hrané AI, pravidla pro AI) do scény */
+  /** Uloží nastavení AI aktuální scény (zapnuto, postavy hrané AI, pravidla pro AI) do scény */
   const handleAiSettingsSave = async (settings: AiSceneSettings) => {
     if (!currentScene) return
-    const saved = await api.updateScene(gameName, currentScene.id, { title: currentScene.title, ai: settings.enabled, aiCharacters: settings.aiCharacters, aiPrompt: settings.aiPrompt, aiMode: settings.aiMode, rulesInAi: settings.rulesInAi, aiReview: settings.aiReview })
+    const saved = await api.updateScene(gameName, currentScene.id, { title: currentScene.title, ai: settings.enabled, aiCharacters: settings.aiCharacters, aiPrompt: settings.aiPrompt, rulesInAi: settings.rulesInAi, aiReview: settings.aiReview })
     setScenes(prev => prev.map(s => (s.id === saved.id ? saved : s)))
     await submitModuleForms(aiSceneFormHost, saved.id)
   }
@@ -1353,24 +1205,18 @@ export default function StoryEditor() {
     }
   }
   const handleRulesSave = async (values: RulesFormValues) => {
-    const next: GameSettings = { ...currentSettings, rules: values.rules, rulesSystem: values.rulesSystem }
+    const next: GameSettings = { ...currentSettings, rules: values.rules }
     await api.saveSetup(gameName, next)
     lastSavedSetupRef.current = JSON.stringify(next)
     setRules(values.rules)
-    setRulesSystem(values.rulesSystem)
-    // Popisek obtížnosti v rozpracovaném briefu závisí na systému
-    if (currentSceneId && directorState?.brief) void refreshDirector(currentSceneId)
   }
-  /** Nastavení kampaně (⚙️) – uloží se hned; změna korekce pulsu přepočítá režii */
+  /** Nastavení kampaně (⚙️) – uloží se hned */
   const handleCampaignSettingsSave = async (values: CampaignSettingsValues) => {
-    const next: GameSettings = { ...currentSettings, narratorName: values.narratorName, pulseOverride: values.pulseOverride, preferences: values.preferences }
+    const next: GameSettings = { ...currentSettings, narratorName: values.narratorName, preferences: values.preferences }
     await api.saveSetup(gameName, next)
     lastSavedSetupRef.current = JSON.stringify(next)
-    const pulseChanged = JSON.stringify(values.pulseOverride) !== JSON.stringify(pulseOverride)
     setCampaignNarrator(values.narratorName)
-    setPulseOverride(values.pulseOverride)
     setPreferences(values.preferences)
-    if (pulseChanged && currentSceneId) void refreshDirector(currentSceneId)
   }
 
   const handleExportMarkdown = () =>
@@ -1562,7 +1408,6 @@ export default function StoryEditor() {
       characters: values.characters,
       location: values.location,
       order: values.order,
-      contextScenes: values.contextScenes,
       mode: values.mode,
       adult: values.adult,
       notes: values.notes,
@@ -2153,27 +1998,6 @@ export default function StoryEditor() {
             onClose={() => setQuestProposals([])}
             darken={!darkBackground}
           />
-          {/* Režie Directoru: puls kampaně + brief pro další beat (viditelný krok před psaním AI) */}
-          {directorState && showDirector && (
-            <DirectorPanel
-              state={directorState}
-              busy={directorBusy}
-              aiBusy={aiBusy}
-              suggestionPending={!!aiSuggestion && !!directorState.brief && (aiSuggestion.moduleTags['experimental-narrator'] as { briefId?: string } | undefined)?.briefId === directorState.brief.id}
-              canWrite={!!currentScene?.ai && !!currentNarrator}
-              threadOptions={threads.filter(t => OPEN_THREAD_STATUSES.includes(t.status)).map(t => t.title)}
-              questOptions={quests.filter(q => q.status === 'active' || q.status === 'available').map(q => q.title)}
-              onCreate={seed => void handleCreateBrief(seed)}
-              onPatch={patch => void handlePatchBrief(patch)}
-              onSkip={() => void handleSkipBrief()}
-              onWrite={() => { if (currentSceneId) runAi(currentSceneId).catch(() => { /* chyba je v aiError */ }) }}
-              onClose={() => setDirectorOpenFor(null)}
-              onPulseOverride={override => void handlePulseOverride(override)}
-              onResolveEvent={outcome => void handleCreateBrief(undefined, { outcome })}
-              onAbandonEvent={() => void handleAbandonEvent()}
-              darken={!darkBackground}
-            />
-          )}
           {/* Panely modulů ukotvené ke scéně */}
           {currentSceneId && <ModuleSlot name="scene.dock" sceneId={currentSceneId} />}
           {/* Návrh AI vypravěče k přijetí / odmítnutí (schvalování „panel“; „v textu“ řeší StoryPanel přes `pending`) */}
@@ -2240,9 +2064,6 @@ export default function StoryEditor() {
             onGenerateAi={currentScene?.ai && currentNarrator ? handleGenerateAi : undefined}
             onPromptAi={currentScene?.ai && currentNarrator ? () => setAiPromptModal('') : undefined}
             aiBusy={aiBusy}
-            onToggleDirector={directorAvailable && currentScene?.ai && currentNarrator ? () => setDirectorOpenFor(prev => (prev === currentSceneId ? null : currentSceneId)) : undefined}
-            directorOpen={showDirector || !!directorState?.brief}
-            briefPending={!!directorState?.brief}
             darkBackground={darkBackground}
             onDarkBackgroundChange={currentScene ? value => void handleDarkBackgroundChange(value) : undefined}
             onOpenBackground={currentScene ? () => setSceneBackgroundOpen(true) : undefined}
@@ -2376,9 +2197,8 @@ export default function StoryEditor() {
           sceneId={currentScene.id}
           sceneTitle={currentScene.title}
           characters={displayCharacters.filter(c => !c.id.startsWith('tmp-')).map(c => ({ name: c.name, nickname: c.nickname, image: c.image }))}
-          settings={{ enabled: currentScene.ai, aiCharacters: currentScene.aiCharacters, aiPrompt: currentScene.aiPrompt, aiMode: currentScene.aiMode, rulesInAi: currentScene.rulesInAi, aiReview: currentScene.aiReview }}
+          settings={{ enabled: currentScene.ai, aiCharacters: currentScene.aiCharacters, aiPrompt: currentScene.aiPrompt, rulesInAi: currentScene.rulesInAi, aiReview: currentScene.aiReview }}
           narrator={currentNarrator ? { name: currentNarratorLabel ?? currentNarrator.name, image: assetUrl(gameName, currentNarrator.image, assetVersion), hasPrompt: currentNarrator.aiPrompt.trim().length > 0 } : null}
-          director={directorState}
           hasRules={rules.trim().length > 0}
           onSave={handleAiSettingsSave}
           onSelectNarrator={() => setShowNarratorPicker(true)}
@@ -2436,7 +2256,6 @@ export default function StoryEditor() {
       {showRulesModal && (
         <RulesModal
           rules={rules}
-          rulesSystem={rulesSystem}
           onSubmit={handleRulesSave}
           onClose={() => setShowRulesModal(false)}
         />
@@ -2643,7 +2462,6 @@ export default function StoryEditor() {
           onSubmit={handleSceneSubmit}
           onCreateCharacter={createCharacterFromSceneModal}
           onSummarize={editingScene ? () => api.summarizeScene(gameName, editingScene.id).then(r => { addQuestProposals(r.quests, r.title ?? editingScene.title); return r }) : undefined}
-          onSuggestContextScenes={editingScene ? () => api.suggestContextScenes(gameName, editingScene.id).then(r => r.scenes) : undefined}
           onDelete={editingScene ? () => deleteScene(editingScene.id) : undefined}
           onClose={() => setSceneModal(null)}
         />

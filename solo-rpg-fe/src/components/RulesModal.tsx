@@ -1,28 +1,23 @@
 import { useEffect, useState } from 'react'
-import type { RulesSystem } from '@solo-rpg/shared'
 import { inputClass } from '../utils/forms'
-import { RULES_SYSTEM_OPTIONS } from '../utils/director'
 
 export interface RulesFormValues {
   rules: string
-  rulesSystem: RulesSystem
 }
 
 interface RulesModalProps {
   rules: string
-  rulesSystem: RulesSystem
   onSubmit: (values: RulesFormValues) => Promise<void>
   onClose: () => void
 }
 
 /**
  * Dialog „Pravidla pod příběhem“: markdown popis pravidlového systému, který hráč používá (VtM 5e, D&D 5e, Fate…,
- * případně tabulka pro výklad orákula) a systém pro překlad obtížnosti v režii. Zda se popis posílá AI vypravěči,
- * se nastavuje per scéna v dialogu 🤖 AI. Do textového exportu hry se popis dává vždy.
+ * případně tabulka pro výklad orákula). Zda se popis posílá AI vypravěči, se nastavuje per scéna v dialogu 🤖 AI.
+ * Do textového exportu hry se popis dává vždy.
  */
-export default function RulesModal({ rules: initialRules, rulesSystem: initialSystem, onSubmit, onClose }: RulesModalProps) {
+export default function RulesModal({ rules: initialRules, onSubmit, onClose }: RulesModalProps) {
   const [rules, setRules] = useState(initialRules)
-  const [rulesSystem, setRulesSystem] = useState<RulesSystem>(initialSystem)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -38,7 +33,7 @@ export default function RulesModal({ rules: initialRules, rulesSystem: initialSy
     setSaving(true)
     setError(null)
     try {
-      await onSubmit({ rules: rules.trim(), rulesSystem })
+      await onSubmit({ rules: rules.trim() })
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Uložení pravidel selhalo.')
@@ -79,19 +74,7 @@ export default function RulesModal({ rules: initialRules, rulesSystem: initialSy
           />
         </label>
 
-        <label className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">
-          <span>
-            <span className="font-semibold">Systém pravidel pro režii (Director)</span>
-            <span className="block opacity-70">Když režie vyžaduje hod, přeloží abstraktní obtížnost 1–5 do hodnoty tvého systému. Házíš sám a výsledek zadáš do režie.</span>
-          </span>
-          <select value={rulesSystem} onChange={(e) => setRulesSystem(e.target.value as RulesSystem)} className={inputClass}>
-            {RULES_SYSTEM_OPTIONS.map(o => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
-        </label>
-
-        {error && <p className="text-sm text-red-300">{error}</p>}
+        {error &&  <p className="text-sm text-red-300">{error}</p>}
 
         <div className="flex gap-3 justify-end">
           <button

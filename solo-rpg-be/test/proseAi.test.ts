@@ -15,8 +15,8 @@ describe('historie AI prózy', () => {
 
   it('migrace scény v8 → v9 převede prosePrompts', () => {
     const v8 = {
-      description: '', ai: false, aiPrompt: '', aiMode: 'basic', rulesInAi: false, aiReview: 'panel', darkBackground: false,
-      mode: 'prose', proseTexture: null, proseTextColor: 'light', prosePrompts: ['A', 'B'], summary: '', summaryStale: false, director: null,
+      description: '', ai: false, aiPrompt: '', rulesInAi: false, aiReview: 'panel', darkBackground: false,
+      mode: 'prose', proseTexture: null, proseTextColor: 'light', prosePrompts: ['A', 'B'], summary: '', summaryStale: false,
     }
     expect(parseFields('scene', v8, 8).prosePrompts).toEqual([
       { mode: 'continue', prompt: 'A', response: '', createdAt: 0 },
@@ -26,8 +26,8 @@ describe('historie AI prózy', () => {
 
   it('migrace scény v9 → v10 převede texturu a barvu písma na pozadí a písmo', () => {
     const v9 = {
-      description: '', ai: false, aiPrompt: '', aiMode: 'basic', rulesInAi: false, aiReview: 'panel', darkBackground: false,
-      mode: 'prose', proseTexture: 'assets/abc.png', proseTextColor: 'dark', prosePrompts: [], summary: '', summaryStale: false, director: null,
+      description: '', ai: false, aiPrompt: '', rulesInAi: false, aiReview: 'panel', darkBackground: false,
+      mode: 'prose', proseTexture: 'assets/abc.png', proseTextColor: 'dark', prosePrompts: [], summary: '', summaryStale: false,
     }
     const fields = parseFields('scene', v9, 9)
     expect(fields.proseBackground).toEqual({ image: 'assets/abc.png', mode: 'repeat', color: PROSE_BACKGROUND_LIGHT_COLOR })

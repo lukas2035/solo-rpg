@@ -168,7 +168,6 @@ export class VaultImporter {
           description: s.description,
           ai: s.ai,
           aiPrompt: s.aiPrompt,
-          aiMode: s.aiMode,
           rulesInAi: s.rulesInAi,
           aiReview: s.aiReview,
           darkBackground: s.darkBackground,
@@ -179,7 +178,6 @@ export class VaultImporter {
           prosePrompts: s.prosePrompts,
           summary: s.summary,
           summaryStale: s.summaryStale,
-          director: null,
         },
         sortOrder: s.order,
         image: await image(s.image, 'scene'),
@@ -259,7 +257,6 @@ export class VaultImporter {
       await links(id, 'aiCharacters', resolve('character', s.aiCharacters).filter(c => chars.includes(c)))
       await links(id, 'location', resolve('location', s.location ? [s.location] : []))
       await links(id, 'narrator', resolve('narrator', s.narrator ? [s.narrator] : []))
-      await links(id, 'contextScenes', resolve('scene', s.contextScenes).filter(x => x !== id))
       await links(id, 'notes', resolve('note', s.notes))
     }
     for (const s of sessions) {
@@ -309,8 +306,6 @@ export class VaultImporter {
     await this.target.saveSetup(detail.meta.name, {
       backgroundImage: await backgroundRef(detail, image, this.target, detail.meta.name),
       rules: detail.setup.rules,
-      rulesSystem: detail.setup.rulesSystem,
-      pulseOverride: detail.setup.pulseOverride,
       narratorName: detail.setup.narratorName,
       proseFonts: detail.setup.proseFonts,
       preferences: detail.setup.preferences,

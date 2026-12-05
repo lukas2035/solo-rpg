@@ -7,7 +7,7 @@ const nano = customAlphabet(alphabet, 12)
 
 export { ENTITY_KINDS, type EntityKind } from '@solo-rpg/shared'
 
-const PREFIX: Record<EntityKind | 'game' | 'asset' | 'suggestion' | 'brief' | 'event', string> = {
+const PREFIX: Record<EntityKind | 'game' | 'asset' | 'suggestion', string> = {
   character: 'chr',
   narrator: 'nar',
   scene: 'scn',
@@ -21,8 +21,6 @@ const PREFIX: Record<EntityKind | 'game' | 'asset' | 'suggestion' | 'brief' | 'e
   game: 'gam',
   asset: 'ast',
   suggestion: 'sug',
-  brief: 'brf',
-  event: 'evt',
 }
 
 /** Čitelný prefix + nanoid, např. `chr_v7k2mq9xw3tz` */

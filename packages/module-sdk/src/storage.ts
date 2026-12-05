@@ -2,7 +2,7 @@
  * Úložiště kampaně, jak ho vidí jádro i moduly (`ModuleServerContext.storage`). Implementace jsou v BE
  * (`PostgresProvider`, `ObsidianVaultProvider`); BE tyto typy re‑exportuje z `solo-rpg-be/src/vault/StorageProvider.ts`.
  */
-import type { AssetKind, Character, CharacterInput, Faction, FactionInput, GameAiConfig, GameDetail, GameMeta, GameSession, GameSessionInput, GameSettings, GameSetup, LocationInput, LoreEntry, LoreInput, Narrator, NarratorInput, Note, NoteInput, ProseDoc, ProseImage, ProseSound, Quest, QuestInput, SceneDirector, SceneInput, SceneMeta, SessionDraft, SoundKind, StoryEntry, StoryLocation, StoryThread, ThreadInput } from '@solo-rpg/shared'
+import type { AssetKind, Character, CharacterInput, Faction, FactionInput, GameAiConfig, GameDetail, GameMeta, GameSession, GameSessionInput, GameSettings, GameSetup, LocationInput, LoreEntry, LoreInput, Narrator, NarratorInput, Note, NoteInput, ProseDoc, ProseImage, ProseSound, Quest, QuestInput, SceneInput, SceneMeta, SessionDraft, SoundKind, StoryEntry, StoryLocation, StoryThread, ThreadInput } from '@solo-rpg/shared'
 
 export interface AssetInput {
   /** Druh obrázku, nebo druh zvuku (knihovna zvuků) */
@@ -122,10 +122,6 @@ export interface StorageProvider {
   appendEvent(name: string, event: GameEventInput): Promise<void>
   /** Poslední události hry daných druhů, od nejnovější (`limit` nejvýš 500) */
   listEvents(name: string, query: { kinds: readonly string[]; sceneId?: string; limit?: number }): Promise<GameEvent[]>
-
-  /** Stav Directoru scény (rozpracovaný brief + probíhající událost); null = scéna neexistuje */
-  getSceneDirector(name: string, sceneId: string): Promise<SceneDirector | null>
-  saveSceneDirector(name: string, sceneId: string, director: SceneDirector): Promise<void>
 }
 
 export interface GameEventInput {

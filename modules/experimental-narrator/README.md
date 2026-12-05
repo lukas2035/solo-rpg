@@ -7,6 +7,10 @@ Modul je experimentální a výsledky jsou nespolehlivé.
 Zapíná se per kampaň (okno Moduly). V kampani se pak zapíná **per scéna**: checkbox v nastavení AI scény.
 Nová scéna převezme zapnutí od sousední scény. Ve scéně bez zapnutého modulu píše jen běžný vypravěč jádra.
 
+Kampaně z doby, kdy byl pokročilý režim v jádru: migrace scén na verzi 12 zahodila `aiMode` i stav Režie a migrace
+DB 0015 systém pravidel, přepis pulsu a ručně vybrané kontextové scény. Po přechodu jsou všechny scény bez modulu;
+modul je potřeba v kampani zapnout a nastavit znovu.
+
 ## Data
 - **Nastavení modulu v kampani** (`NarratorSettings`): systém pravidel pro Režii a ruční přepis pulsu (napětí, fáze).
 - **Data modulu u scény** (`scene`, scope `entity`, verze 1, `SceneDataSchema`):

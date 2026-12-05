@@ -197,16 +197,25 @@ describe('postavy a scény', () => {
     await storage.saveSceneEntries(G, scene.id, [{ ...entries[0], text: 'Zase jiný' }])
     expect(await find()).toMatchObject({ summaryStale: true })
     const [row] = await database.db.execute(sql`SELECT schema_version FROM entities WHERE id = ${scene.id}`).then(r => r.rows as { schema_version: number }[])
-    expect(row.schema_version).toBe(11)
+    expect(row.schema_version).toBe(12)
 
-    // Režim AI, přepínač pravidel a ztmavení pozadí: default basic/false/false, dědí se do nové sousední scény, PATCH bez nich hodnoty zachová
-    expect(await find()).toMatchObject({ aiMode: 'basic', rulesInAi: false, darkBackground: false, aiReview: 'panel' })
-    await storage.updateScene(G, scene.id, { title: 'Přejmenovaná', aiMode: 'advanced', rulesInAi: true, darkBackground: true, aiReview: 'auto' })
-    expect(await find()).toMatchObject({ aiMode: 'advanced', rulesInAi: true, darkBackground: true, aiReview: 'auto' })
+    // Scéna z doby pokročilého režimu AI v jádru (v11): načtení nespadne, další zápis staré klíče z `fields` odstraní
+    await database.db.execute(sql`UPDATE entities SET fields = fields || '{"aiMode":"advanced","director":{"brief":null,"event":null}}'::jsonb, schema_version = 11 WHERE id = ${scene.id}`)
+    expect(await find()).toMatchObject({ summaryStale: true })
+    await storage.updateScene(G, scene.id, { title: 'Přejmenovaná' })
+    const [migrated] = await database.db.execute(sql`SELECT fields, schema_version FROM entities WHERE id = ${scene.id}`).then(r => r.rows as { fields: Record<string, unknown>; schema_version: number }[])
+    expect(migrated.schema_version).toBe(12)
+    expect(Object.keys(migrated.fields)).not.toContain('aiMode')
+    expect(Object.keys(migrated.fields)).not.toContain('director')
+
+    // Přepínač pravidel a ztmavení pozadí: default false/false, dědí se do nové sousední scény, PATCH bez nich hodnoty zachová
+    expect(await find()).toMatchObject({ rulesInAi: false, darkBackground: false, aiReview: 'panel' })
+    await storage.updateScene(G, scene.id, { title: 'Přejmenovaná', rulesInAi: true, darkBackground: true, aiReview: 'auto' })
+    expect(await find()).toMatchObject({ rulesInAi: true, darkBackground: true, aiReview: 'auto' })
     await storage.updateScene(G, scene.id, { title: 'Přejmenovaná', description: 'y' })
-    expect(await find()).toMatchObject({ aiMode: 'advanced', rulesInAi: true, darkBackground: true, aiReview: 'auto' })
+    expect(await find()).toMatchObject({ rulesInAi: true, darkBackground: true, aiReview: 'auto' })
     const inherited = await storage.createScene(G, { title: 'Dědí AI' })
-    expect(inherited).toMatchObject({ aiMode: 'advanced', rulesInAi: true, darkBackground: true, aiReview: 'auto' })
+    expect(inherited).toMatchObject({ rulesInAi: true, darkBackground: true, aiReview: 'auto' })
     // Obsah pro dospělé: default false, PATCH bez něj hodnotu zachová, do nové scény se nedědí
     expect(await find()).toMatchObject({ adult: false })
     await storage.updateScene(G, scene.id, { title: 'Přejmenovaná', adult: true })
@@ -216,17 +225,6 @@ describe('postavy a scény', () => {
     expect(notAdult).toMatchObject({ adult: false })
     await storage.deleteScene(G, notAdult.id)
     await storage.deleteScene(G, inherited.id)
-
-    // Kontextové scény: vazba scéna → scéna podle názvu, sama sebe a neznámé vypustí, rename se promítne
-    const other = await storage.createScene(G, { title: 'Jiná scéna' })
-    await storage.updateScene(G, scene.id, { title: 'Přejmenovaná', contextScenes: ['Jiná scéna', 'Přejmenovaná', 'Neexistuje'] })
-    expect((await find()).contextScenes).toEqual(['Jiná scéna'])
-    await storage.updateScene(G, other.id, { title: 'Jiná scéna 2' })
-    expect((await find()).contextScenes).toEqual(['Jiná scéna 2'])
-    await storage.updateScene(G, scene.id, { title: 'Přejmenovaná', description: 'x' })
-    expect((await find()).contextScenes).toEqual(['Jiná scéna 2'])
-    await storage.deleteScene(G, other.id)
-    expect((await find()).contextScenes).toEqual([])
 
     await storage.deleteScene(G, scene.id)
   })
@@ -405,17 +403,14 @@ describe('vypravěči a setup', () => {
     await storage.updateNarrator(G, n.id, { name: 'Vypravěčka' })
     expect((await storage.listScenes(G)).find(s => s.id === inherited.id)!.narrator).toBe('Vypravěčka')
 
-    const noPulse = { tension: null, phase: null }
     const preferences = { ...DEFAULT_CAMPAIGN_PREFERENCES, interactiveTextWidth: 512, autoBackground: false, newSceneAdult: true }
-    const setup = await storage.saveSetup(G, { backgroundImage: 'https://x/bg.png', rules: 'VtM', rulesSystem: 'vtm5e', pulseOverride: { tension: 7, phase: null }, narratorName: ' Storyteller ', proseFonts: [], preferences })
+    const setup = await storage.saveSetup(G, { backgroundImage: 'https://x/bg.png', rules: 'VtM', narratorName: ' Storyteller ', proseFonts: [], preferences })
     expect(setup.narratorName).toBe('Storyteller')
     expect((await storage.getGame(G))!.setup.narratorName).toBe('Storyteller')
     expect((await storage.getGame(G))!.setup.preferences).toEqual(preferences)
     expect(setup.backgroundImage).toBe('https://x/bg.png')
     expect(setup.rules).toBe('VtM')
-    expect(setup.rulesSystem).toBe('vtm5e')
-    expect(setup.pulseOverride).toEqual({ tension: 7, phase: null })
-    await storage.saveSetup(G, { backgroundImage: null, rules: '', rulesSystem: 'none', pulseOverride: noPulse, narratorName: '', proseFonts: [], preferences: DEFAULT_CAMPAIGN_PREFERENCES })
+    await storage.saveSetup(G, { backgroundImage: null, rules: '', narratorName: '', proseFonts: [], preferences: DEFAULT_CAMPAIGN_PREFERENCES })
     expect((await storage.getGame(G))!.setup.preferences).toEqual(DEFAULT_CAMPAIGN_PREFERENCES)
 
     await storage.deleteNarrator(G, n.id)

@@ -121,8 +121,6 @@ export class ObsidianExporter {
     await target.saveSetup(game, {
       backgroundImage: await image(detail.setup.backgroundImage, 'background', ''),
       rules: detail.setup.rules,
-      rulesSystem: detail.setup.rulesSystem,
-      pulseOverride: detail.setup.pulseOverride,
       narratorName: detail.setup.narratorName,
       proseFonts: detail.setup.proseFonts,
       preferences: detail.setup.preferences,
