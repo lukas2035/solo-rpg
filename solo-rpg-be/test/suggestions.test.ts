@@ -13,13 +13,14 @@ import type { Config } from '../src/config.js'
 
 // AI provider se nevolÃƒÂ¡ Ã¢â‚¬â€œ nÃƒÂ¡vrh dodÃƒÂ¡ mock; testuje se jen smyÃ„Âka Suggestion Ã¢â€ â€™ Accept / Reject a zÃƒÂ¡pis do `events`
 vi.mock('../src/ai/sceneAi.js', () => ({
-  draftSceneReply: vi.fn(async (_s: unknown, _c: unknown, _g: string, sceneId: string, rejectedReasons: string[]) => ({
+  draftSceneReply: vi.fn(async (_s: unknown, _c: unknown, _g: string, sceneId: string, { rejectedReasons = [] }: { rejectedReasons?: string[] }) => ({
     entries: [
       { id: `ai-${Date.now()}-1`, characterName: null, narratorName: 'VypravÃ„â€ºÃ„Â', text: `Pokus ${rejectedReasons.length + 1} pro ${sceneId}`, timestamp: Date.now() },
       { id: `ai-${Date.now()}-2`, characterName: 'Julia KreuzovÃƒÂ¡', narratorName: null, text: 'Ahoj.', timestamp: Date.now() + 1 },
     ],
     raw: 'RAW',
-    context: { sections: [], included: ['Nit: X (thr_x)'], dropped: 0, tokensUsed: 10 },
+    included: ['Nit: X (thr_x)'],
+    tags: {},
   })),
 }))
 

@@ -12,6 +12,11 @@ export { parseImportedTables, importedTablesToNodes, type ImportedTable, type Im
 export const ImageRefSchema = z.string().min(1).nullable()
 export type ImageRef = z.infer<typeof ImageRefSchema>
 
+/** Druhy entit kampaně (řádky tabulky `entities`) */
+export const EntityKindSchema = z.enum(['character', 'narrator', 'scene', 'thread', 'faction', 'quest', 'location', 'lore', 'session', 'note'])
+export type EntityKind = z.infer<typeof EntityKindSchema>
+export const ENTITY_KINDS: readonly EntityKind[] = EntityKindSchema.options
+
 /**
  * Postava (PC i NPC – zatím nerozlišujeme). Soubor ve vaultu: `characters/<Celé jméno>.md`,
  * portrét `portraits/<Celé jméno>.<ext>`. Ve scénách se používá `**[[Celé jméno|nickname]]**:`.
@@ -330,9 +335,43 @@ export const GameSettingsSchema = z.object({
 })
 export type GameSettings = z.infer<typeof GameSettingsSchema>
 
+/** Stav jednoho modulu v kampani; `settings` validuje až host schématem z manifestu modulu */
+export const ModuleStateSchema = z.object({
+  enabled: z.boolean(),
+  settings: z.unknown().optional(),
+})
+export type ModuleState = z.infer<typeof ModuleStateSchema>
+
+/**
+ * Stav modulů kampaně (docs/ARCHITECTURE_MODULES.md §4.2): klíč = id modulu, chybějící klíč = modul vypnutý
+ * s výchozím nastavením. Záznamy modulů, které v kódu (už) nejsou, se zachovávají beze změny.
+ */
+export const GameModulesStateSchema = z.record(z.string(), ModuleStateSchema)
+export type GameModulesState = z.infer<typeof GameModulesStateSchema>
+
+/** Tělo `PUT /api/games/:game/modules/:moduleId` – co chybí, zůstává */
+export const ModuleStateUpdateSchema = z.object({
+  enabled: z.boolean().optional(),
+  settings: z.unknown().optional(),
+})
+export type ModuleStateUpdate = z.infer<typeof ModuleStateUpdateSchema>
+
+/** Stav modulů z úložiště: poškozené záznamy se berou jako chybějící (= modul vypnutý), ostatní zůstanou */
+export function gameModulesStateFrom(raw: unknown): GameModulesState {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+  const result: GameModulesState = {}
+  for (const [id, value] of Object.entries(source)) {
+    const parsed = ModuleStateSchema.safeParse(value)
+    if (parsed.success) result[id] = parsed.data
+  }
+  return result
+}
+
 export const GameSetupSchema = GameSettingsSchema.extend({
   characters: z.array(CharacterSchema),
   narrators: z.array(NarratorSchema),
+  /** Stav modulů – mění se jen vlastním endpointem, ne přes `saveSetup` (autosave nastavení by ho přepsal) */
+  modules: GameModulesStateSchema,
 })
 export type GameSetup = z.infer<typeof GameSetupSchema>
 
@@ -1188,8 +1227,8 @@ export const AiSuggestionSchema = z.object({
   rejectedReasons: z.array(z.string()),
   /** Stručně co z kampaně šlo do kontextu (pro ladění: `Nit: Zrada v cechu (thr_…)`) */
   contextIncluded: z.array(z.string()),
-  /** Brief Directoru, podle kterého návrh vznikl; null = psáno bez režie */
-  briefId: z.string().nullable(),
+  /** Data modulů připnutá k návrhu (`NarratorContribution.tag`) – klíč = id modulu */
+  moduleTags: z.record(z.string(), z.unknown()),
   /**
    * Jednorázový prompt hráče pro toto volání jako záznam `kind: 'prompt'` (zapíše se do scény až s přijetím první repliky);
    * null = bez promptu. Repliky návrhu mají `ai: true` a `promptId` = jeho id.
@@ -1720,6 +1759,11 @@ export const GameAiConfigSchema = z.object({
   ais: z.array(GameAiSchema).min(1).max(30),
   /** Použití → id AI z `ais` */
   usage: z.record(AiUsageSchema, z.string().min(1)),
+  /**
+   * Použití AI moduly (`'<moduleId>:<key>'` → id AI z `ais`); nepřiřazené použití modulu dostane AI přiřazenou
+   * jeho `fallback` použití jádra (docs/ARCHITECTURE_MODULES.md §7)
+   */
+  moduleUsage: z.record(z.string(), z.string().min(1)).default({}),
   /** Zapnutá jazyková korekce textů od AI (použití `correction`) */
   correctionEnabled: z.boolean(),
 })
@@ -1753,6 +1797,7 @@ export function defaultGameAiConfig(): GameAiConfig {
       correction: DEFAULT_RESTRICTED_AI_ID,
       'image-prompt': DEFAULT_IMAGE_PROMPT_AI_ID,
     },
+    moduleUsage: {},
     correctionEnabled: false,
   }
 }
@@ -1803,12 +1848,27 @@ export function validateGameAiConfig(config: GameAiConfig): string | null {
   for (const usage of AI_USAGES) {
     if (!ids.has(config.usage[usage])) return 'Některé použití odkazuje na AI, která neexistuje – AI, která se používá, nejde smazat.'
   }
+  for (const aiId of Object.values(config.moduleUsage)) {
+    if (!ids.has(aiId)) return 'Některé použití modulu odkazuje na AI, která neexistuje – AI, která se používá, nejde smazat.'
+  }
   return null
 }
 
-/** Která použití danou AI mají přiřazenou (AI, která se používá, nejde smazat) */
-export function usagesOfAi(config: GameAiConfig, aiId: string): AiUsage[] {
-  return AI_USAGES.filter(usage => config.usage[usage] === aiId)
+/** Zahodí přiřazení použití modulů na AI, která v seznamu není (§7: taková přiřazení propadnou na `fallback`) */
+export function pruneModuleUsage(config: GameAiConfig): GameAiConfig {
+  const ids = new Set(config.ais.map(ai => ai.id))
+  const entries = Object.entries(config.moduleUsage)
+  const kept = entries.filter(([, aiId]) => ids.has(aiId))
+  return kept.length === entries.length ? config : { ...config, moduleUsage: Object.fromEntries(kept) }
+}
+
+/**
+ * Která použití danou AI mají přiřazenou (AI, která se používá, nejde smazat): použití jádra (`AiUsage`)
+ * a použití modulů (`'<moduleId>:<key>'`)
+ */
+export function usagesOfAi(config: GameAiConfig, aiId: string): string[] {
+  const core: string[] = AI_USAGES.filter(usage => config.usage[usage] === aiId)
+  return [...core, ...Object.keys(config.moduleUsage).filter(key => config.moduleUsage[key] === aiId)]
 }
 /** Model z katalogu providera (`GET /api/ai/providers/:id/models`) */
 export const AiModelInfoSchema = z.object({
@@ -1819,8 +1879,11 @@ export const AiModelInfoSchema = z.object({
 })
 export type AiModelInfo = z.infer<typeof AiModelInfoSchema>
 
-/** K čemu požadavek na AI sloužil */
-export const AiRequestPurposeSchema = z.enum(['narrator', 'summary', 'context', 'prose', 'prose-rewrite', 'correction', 'image-prompt'])
+/** K čemu požadavek na AI sloužil: účel jádra, nebo použití modulu `module:<moduleId>:<key>` */
+export const AiRequestPurposeSchema = z.union([
+  z.enum(['narrator', 'summary', 'context', 'prose', 'prose-rewrite', 'correction', 'image-prompt']),
+  z.templateLiteral(['module:', z.string()]),
+])
 export type AiRequestPurpose = z.infer<typeof AiRequestPurposeSchema>
 
 /** Jeden požadavek na AI v historii (metadata; text odpovědi jen u neúspěšných požadavků) */

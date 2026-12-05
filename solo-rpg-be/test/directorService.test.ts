@@ -7,22 +7,35 @@ import { FsAssetStore } from '../src/storage/AssetStore.js'
 import { PostgresProvider } from '../src/storage/PostgresProvider.js'
 import { NotFoundError, ValidationError } from '../src/vault/StorageProvider.js'
 import { SuggestionService } from '../src/narrative/suggestions.js'
+import { createNarratorPipeline, type NarratorPipeline } from '../src/narrative/narratorPipeline.js'
 import { BEAT_ACCEPTED_EVENT, BRIEF_CREATED_EVENT, DirectorService, EVENT_ABANDONED_EVENT, EVENT_RESOLVED_EVENT, EVENT_STARTED_EVENT } from '../src/director/directorService.js'
+import { DIRECTOR_TAG_KEY, directorContributor } from '../src/director/narratorContributor.js'
 import type { Config } from '../src/config.js'
 import type { NarrativeBrief } from '@solo-rpg/shared'
+import type { StorageProvider } from '../src/vault/StorageProvider.js'
 
-// AI se nevolá – mock vrátí jeden řádek a zapamatuje si, jaký brief dostal (ověření, že režie jde do promptu)
-const seenBriefs: (NarrativeBrief | null)[] = []
+// AI se nevolá – mock projde hooky vypravěče (jako skutečný draftSceneReply), vrátí jeden řádek a zapamatuje si,
+// jaký brief se dostal do promptu (ověření, že režie jde do promptu)
+const seenBriefs: (string | null)[] = []
 vi.mock('../src/ai/sceneAi.js', () => ({
-  draftSceneReply: vi.fn(async (_s: unknown, _c: unknown, _g: string, _scene: string, _reasons: string[], _log: unknown, brief: NarrativeBrief | null) => {
-    seenBriefs.push(brief)
+  draftSceneReply: vi.fn(async (storage: StorageProvider, _c: unknown, game: string, sceneId: string, options: { narrator?: NarratorPipeline }) => {
+    const detail = (await storage.getGame(game))!
+    const scene = detail.scenes.find(s => s.id === sceneId)!
+    const additions = await options.narrator!.beforeGenerate({ game, detail, scene, entries: [], userPrompt: '', rejectedReasons: [], budget: { contextTokens: 1000, transcriptTokens: 1000 } })
+    const tag = additions.tags[DIRECTOR_TAG_KEY] as { briefId: string } | undefined
+    seenBriefs.push(tag?.briefId ?? null)
     return {
       entries: [{ id: `ai-${Date.now()}`, characterName: null, narratorName: 'Vypravěč', text: 'Text.', timestamp: Date.now() }],
       raw: 'RAW',
-      context: { sections: [], included: [], dropped: 0, tokensUsed: 0 },
+      included: additions.included,
+      tags: additions.tags,
     }
   }),
 }))
+
+const briefIdOf = (s: { moduleTags: Record<string, unknown> }) => (s.moduleTags[DIRECTOR_TAG_KEY] as { briefId?: string } | undefined)?.briefId ?? null
+const CONFIG = { ai: { contextTokens: 1000, transcriptTokens: 1000 } } as unknown as Config
+const withDirector = (director: DirectorService) => new SuggestionService(storage, CONFIG, createNarratorPipeline(async () => [directorContributor(director, storage)]))
 
 const DATABASE_URL = process.env.DATABASE_URL ?? 'postgres://solo:solo@localhost:5432/solo_rpg'
 const G = `Test dir ${Date.now()}`
@@ -45,7 +58,7 @@ beforeAll(async () => {
   const scene = await storage.createScene(G, { title: 'Noc', ai: true, aiMode: 'advanced', characters: ['Klára Nováková'] })
   sceneId = scene.id
   director = new DirectorService(storage)
-  suggestions = new SuggestionService(storage, { ai: { contextTokens: 1000, transcriptTokens: 1000 } } as unknown as Config, director)
+  suggestions = withDirector(director)
 })
 
 afterAll(async () => {
@@ -84,7 +97,7 @@ describe('DirectorService', () => {
     seenBriefs.length = 0
     const suggestion = await suggestions.generate(G, basic.id)
     expect(seenBriefs).toEqual([null])
-    expect(suggestion.briefId).toBeNull()
+    expect(briefIdOf(suggestion)).toBeNull()
     await storage.deleteScene(G, basic.id)
   })
 
@@ -108,8 +121,8 @@ describe('DirectorService', () => {
     const brief = (await director.pending(G, sceneId))!
     await director.patch(G, sceneId, { mode: 'event', eventType: 'obstacle', obstacleKind: 'check', beatKind: 'resolution', outcome: 'fail', difficulty: 2 })
     const s = await suggestions.generate(G, sceneId)
-    expect(s.briefId).toBe(brief.id)
-    expect(seenBriefs[seenBriefs.length - 1]?.id).toBe(brief.id)
+    expect(briefIdOf(s)).toBe(brief.id)
+    expect(seenBriefs[seenBriefs.length - 1]).toBe(brief.id)
 
     await suggestions.accept(G, sceneId, s.id, s.entries)
     expect(await director.pending(G, sceneId)).toBeNull()
@@ -130,7 +143,7 @@ describe('DirectorService', () => {
 
   it('bez briefu jde návrh bez režie; clear přeskočí režii', async () => {
     const s = await suggestions.generate(G, sceneId)
-    expect(s.briefId).toBeNull()
+    expect(briefIdOf(s)).toBeNull()
     expect(seenBriefs[seenBriefs.length - 1]).toBeNull()
     await director.create(G, sceneId)
     await director.clear(G, sceneId)
@@ -166,7 +179,7 @@ describe('DirectorService', () => {
     expect(second.outcome).toBeNull()
     const withOutcome = await fresh.patch(G, sceneId, { outcome: 'partial', beatKind: 'consequence' })
     expect(withOutcome.rollPhase).toBe('after')
-    const sugg = new SuggestionService(storage, { ai: { contextTokens: 1000, transcriptTokens: 1000 } } as unknown as Config, fresh)
+    const sugg = withDirector(fresh)
     s = await sugg.generate(G, sceneId)
     await sugg.accept(G, sceneId, s.id, s.entries)
     expect((await fresh.get(G, sceneId)).event?.beats).toHaveLength(2)

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_CAMPAIGN_PREFERENCES, DEFAULT_PROSE_BACKGROUND, PROSE_FONT_LIGHT } from '@solo-rpg/shared'
 import type { CampaignPulse, DirectorEvent, Faction, GameDetail, LoreEntry, NarrativeBrief, Quest, SceneMeta, StoryEntry, StoryLocation, StoryThread } from '@solo-rpg/shared'
 import { buildSceneReplyPrompt, type SceneReplyPromptInput } from '../src/ai/sceneAi.js'
+import { DIRECTOR_TAG_KEY, directorContribution } from '../src/director/narratorContributor.js'
+import { createNarratorPipeline, type NarratorContributor } from '../src/narrative/narratorPipeline.js'
 
 /**
  * Zlaté testy promptu AI vypravěče: přesný text zpráv pro AI nad pevnou kampaní. Hlídají, že přestavba (moduly,
@@ -49,7 +51,7 @@ function campaign(aiMode: SceneMeta['aiMode']): GameDetail {
         character('chr_marek', 'Marek Horák', 'Starý přítel Kláry.'),
       ],
       narrators: [{ id: 'nar_1', name: 'Vypravěč', description: '', aiPrompt: 'Piš temně a stručně, v přítomném čase.', image: null }],
-      backgroundImage: null, rules: 'Hází se 2k6.', rulesSystem: 'dnd5e', pulseOverride: { tension: null, phase: null }, narratorName: 'Storyteller', proseFonts: [], preferences: DEFAULT_CAMPAIGN_PREFERENCES,
+      backgroundImage: null, rules: 'Hází se 2k6.', rulesSystem: 'dnd5e', pulseOverride: { tension: null, phase: null }, narratorName: 'Storyteller', proseFonts: [], preferences: DEFAULT_CAMPAIGN_PREFERENCES, modules: {},
     },
     scenes: [
       scene({ id: 'scn_1', title: 'Úvod', order: 1, summary: 'Klára přijela do Prahy a ubytovala se v penzionu.', characters: ['Klára Nováková'] }),
@@ -99,43 +101,51 @@ const BRIEF: NarrativeBrief = {
   focus: EVENT.focus, outcome: 'partial', notes: 'ať Julia prozradí jméno donašeče jen napůl', eventId: 'evt_1', pulse: PULSE, createdAt: NOW,
 }
 
-function input(detail: GameDetail, extra: Partial<SceneReplyPromptInput> = {}): SceneReplyPromptInput {
-  const current = detail.scenes[2]
-  return {
+interface Case {
+  detail: GameDetail
+  brief?: NarrativeBrief | null
+  event?: DirectorEvent | null
+}
+
+/**
+ * Čitelná podoba výstupu pro snapshot: zprávy pro AI + seznam položek kontextu. Režie přispívá do promptu stejnou
+ * cestou jako za běhu – přes pipeline vypravěče (hook `beforeGenerate`).
+ */
+async function render({ detail, brief = null, event = null }: Case): Promise<string> {
+  const scene = detail.scenes[2]
+  const budget = { contextTokens: 12000, transcriptTokens: 8000 }
+  const rejectedReasons = ['Julia by nikdy nekřičela.', 'Most není prázdný – jsou tam strážní.']
+  const userPrompt = 'Ať Julia zmíní **Rudolfa**.'
+  const director: NarratorContributor = { id: DIRECTOR_TAG_KEY, hooks: { beforeGenerate: async () => directorContribution({ detail, scene, brief, event, budget, now: NOW }) } }
+  const additions = await createNarratorPipeline(async () => [director]).beforeGenerate({ game: detail.meta.name, detail, scene, entries: ENTRIES, userPrompt, rejectedReasons, budget })
+  const input: SceneReplyPromptInput = {
     detail,
-    scene: current,
+    scene,
     narrator: detail.setup.narrators[0],
     entries: ENTRIES,
     defaultPrompt: 'VÝCHOZÍ PROMPT VYPRAVĚČE\n\nPiš česky.',
     rulesPrompt: '## Kostky a pravidla\nHází se 2k6.',
-    rejectedReasons: ['Julia by nikdy nekřičela.', 'Most není prázdný – jsou tam strážní.'],
-    brief: null,
-    event: null,
-    userPrompt: 'Ať Julia zmíní **Rudolfa**.',
-    budget: { contextTokens: 12000, transcriptTokens: 8000 },
-    now: NOW,
-    ...extra,
+    rejectedReasons,
+    additions,
+    userPrompt,
+    budget,
   }
-}
-
-/** Čitelná podoba výstupu pro snapshot: zprávy pro AI + seznam položek kontextu */
-function render(input: SceneReplyPromptInput): string {
-  const { messages, context } = buildSceneReplyPrompt(input)
+  const { messages } = buildSceneReplyPrompt(input)
   const body = messages.map(m => `═════ ${m.role.toUpperCase()} ═════\n${m.content}`).join('\n\n')
-  return `${body}\n\n═════ KONTEXT (included) ═════\n${context.included.map(i => `- ${i}`).join('\n') || '(nic)'}\n`
+  return `${body}\n\n═════ KONTEXT (included) ═════\n${additions.included.map(i => `- ${i}`).join('\n') || '(nic)'}\n`
 }
 
 describe('zlaté testy promptu vypravěče', () => {
   it('(a) scéna v základním režimu', async () => {
     // Brief se v základním režimu ignoruje
-    await expect(render(input(campaign('basic'), { brief: BRIEF, event: EVENT }))).toMatchFileSnapshot('./__snapshots__/narratorPrompt/a-basic.md')
+    await expect(await render({ detail: campaign('basic'), brief: BRIEF, event: EVENT })).toMatchFileSnapshot('./__snapshots__/narratorPrompt/a-basic.md')
   })
 
   it('(b) scéna v pokročilém režimu bez briefu', async () => {
-    await expect(render(input(campaign('advanced')))).toMatchFileSnapshot('./__snapshots__/narratorPrompt/b-advanced.md')
+    await expect(await render({ detail: campaign('advanced') })).toMatchFileSnapshot('./__snapshots__/narratorPrompt/b-advanced.md')
   })
 
   it('(c) scéna v pokročilém režimu s briefem a probíhající událostí', async () => {
-    await expect(render(input(campaign('advanced'), { brief: BRIEF, event: EVENT }))).toMatchFileSnapshot('./__snapshots__/narratorPrompt/c-advanced-brief.md')
+    await expect(await render({ detail: campaign('advanced'), brief: BRIEF, event: EVENT })).toMatchFileSnapshot('./__snapshots__/narratorPrompt/c-advanced-brief.md')
   })
 })

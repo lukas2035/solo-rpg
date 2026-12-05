@@ -44,6 +44,9 @@ import type { Config } from '../config.js'
 import { AiError } from '../ai/types.js'
 import { SuggestionService } from '../narrative/suggestions.js'
 import { DirectorService } from '../director/directorService.js'
+import { directorContributor } from '../director/narratorContributor.js'
+import type { ModuleHost } from '../moduleHost/host.js'
+import { registerModuleRoutes } from '../moduleHost/routes.js'
 import { summarizeScene } from '../ai/sceneSummary.js'
 import { generateImagePrompt } from '../ai/imagePrompt.js'
 import { runProseAi } from '../ai/proseAi.js'
@@ -74,7 +77,7 @@ const SessionParams = GameParams.extend({ session: z.string().min(1) })
 const SuggestionParams = SceneParams.extend({ suggestion: z.string().min(1) })
 const AssetParams = GameParams.extend({ asset: z.string().min(1) })
 
-function sendError(reply: FastifyReply, error: unknown): FastifyReply {
+export function sendError(reply: FastifyReply, error: unknown): FastifyReply {
   if (error instanceof z.ZodError) return reply.code(400).send({ error: z.prettifyError(error) })
   if (error instanceof ValidationError) return reply.code(400).send({ error: error.message })
   if (error instanceof NotFoundError) return reply.code(404).send({ error: error.message })
@@ -94,10 +97,11 @@ function sendError(reply: FastifyReply, error: unknown): FastifyReply {
   return reply.code(500).send({ error: error instanceof Error ? error.message : 'Neznámá chyba.' })
 }
 
-export async function registerGameRoutes(app: FastifyInstance, vault: VaultManager, config: Config, exporter: ObsidianExporter): Promise<void> {
+export async function registerGameRoutes(app: FastifyInstance, vault: VaultManager, config: Config, exporter: ObsidianExporter, modules: ModuleHost): Promise<void> {
   app.setErrorHandler((error, _request, reply) => sendError(reply, error))
   const director = new DirectorService(vault.storage)
-  const suggestions = new SuggestionService(vault.storage, config, director)
+  // Režie je do přestěhování do modulu (fáze 3) vnitřním přispěvatelem vypravěče přes stejné hooky jako moduly
+  const suggestions = new SuggestionService(vault.storage, config, modules.narratorPipeline([directorContributor(director, vault.storage)]))
 
   // Vlastní zápisy BE do složky hry nemají vyvolat hlášení „změna ve vaultu“ – utišit watcher před i po zpracování
   const noteOwnChange = (request: { method: string; params: unknown }) => {
@@ -744,4 +748,6 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
     await vault.storage.deleteSession(game, session)
     return reply.code(204).send()
   })
+
+  await registerModuleRoutes(app, modules)
 }

@@ -208,7 +208,7 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
                       </div>
                       <div className="text-xs opacity-80 truncate">{providerLabel(ai)} / <code>{ai.model}</code></div>
                       <div className="text-xs opacity-60">
-                        {usedBy.length > 0 ? `Používá se pro: ${usedBy.map(u => USAGE_LABELS[u].label).join(', ')}` : 'Nikde se nepoužívá'}
+                        {usedBy.length > 0 ? `Používá se pro: ${usedBy.map(u => USAGE_LABELS[u as AiUsage]?.label ?? u).join(', ')}` : 'Nikde se nepoužívá'}
                       </div>
                     </div>
                     <button

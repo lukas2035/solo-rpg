@@ -41,6 +41,8 @@ export const games = pgTable(
     sessionDraft: jsonb('session_draft'),
     /** Nastavení AI kampaně (GameAiConfig – seznam AI a jejich přiřazení k použitím); null = výchozí dvě AI */
     aiConfig: jsonb('ai_config'),
+    /** Stav modulů kampaně (GameModulesState – id modulu → { enabled, settings }); záznamy neznámých modulů se nemažou */
+    modules: jsonb('modules').notNull().default({}),
     /** Pozadí hry: buď lokální asset, nebo vzdálená URL (nejvýš jedno) */
     backgroundAssetId: text('background_asset_id'),
     backgroundUrl: text('background_url'),
@@ -189,6 +191,31 @@ export const events = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   table => [index('events_game_created_idx').on(table.gameId, table.createdAt)],
+)
+
+/**
+ * Vlastní data modulů (docs/ARCHITECTURE_MODULES.md §5.2). `entity_id` null = data kampaně, jinak rozšíření entity;
+ * kolekce mají `key = '<kolekce>/<id>'`. Tvar `data` určuje specifikace z manifestu modulu (verze + migrace + Zod).
+ */
+export const moduleData = pgTable(
+  'module_data',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    tenantId: text('tenant_id').notNull().default(DEFAULT_TENANT),
+    gameId: text('game_id')
+      .notNull()
+      .references(() => games.id, { onDelete: 'cascade' }),
+    moduleId: text('module_id').notNull(),
+    entityId: text('entity_id').references(() => entities.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    data: jsonb('data').notNull(),
+    schemaVersion: integer('schema_version').notNull().default(1),
+    ...timestamps,
+  },
+  table => [
+    uniqueIndex('module_data_game_module_entity_key_idx').on(table.gameId, table.moduleId, sql`coalesce(${table.entityId}, '')`, table.key),
+    index('module_data_game_module_key_idx').on(table.gameId, table.moduleId, table.key),
+  ],
 )
 
 /**

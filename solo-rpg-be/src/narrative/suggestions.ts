@@ -2,9 +2,9 @@ import type { AiSuggestion, AiSuggestionState, StoryEntry } from '@solo-rpg/shar
 import type { FastifyBaseLogger as Logger } from 'fastify'
 import { draftSceneReply } from '../ai/sceneAi.js'
 import type { Config } from '../config.js'
-import type { DirectorService } from '../director/directorService.js'
 import { newId } from '../storage/ids.js'
-import { NotFoundError, ValidationError, type StorageProvider } from '../vault/StorageProvider.js'
+import { NotFoundError, type StorageProvider } from '../vault/StorageProvider.js'
+import type { NarratorPipeline } from './narratorPipeline.js'
 
 /**
  * Smyčka Suggestion → Accept / Reject (docs/ARCHITECTURE_V2.md §4.2).
@@ -28,8 +28,8 @@ export class SuggestionService {
   constructor(
     private readonly storage: StorageProvider,
     private readonly config: Config,
-    /** Director: rozpracovaný brief scény jde do promptu a při přijetí návrhu se stane beatem */
-    private readonly director?: DirectorService,
+    /** Hooky přispěvatelů (moduly): sekce do promptu, reakce na přijetí / odmítnutí návrhu a zahození scény */
+    private readonly narrator?: NarratorPipeline,
   ) {}
 
   private key(game: string, sceneId: string): string {
@@ -55,10 +55,8 @@ export class SuggestionService {
   /** Vygeneruje nový návrh; případný dřívější nepřijatý návrh scény nahradí (bez záznamu důvodu). `prompt` = jednorázový pokyn hráče */
   async generate(game: string, sceneId: string, log?: Logger, prompt = ''): Promise<AiSuggestion> {
     const s = this.state(game, sceneId)
-    const brief = (await this.director?.pending(game, sceneId)) ?? null
-    if (brief && brief.rollPhase === 'after' && !brief.outcome) throw new ValidationError('Nejdřív v režii zadej výsledek hodu / střetu – AI pak popíše dopad.')
     const userPrompt = prompt.trim()
-    const draft = await draftSceneReply(this.storage, this.config, game, sceneId, s.rejectedReasons, log, brief, userPrompt)
+    const draft = await draftSceneReply(this.storage, this.config, game, sceneId, { rejectedReasons: s.rejectedReasons, log, userPrompt, narrator: this.narrator })
     // Prompt jako záznam scény – zapíše se až s přijetím první repliky (viz `accept`); repliky na něj odkazují přes `promptId`
     const now = Date.now()
     const promptEntry: StoryEntry | null = userPrompt
@@ -70,8 +68,8 @@ export class SuggestionService {
       entries: draft.entries.map(e => ({ ...e, ai: true, promptId: promptEntry?.id ?? null })),
       raw: draft.raw,
       rejectedReasons: [...s.rejectedReasons],
-      contextIncluded: draft.context.included,
-      briefId: brief?.id ?? null,
+      contextIncluded: draft.included,
+      moduleTags: draft.tags,
       promptEntry,
       createdAt: now,
     }
@@ -79,7 +77,7 @@ export class SuggestionService {
     await this.storage.appendEvent(game, {
       sceneId,
       kind: 'ai.suggestion.created',
-      payload: { suggestionId: suggestion.id, briefId: suggestion.briefId, prompt: userPrompt || null, entries: suggestion.entries.length, rejectedReasons: suggestion.rejectedReasons, context: draft.context.included, contextTokens: draft.context.tokensUsed, contextDropped: draft.context.dropped },
+      payload: { suggestionId: suggestion.id, moduleTags: suggestion.moduleTags, prompt: userPrompt || null, entries: suggestion.entries.length, rejectedReasons: suggestion.rejectedReasons, context: draft.included },
     })
     return suggestion
   }
@@ -113,15 +111,15 @@ export class SuggestionService {
     await this.storage.appendEvent(game, {
       sceneId,
       kind: 'ai.suggestion.accepted',
-      payload: { suggestionId, briefId: suggestion.briefId, promptId: suggestion.promptEntry?.id ?? null, raw: suggestion.raw, entries: accepted, edited, partial: remaining.length > 0, remaining: remaining.length, rejectedReasons: state.rejectedReasons },
+      payload: { suggestionId, moduleTags: suggestion.moduleTags, promptId: suggestion.promptEntry?.id ?? null, raw: suggestion.raw, entries: accepted, edited, partial: remaining.length > 0, remaining: remaining.length, rejectedReasons: state.rejectedReasons },
     })
     if (remaining.length) {
       state.pending = { ...suggestion, entries: remaining }
       return { entries: toAdd, suggestion: state.pending }
     }
-    if (suggestion.briefId) await this.director?.consume(game, sceneId, suggestion.briefId, suggestionId)
     state.pending = null
     state.rejectedReasons = []
+    await this.narrator?.suggestionAccepted(game, sceneId, suggestion)
     return { entries: toAdd, suggestion: null }
   }
 
@@ -136,12 +134,13 @@ export class SuggestionService {
       payload: { suggestionId, raw: suggestion.raw, entries: suggestion.entries, reason: trimmed },
     })
     state.pending = null
+    await this.narrator?.suggestionRejected(game, sceneId, suggestion, trimmed)
     return this.get(game, sceneId)
   }
 
   /** Zahodí stav scény (např. při smazání scény) */
   forget(game: string, sceneId: string): void {
     this.scenes.delete(this.key(game, sceneId))
-    void this.director?.clear(game, sceneId).catch(() => { /* scéna už neexistuje */ })
+    void this.narrator?.sceneForgotten(game, sceneId)
   }
 }

@@ -2076,7 +2076,7 @@ export default function StoryEditor() {
               state={directorState}
               busy={directorBusy}
               aiBusy={aiBusy}
-              suggestionPending={!!aiSuggestion && !!directorState.brief && aiSuggestion.briefId === directorState.brief.id}
+              suggestionPending={!!aiSuggestion && !!directorState.brief && (aiSuggestion.moduleTags['experimental-narrator'] as { briefId?: string } | undefined)?.briefId === directorState.brief.id}
               canWrite={!!currentScene?.ai && !!currentNarrator}
               threadOptions={threads.filter(t => OPEN_THREAD_STATUSES.includes(t.status)).map(t => t.title)}
               questOptions={quests.filter(q => q.status === 'active' || q.status === 'available').map(q => q.title)}

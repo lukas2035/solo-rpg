@@ -41,3 +41,20 @@ export function describeAi(ai: ResolvedAi): string {
   return `${ai.name} (${AI_PROVIDER_DEFS[ai.provider].label} / ${ai.model})`
 }
 
+/**
+ * AI pro použití modulu (`moduleUsage['<moduleId>:<key>']`, docs/ARCHITECTURE_MODULES.md §7); nepřiřazené použití
+ * (nebo přiřazení na neexistující AI) = AI přiřazená použití jádra `fallback`.
+ */
+export function resolveModuleAi(config: Config, aiConfig: GameAiConfig, usageId: string, fallback: AiUsage): ResolvedAi {
+  const ai = aiConfig.ais.find(a => a.id === aiConfig.moduleUsage[usageId])
+  if (!ai) return resolveGameAi(config, aiConfig, fallback)
+  return { name: ai.name, provider: ai.provider, model: ai.model, apiKey: config.ai.providers[ai.provider].apiKey }
+}
+
+/** Jako `resolveModuleAi`, ale bez klíče vyhodí 503 se stejnou hláškou jako jádro */
+export function requireModuleAi(config: Config, aiConfig: GameAiConfig, usageId: string, fallback: AiUsage): ResolvedAi & { apiKey: string } {
+  const ai = resolveModuleAi(config, aiConfig, usageId, fallback)
+  if (!ai.apiKey) throw new AiError(503, missingKeyMessage(ai))
+  return { ...ai, apiKey: ai.apiKey }
+}
+

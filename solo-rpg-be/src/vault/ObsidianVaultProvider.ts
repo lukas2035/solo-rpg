@@ -441,6 +441,8 @@ export class ObsidianVaultProvider implements StorageProvider {
       narratorName: typeof file.data.narratorName === 'string' ? file.data.narratorName.trim() : '',
       proseFonts: z.array(ProseFontPresetSchema).catch([]).parse(file.data.proseFonts ?? []),
       preferences: campaignPreferencesFrom(file.data.preferences),
+      // Moduly v Obsidian vaultu nejsou podporované (jen Postgres)
+      modules: {},
     }
   }
 

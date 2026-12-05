@@ -34,12 +34,12 @@ export interface ScenePromptContext {
   /** Postavy scény hrané AI */
   aiCharacters: Character[]
   entries: StoryEntry[]
-  /** Hotové sekce kontextu kampaně z `narrative/contextBuilder.ts` (vloží se mezi scénu a přepis) */
+  /** Sekce slotu `context` od přispěvatelů (moduly) – vloží se mezi scénu a přepis */
   contextSections?: string[]
   /** Důvody, proč hráč odmítl předchozí návrhy v této scéně – model se jim má vyhnout */
   rejectedReasons?: string[]
-  /** Sekce „Režie“ z Directoru (`director/briefPrompt.ts`); prázdná = psáno bez režie */
-  briefSection?: string
+  /** Sekce slotu `direction` od přispěvatelů (moduly) – za důvody odmítnutí, před pokynem hráče; prázdné se vynechají */
+  directionSections?: string[]
   /** Rozpočet tokenů pro přepis scény; starší záznamy nad rozpočet se vynechají */
   transcriptBudgetTokens?: number
   /** Jednorázový pokyn hráče pro tento krok („Zadat prompt“); prázdný = bez pokynu */
@@ -119,7 +119,7 @@ export function buildMessages(ctx: ScenePromptContext): ChatMessage[] {
     sections.push(`## Odmítnuté předchozí návrhy pokračování\nHráč odmítl předchozí návrhy z těchto důvodů – jsou to fakta o světě, respektuj je a napiš jiné pokračování:\n${reasons.map(r => `- ${r}`).join('\n')}`)
   }
 
-  if (ctx.briefSection?.trim()) sections.push(ctx.briefSection.trim())
+  for (const section of ctx.directionSections ?? []) if (section.trim()) sections.push(section.trim())
 
   if (ctx.userPrompt?.trim()) {
     sections.push(`## Pokyn hráče pro tento krok\nHráč chce, aby se další pokračování řídilo tímto pokynem (má přednost před obecným směřováním scény):\n${ctx.userPrompt.trim()}`)

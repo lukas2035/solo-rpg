@@ -1,0 +1,116 @@
+import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
+import { gameModulesStateFrom, type EntityKind, type GameModulesState, type ModuleState } from '@solo-rpg/shared'
+import { NotFoundError } from '../vault/StorageProvider.js'
+import type { Db } from './db.js'
+import { entities, events, games, moduleData, type GameRow } from './schema.js'
+
+/** Surový řádek `module_data` (bez validace – tu dělá host podle manifestu modulu) */
+export interface ModuleDataRow {
+  entityId: string | null
+  key: string
+  data: unknown
+  schemaVersion: number
+}
+
+/**
+ * Úložiště modulů v Postgresu (docs/ARCHITECTURE_MODULES.md §4.2, §5): stav modulů kampaně v `games.modules`
+ * a vlastní data modulů v tabulce `module_data`. O manifestech nic neví – klíče a schémata hlídá host.
+ */
+export class ModuleRepository {
+  constructor(
+    private readonly db: Db,
+    /** Řádek hry podle názvu (case-insensitive, v rámci tenanta) – `PostgresProvider.getGameRow` */
+    private readonly findGame: (name: string) => Promise<GameRow | null>,
+  ) {}
+
+  async gameId(name: string): Promise<string> {
+    const row = await this.findGame(name)
+    if (!row) throw new NotFoundError(`Hra „${name}“ neexistuje.`)
+    return row.id
+  }
+
+  /** Stav modulů kampaně; neplatné záznamy se vynechají */
+  async state(name: string): Promise<GameModulesState> {
+    const row = await this.findGame(name)
+    if (!row) throw new NotFoundError(`Hra „${name}“ neexistuje.`)
+    return gameModulesStateFrom(row.modules)
+  }
+
+  /**
+   * Atomicky upraví stav modulů kampaně: `change` dostane platný stav a vrátí změněné záznamy (null = klíč smazat).
+   * Záznamy, které se nemění (i neznámé či neplatné – např. modul dočasně odebraný z kódu), zůstanou beze změny.
+   */
+  async updateModules(name: string, change: (state: GameModulesState) => Record<string, ModuleState | null>): Promise<GameModulesState> {
+    const id = await this.gameId(name)
+    return this.db.transaction(async tx => {
+      const [row] = await tx.select({ modules: games.modules }).from(games).where(eq(games.id, id)).for('update')
+      if (!row) throw new NotFoundError(`Hra „${name}“ neexistuje.`)
+      const raw: Record<string, unknown> = row.modules && typeof row.modules === 'object' && !Array.isArray(row.modules) ? { ...(row.modules as Record<string, unknown>) } : {}
+      const changes = change(gameModulesStateFrom(raw))
+      for (const [moduleId, value] of Object.entries(changes)) {
+        if (value === null) delete raw[moduleId]
+        else raw[moduleId] = value
+      }
+      await tx.update(games).set({ modules: raw }).where(eq(games.id, id))
+      return gameModulesStateFrom(raw)
+    })
+  }
+
+  private target(gameId: string, moduleId: string, key: string, entityId: string | null) {
+    return and(eq(moduleData.gameId, gameId), eq(moduleData.moduleId, moduleId), eq(moduleData.key, key), entityId === null ? isNull(moduleData.entityId) : eq(moduleData.entityId, entityId))
+  }
+
+  async getData(gameId: string, moduleId: string, key: string, entityId: string | null): Promise<ModuleDataRow | null> {
+    const [row] = await this.db
+      .select({ entityId: moduleData.entityId, key: moduleData.key, data: moduleData.data, schemaVersion: moduleData.schemaVersion })
+      .from(moduleData)
+      .where(this.target(gameId, moduleId, key, entityId))
+      .limit(1)
+    return row ?? null
+  }
+
+  async setData(gameId: string, moduleId: string, key: string, entityId: string | null, data: unknown, schemaVersion: number): Promise<void> {
+    // Unikátní index je nad výrazem `coalesce(entity_id, '')` – drizzle `onConflictDoUpdate` na výraz neumí cílit
+    await this.db.execute(sql`
+      insert into module_data (game_id, module_id, entity_id, key, data, schema_version)
+      values (${gameId}, ${moduleId}, ${entityId}, ${key}, ${JSON.stringify(data)}::jsonb, ${schemaVersion})
+      on conflict (game_id, module_id, coalesce(entity_id, ''), key)
+      do update set data = excluded.data, schema_version = excluded.schema_version, updated_at = now()
+    `)
+  }
+
+  async deleteData(gameId: string, moduleId: string, key: string, entityId: string | null): Promise<void> {
+    await this.db.delete(moduleData).where(this.target(gameId, moduleId, key, entityId))
+  }
+
+  /** Řádky s klíčem začínajícím `prefix` (položky kolekce) */
+  async listData(gameId: string, moduleId: string, prefix: string, entityId: string | null): Promise<ModuleDataRow[]> {
+    return this.db
+      .select({ entityId: moduleData.entityId, key: moduleData.key, data: moduleData.data, schemaVersion: moduleData.schemaVersion })
+      .from(moduleData)
+      .where(and(eq(moduleData.gameId, gameId), eq(moduleData.moduleId, moduleId), sql`starts_with(${moduleData.key}, ${prefix})`, entityId === null ? isNull(moduleData.entityId) : eq(moduleData.entityId, entityId)))
+      .orderBy(moduleData.key)
+  }
+
+  /** Hodnota klíče u všech entit, které ji mají */
+  async byEntity(gameId: string, moduleId: string, key: string): Promise<ModuleDataRow[]> {
+    return this.db
+      .select({ entityId: moduleData.entityId, key: moduleData.key, data: moduleData.data, schemaVersion: moduleData.schemaVersion })
+      .from(moduleData)
+      .where(and(eq(moduleData.gameId, gameId), eq(moduleData.moduleId, moduleId), eq(moduleData.key, key), isNotNull(moduleData.entityId)))
+  }
+
+  /** Smaže všechna data modulu v kampani včetně jeho událostí (`module.<id>.*`) */
+  async deleteAll(gameId: string, moduleId: string): Promise<void> {
+    await this.db.transaction(async tx => {
+      await tx.delete(moduleData).where(and(eq(moduleData.gameId, gameId), eq(moduleData.moduleId, moduleId)))
+      await tx.delete(events).where(and(eq(events.gameId, gameId), sql`starts_with(${events.kind}, ${`module.${moduleId}.`})`))
+    })
+  }
+
+  /** Druh entity v kampani; null = entita v kampani není */
+  async entityKind(gameId: string, entityId: string): Promise<EntityKind | null> {
+    const [row] = await this.db.select({ kind: entities.kind }).from(entities).where(and(eq(entities.gameId, gameId), eq(entities.id, entityId))).limit(1)
+    return (row?.kind as EntityKind | undefined) ?? null
+  }
+}

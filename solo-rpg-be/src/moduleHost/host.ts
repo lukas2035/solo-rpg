@@ -1,0 +1,196 @@
+import path from 'node:path'
+import type { GameModulesState, ModuleState, ModuleStateUpdate } from '@solo-rpg/module-sdk'
+import type { ModuleServerContext, ServerModule } from '@solo-rpg/module-sdk/server'
+import type { FastifyBaseLogger as Logger } from 'fastify'
+import type { Config } from '../config.js'
+import { createNarratorPipeline, type NarratorContributor, type NarratorPipeline } from '../narrative/narratorPipeline.js'
+import { newPrefixedId } from '../storage/ids.js'
+import type { ModuleRepository } from '../storage/ModuleRepository.js'
+import { ConflictError, NotFoundError, ValidationError, type StorageProvider } from '../vault/StorageProvider.js'
+import { ModuleData } from './dataStore.js'
+import { createModuleAi } from './moduleAi.js'
+
+const MODULE_ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
+
+export interface ModuleHostDeps {
+  storage: StorageProvider
+  repo: ModuleRepository
+  config: Config
+  log: Logger
+}
+
+/** Registrovaný modul s kontextem, který mu host dává */
+export interface HostedModule {
+  module: ServerModule
+  ctx: ModuleServerContext
+  data: ModuleData
+}
+
+/** Kontrola registru: unikátní kebab-case id, existující `requires`, klíče dat bez „/“, unikátní klíče použití AI */
+export function validateRegistry(modules: readonly ServerModule[]): void {
+  const ids = new Set<string>()
+  for (const { manifest } of modules) {
+    if (!MODULE_ID.test(manifest.id)) throw new Error(`Modul „${manifest.id}“: id musí být kebab-case.`)
+    if (ids.has(manifest.id)) throw new Error(`Modul „${manifest.id}“ je registrovaný dvakrát.`)
+    ids.add(manifest.id)
+  }
+  for (const { manifest } of modules) {
+    for (const required of manifest.requires ?? []) {
+      if (required === manifest.id) throw new Error(`Modul „${manifest.id}“ vyžaduje sám sebe.`)
+      if (!ids.has(required)) throw new Error(`Modul „${manifest.id}“ vyžaduje neexistující modul „${required}“.`)
+    }
+    for (const key of Object.keys(manifest.data ?? {})) {
+      if (!key || key.includes('/')) throw new Error(`Modul „${manifest.id}“: klíč dat „${key}“ nesmí být prázdný ani obsahovat „/“.`)
+    }
+    const usages = new Set<string>()
+    for (const usage of manifest.aiUsages ?? []) {
+      if (usages.has(usage.key)) throw new Error(`Modul „${manifest.id}“: použití AI „${usage.key}“ je deklarované dvakrát.`)
+      usages.add(usage.key)
+    }
+  }
+}
+
+/**
+ * Host modulů na serveru (docs/ARCHITECTURE_MODULES.md §4, §6): drží registr, každému modulu staví kontext,
+ * spravuje stav modulů v kampani a skládá pipeline vypravěče ze zapnutých modulů.
+ */
+export class ModuleHost {
+  private readonly hosted = new Map<string, HostedModule>()
+
+  constructor(
+    modules: readonly ServerModule[],
+    private readonly deps: ModuleHostDeps,
+  ) {
+    validateRegistry(modules)
+    for (const module of modules) {
+      const { manifest } = module
+      const id = manifest.id
+      const log = deps.log.child({ module: id })
+      const data = new ModuleData(manifest, deps.repo, log)
+      const prefix = `module.${id}.`
+      const ctx: ModuleServerContext = {
+        moduleId: id,
+        log,
+        storage: deps.storage,
+        data,
+        settings: <S>(game: string) => this.settingsOf(game, id) as Promise<S>,
+        enabled: (game: string) => this.isEnabled(game, id),
+        events: {
+          append: (game, event) => deps.storage.appendEvent(game, { sceneId: event.sceneId ?? null, kind: prefix + event.kind, payload: event.payload }),
+          list: async (game, query) => {
+            const events = await deps.storage.listEvents(game, { ...query, kinds: query.kinds.map(kind => prefix + kind) })
+            return events.map(e => ({ ...e, kind: e.kind.slice(prefix.length) }))
+          },
+        },
+        ai: createModuleAi(manifest, deps.storage, deps.config),
+        dataDir: path.join(deps.config.dataDir, 'modules', id),
+        newId: newPrefixedId,
+      }
+      this.hosted.set(id, { module, ctx, data })
+    }
+  }
+
+  /** Moduly v pořadí registrace */
+  get modules(): HostedModule[] {
+    return [...this.hosted.values()]
+  }
+
+  /** Jednou při startu BE */
+  async setup(): Promise<void> {
+    for (const { module, ctx } of this.hosted.values()) await module.setup?.(ctx)
+  }
+
+  require(moduleId: string): HostedModule {
+    const hosted = this.hosted.get(moduleId)
+    if (!hosted) throw new NotFoundError(`Modul „${moduleId}“ neexistuje.`)
+    return hosted
+  }
+
+  async isEnabled(game: string, moduleId: string): Promise<boolean> {
+    return (await this.deps.repo.state(game))[moduleId]?.enabled === true
+  }
+
+  /** Nastavení modulu v kampani; chybějící nebo neplatné = výchozí */
+  async settingsOf(game: string, moduleId: string): Promise<unknown> {
+    const { manifest } = this.require(moduleId).module
+    if (!manifest.settings) return undefined
+    const stored = (await this.deps.repo.state(game))[moduleId]?.settings
+    if (stored === undefined) return manifest.settings.defaults
+    const parsed = manifest.settings.schema.safeParse(stored)
+    if (!parsed.success) {
+      this.deps.log.warn(`[moduly] ${moduleId}: uložené nastavení neodpovídá schématu – platí výchozí.`)
+      return manifest.settings.defaults
+    }
+    return parsed.data
+  }
+
+  /**
+   * Zapnutí / vypnutí / nastavení modulu v kampani. Zapnutí zapne i moduly z `requires` (tranzitivně);
+   * lifecycle hooky se volají po zápisu a jejich chyby se jen zalogují.
+   */
+  async update(game: string, moduleId: string, update: ModuleStateUpdate): Promise<GameModulesState> {
+    const { manifest } = this.require(moduleId).module
+    let settings: unknown
+    if (update.settings !== undefined) {
+      if (!manifest.settings) throw new ValidationError(`Modul „${manifest.name}“ nemá nastavení.`)
+      const parsed = manifest.settings.schema.safeParse(update.settings)
+      if (!parsed.success) throw new ValidationError(`Nastavení modulu „${manifest.name}“ je neplatné: ${parsed.error.issues.map(i => `${i.path.join('.') || '(kořen)'}: ${i.message}`).join('; ')}`)
+      settings = parsed.data
+    }
+
+    const toggled: { id: string; enabled: boolean }[] = []
+    const next = await this.deps.repo.updateModules(game, state => {
+      const changes: Record<string, ModuleState> = {}
+      const current = (id: string): ModuleState => changes[id] ?? state[id] ?? { enabled: false, settings: undefined }
+      const setEnabled = (id: string, enabled: boolean) => {
+        if (current(id).enabled !== enabled) toggled.push({ id, enabled })
+        changes[id] = { ...current(id), enabled }
+      }
+      if (settings !== undefined) changes[moduleId] = { ...current(moduleId), settings }
+      if (update.enabled === false) setEnabled(moduleId, false)
+      if (update.enabled === true) {
+        const visit = (id: string, seen: Set<string>) => {
+          if (seen.has(id)) return
+          seen.add(id)
+          setEnabled(id, true)
+          for (const required of this.hosted.get(id)?.module.manifest.requires ?? []) visit(required, seen)
+        }
+        visit(moduleId, new Set())
+      }
+      return changes
+    })
+
+    for (const { id, enabled } of toggled) {
+      const { module } = this.require(id)
+      const hook = enabled ? module.lifecycle?.onEnabled : module.lifecycle?.onDisabled
+      if (!hook) continue
+      try {
+        await hook.call(module.lifecycle, game)
+      } catch (error) {
+        this.deps.log.warn(`[moduly] ${id}.${enabled ? 'onEnabled' : 'onDisabled'} selhal: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    return next
+  }
+
+  /** „Smazat data modulu“ – jen u vypnutého modulu: data, události modulu i jeho nastavení */
+  async deleteData(game: string, moduleId: string): Promise<GameModulesState> {
+    const { manifest } = this.require(moduleId).module
+    if (await this.isEnabled(game, moduleId)) throw new ConflictError(`Modul „${manifest.name}“ je zapnutý – data jde smazat jen u vypnutého modulu.`)
+    await this.deps.repo.deleteAll(await this.deps.repo.gameId(game), moduleId)
+    return this.deps.repo.updateModules(game, () => ({ [moduleId]: null }))
+  }
+
+  /** Přispěvatelé do vypravěče: vnitřní (jádro) a pak zapnuté moduly kampaně v pořadí registrace */
+  async narratorContributors(game: string, internal: readonly NarratorContributor[] = []): Promise<NarratorContributor[]> {
+    const withHooks = this.modules.filter(m => m.module.narrator)
+    if (!withHooks.length) return [...internal]
+    const state = await this.deps.repo.state(game)
+    const modules = withHooks.filter(m => state[m.module.manifest.id]?.enabled === true).map(m => ({ id: m.module.manifest.id, hooks: m.module.narrator! }))
+    return [...internal, ...modules]
+  }
+
+  narratorPipeline(internal: readonly NarratorContributor[] = []): NarratorPipeline {
+    return createNarratorPipeline(game => this.narratorContributors(game, internal), this.deps.log)
+  }
+}

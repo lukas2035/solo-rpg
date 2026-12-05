@@ -14,6 +14,9 @@ import { openDatabase } from './storage/db.js'
 import { FsAssetStore } from './storage/AssetStore.js'
 import { PostgresProvider } from './storage/PostgresProvider.js'
 import { ObsidianExporter } from './storage/ObsidianExporter.js'
+import { ModuleRepository } from './storage/ModuleRepository.js'
+import { ModuleHost } from './moduleHost/host.js'
+import { SERVER_MODULES } from '@solo-rpg/modules/server'
 
 const config = loadConfig()
 
@@ -39,7 +42,11 @@ app.get('/api/health', async () => ({ ok: true, vaultPath: vault.path }))
 // Nastavení vzhledu FE z .env
 app.get('/api/ui-config', async (): Promise<UiConfig> => config.ui)
 
-await registerGameRoutes(app, vault, config, exporter)
+// Moduly (docs/ARCHITECTURE_MODULES.md): registr z `modules/server.ts`, stav a data v Postgresu
+const modules = new ModuleHost(SERVER_MODULES, { storage, repo: new ModuleRepository(database.db, name => storage.getGameRow(name)), config, log: app.log })
+await modules.setup()
+
+await registerGameRoutes(app, vault, config, exporter, modules)
 await registerVaultRoutes(app, vault, { storage, assetStore })
 await registerAiRoutes(app, config, aiRequestLog)
 

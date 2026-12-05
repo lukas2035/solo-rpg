@@ -1,6 +1,12 @@
 /** Serverová část kontraktu modulů (docs/ARCHITECTURE_MODULES.md §6, §7) */
 import type { AiSuggestion, GameDetail, SceneMeta, StoryEntry } from '@solo-rpg/shared'
+import type { FastifyBaseLogger, FastifyInstance } from 'fastify'
+import type { ChatMessage, ChatResult } from './ai.js'
 import type { ModuleManifest } from './index.js'
+import type { GameEvent, StorageProvider } from './storage.js'
+
+export { AiError, type ChatMessage, type ChatResult, type ChatUsage } from './ai.js'
+export { ConflictError, NotFoundError, ValidationError, type AssetInput, type GameEvent, type GameEventInput, type StorageProvider } from './storage.js'
 
 /**
  * Hooky AI vypravěče (§6.3). Seznam musí odpovídat dokumentu – hlídá `scripts/check-module-boundaries.mjs`.
@@ -46,6 +52,69 @@ export type NarratorPromptSlot = 'context' | 'direction'
 
 export interface ServerModule {
   manifest: ModuleManifest
+  /** Jednou při startu BE – modul si z kontextu postaví své služby */
+  setup?(ctx: ModuleServerContext): void | Promise<void>
+  /** Vlastní routy; `app` je zapouzdřená instance s prefixem `/api/games/:game/modules/<id>` */
+  routes?(app: FastifyInstance, ctx: ModuleServerContext): void
+  /** Hooky do pipeline AI vypravěče hraných scén (§6.3) */
+  narrator?: NarratorHooks
+  lifecycle?: {
+    onEnabled?(game: string): Promise<void>
+    onDisabled?(game: string): Promise<void>
+  }
 }
 
 export const defineServerModule = (module: ServerModule) => module
+
+/** Co modul od hostu dostane (§6.2) */
+export interface ModuleServerContext {
+  moduleId: string
+  log: FastifyBaseLogger
+  /** Celé úložiště kampaně – čtení i zápis všeho, co umí jádro (postavy, scény, repliky, nitě, questy, …) */
+  storage: StorageProvider
+  /** Vlastní data modulu (§5.3) */
+  data: ModuleDataStore
+  /** Nastavení modulu v kampani (zvalidované, s výchozími hodnotami) */
+  settings<S>(game: string): Promise<S>
+  /** Je modul v kampani zapnutý? (routy to hlídá host sám; hodí se uvnitř služeb) */
+  enabled(game: string): Promise<boolean>
+  events: {
+    /** `kind` bez prefixu – host doplní `module.<id>.` */
+    append(game: string, event: { sceneId?: string; kind: string; payload: unknown }): Promise<void>
+    /** `kinds` bez prefixu; vrácené události mají `kind` také bez něj */
+    list(game: string, query: { kinds: string[]; sceneId?: string; limit?: number }): Promise<GameEvent[]>
+  }
+  ai: ModuleAi
+  /** `DATA_DIR/modules/<id>/` – uživatelské soubory modulu mimo kampaň */
+  dataDir: string
+  newId(prefix: string): string
+}
+
+/**
+ * Vlastní data modulu (§5.3). `key` musí být deklarovaný v `manifest.data`; čtení projde migracemi a Zod schématem
+ * ze specifikace – data, která neprojdou, se berou jako neexistující (a zalogují se).
+ */
+export interface ModuleDataStore {
+  get<T>(game: string, key: string, entityId?: string): Promise<T | null>
+  set<T>(game: string, key: string, value: T, entityId?: string): Promise<void>
+  delete(game: string, key: string, entityId?: string): Promise<void>
+  /** Položky kolekce (`key` = název kolekce) */
+  list<T>(game: string, collection: string, entityId?: string): Promise<{ id: string; data: T }[]>
+  /** Hodnota klíče u všech entit, které ji mají (D&D: listy všech postav) */
+  byEntity<T>(game: string, key: string): Promise<Record<string, T>>
+}
+
+export interface ModuleAiOptions {
+  maxTokens?: number
+  temperature?: number
+  /** Název scény do historie AI požadavků */
+  scene?: string
+}
+
+/** AI pro moduly (§7); `usage` = klíč použití z `manifest.aiUsages` */
+export interface ModuleAi {
+  /** Zavolá AI přiřazenou použití `usage` modulu; chybí‑li klíč providera → AiError 503 se stejnou hláškou jako jádro */
+  chat(game: string, usage: string, messages: ChatMessage[], options?: ModuleAiOptions): Promise<string>
+  /** Varianta s převodem odpovědi – když `process` vyhodí, odpověď se uloží do historie jako nepoužitelná (jako `chatCompletionWith`) */
+  chatWith<T>(game: string, usage: string, messages: ChatMessage[], process: (result: ChatResult) => T | Promise<T>, options?: ModuleAiOptions): Promise<T>
+}

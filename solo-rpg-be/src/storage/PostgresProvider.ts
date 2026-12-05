@@ -37,7 +37,7 @@ import type {
   StoryThread,
   ThreadInput,
 } from '@solo-rpg/shared'
-import { campaignPreferencesFrom, DEFAULT_PROSE_BACKGROUND, defaultGameAiConfig, GameAiConfigSchema, upgradeGameAiConfig, validateGameAiConfig, fullName, isRemoteImage, isValidGameName, PROSE_FONT_LIGHT, ProseFontPresetSchema, proseImageRefs, proseSoundRefs, PulseOverrideSchema, remapProseImages, RulesSystemSchema, SessionDraftSchema, SOUND_KINDS, SoundKindSchema, updateProseSounds } from '@solo-rpg/shared'
+import { campaignPreferencesFrom, DEFAULT_PROSE_BACKGROUND, defaultGameAiConfig, GameAiConfigSchema, gameModulesStateFrom, pruneModuleUsage, upgradeGameAiConfig, validateGameAiConfig, fullName, isRemoteImage, isValidGameName, PROSE_FONT_LIGHT, ProseFontPresetSchema, proseImageRefs, proseSoundRefs, PulseOverrideSchema, remapProseImages, RulesSystemSchema, SessionDraftSchema, SOUND_KINDS, SoundKindSchema, updateProseSounds } from '@solo-rpg/shared'
 import { ConflictError, NotFoundError, ValidationError, type AssetInput, type GameEvent, type GameEventInput, type StorageProvider } from '../vault/StorageProvider.js'
 import { audioExtension, audioMimeType, imageExtension, safeFileName } from '../vault/fsUtils.js'
 import { assetKey, sha256, type AssetStore } from './AssetStore.js'
@@ -832,6 +832,7 @@ export class PostgresProvider implements StorageProvider {
       narratorName: g.narratorName,
       proseFonts: z.array(ProseFontPresetSchema).catch([]).parse(g.proseFonts),
       preferences: campaignPreferencesFrom(g.preferences),
+      modules: gameModulesStateFrom(g.modules),
     }
   }
 
@@ -1798,15 +1799,19 @@ export class PostgresProvider implements StorageProvider {
   async getGameAi(name: string): Promise<GameAiConfig> {
     const game = await this.requireGameRow(this.db, name)
     const parsed = GameAiConfigSchema.safeParse(upgradeGameAiConfig(game.aiConfig))
-    return parsed.success && validateGameAiConfig(parsed.data) === null ? parsed.data : defaultGameAiConfig()
+    if (!parsed.success) return defaultGameAiConfig()
+    const config = pruneModuleUsage(parsed.data)
+    return validateGameAiConfig(config) === null ? config : defaultGameAiConfig()
   }
 
+  /** Přiřazení použití modulů k neexistující AI se tiše zahodí (docs/ARCHITECTURE_MODULES.md §7) */
   async saveGameAi(name: string, config: GameAiConfig): Promise<GameAiConfig> {
     const game = await this.requireGameRow(this.db, name)
-    const problem = validateGameAiConfig(config)
+    const pruned = pruneModuleUsage(config)
+    const problem = validateGameAiConfig(pruned)
     if (problem) throw new ValidationError(problem)
-    await this.db.update(games).set({ aiConfig: config }).where(eq(games.id, game.id))
-    return config
+    await this.db.update(games).set({ aiConfig: pruned }).where(eq(games.id, game.id))
+    return pruned
   }
 
   async saveSessionDraft(name: string, draft: SessionDraft | null): Promise<void> {

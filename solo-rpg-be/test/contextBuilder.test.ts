@@ -40,7 +40,7 @@ function campaign(): GameDetail {
     setup: {
       characters: [character('chr_klara', 'Klára Nováková'), character('chr_julia', 'Julia Kreuzová'), character('chr_marek', 'Marek Horák', 'Starý přítel Kláry.')],
       narrators: [narrator],
-      backgroundImage: null, rules: '', rulesSystem: 'none', pulseOverride: { tension: null, phase: null }, narratorName: '', proseFonts: [], preferences: DEFAULT_CAMPAIGN_PREFERENCES,
+      backgroundImage: null, rules: '', rulesSystem: 'none', pulseOverride: { tension: null, phase: null }, narratorName: '', proseFonts: [], preferences: DEFAULT_CAMPAIGN_PREFERENCES, modules: {},
     },
     scenes: [
       scene({ id: 'scn_1', title: 'Úvod', order: 1, summary: 'Klára přijela do Prahy.' }),
