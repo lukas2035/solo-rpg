@@ -22,5 +22,9 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"]
+  "include": [
+    "src",
+    "../modules/manifests.ts", "../modules/client.ts",
+    "../modules/*/manifest.ts", "../modules/*/shared", "../modules/*/client"
+  ]
 }

@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises'
-import { campaignNarratorName, type NarrativeBrief, type StoryEntry } from '@solo-rpg/shared'
+import { campaignNarratorName, type Character, type DirectorEvent, type GameDetail, type NarrativeBrief, type Narrator, type SceneMeta, type StoryEntry } from '@solo-rpg/shared'
 import type { FastifyBaseLogger as Logger } from 'fastify'
 import type { Config } from '../config.js'
 import { buildBriefSection } from '../director/briefPrompt.js'
@@ -11,11 +11,76 @@ import { describeAi, requireGameAi } from './gameAi.js'
 import { AiError, chatCompletionWith } from './provider.js'
 import { buildMessages, parseAiReply, previousNarratorNames } from './scenePrompt.js'
 import { buildRulesSection } from './rulesPrompt.js'
+import type { ChatMessage } from './types.js'
 
 export interface SceneReplyDraft {
   entries: StoryEntry[]
   raw: string
   context: SceneContext
+}
+
+/** Vše načtené, z čeho se skládá požadavek na AI vypravěče scény */
+export interface SceneReplyPromptInput {
+  detail: GameDetail
+  scene: SceneMeta
+  narrator: Narrator
+  entries: StoryEntry[]
+  defaultPrompt: string
+  /** Sekce o kostkách a pravidlech (`rulesPrompt.ts`); prázdná = bez ní */
+  rulesPrompt: string
+  rejectedReasons: string[]
+  brief: NarrativeBrief | null
+  /** Probíhající událost Režie, do které brief patří (jen u briefu s `eventId`) */
+  event: DirectorEvent | null
+  userPrompt: string
+  budget: { contextTokens: number; transcriptTokens: number }
+  /** Čas pro výběr kontextu kampaně (testy); výchozí = teď */
+  now?: number
+}
+
+export interface SceneReplyPrompt {
+  messages: ChatMessage[]
+  context: SceneContext
+  /** Postavy scény (hráčské i hrané AI) */
+  inScene: Character[]
+  playerCharacters: Character[]
+  aiCharacters: Character[]
+  narratorName: string
+  /** Brief, který se do promptu skutečně dostal (jen v pokročilém režimu) */
+  activeBrief: NarrativeBrief | null
+}
+
+/** Sestaví zprávy pro AI vypravěče scény – čistá funkce bez volání AI a úložiště */
+export function buildSceneReplyPrompt(input: SceneReplyPromptInput): SceneReplyPrompt {
+  const { detail, scene, narrator, entries, userPrompt } = input
+  // Vůči AI vystupuje vypravěč vždy pod jednotným názvem kampaně
+  const narratorName = campaignNarratorName(detail.setup.narratorName)
+
+  const inScene = detail.setup.characters.filter(c => scene.characters.includes(c.name))
+  const aiSet = new Set(scene.aiCharacters)
+  const aiCharacters = inScene.filter(c => aiSet.has(c.name))
+  const playerCharacters = inScene.filter(c => !aiSet.has(c.name))
+
+  const advanced = scene.aiMode === 'advanced'
+  // Základní režim: žádný kontext kampaně ani Režie – jen vypravěč, postavy, scéna a její průběh
+  const context: SceneContext = advanced ? buildSceneContext(detail, scene, { budgetTokens: input.budget.contextTokens, now: input.now }) : { sections: [], included: [], dropped: 0, tokensUsed: 0 }
+  const activeBrief = advanced ? input.brief : null
+  const messages = buildMessages({
+    defaultPrompt: input.defaultPrompt,
+    rulesPrompt: input.rulesPrompt,
+    narrator,
+    narratorName,
+    scene,
+    playerCharacters,
+    aiCharacters,
+    entries,
+    contextSections: context.sections,
+    rejectedReasons: input.rejectedReasons,
+    briefSection: activeBrief ? buildBriefSection(activeBrief, detail, input.event) : undefined,
+    transcriptBudgetTokens: input.budget.transcriptTokens,
+    userPrompt,
+  })
+  return { messages, context, inScene, playerCharacters, aiCharacters, narratorName, activeBrief }
 }
 
 /**
@@ -45,13 +110,6 @@ export async function draftSceneReply(
 
   const narrator = detail.setup.narrators.find(n => n.name === scene.narrator) ?? null
   if (!narrator) throw new AiError(400, 'Scéna nemá vypravěče – vyber ho přes 🎭.')
-  // Vůči AI vystupuje vypravěč vždy pod jednotným názvem kampaně
-  const narratorName = campaignNarratorName(detail.setup.narratorName)
-
-  const inScene = detail.setup.characters.filter(c => scene.characters.includes(c.name))
-  const aiSet = new Set(scene.aiCharacters)
-  const aiCharacters = inScene.filter(c => aiSet.has(c.name))
-  const playerCharacters = inScene.filter(c => !aiSet.has(c.name))
 
   const entries = (await storage.getSceneEntries(gameName, sceneId)) ?? []
 
@@ -62,26 +120,20 @@ export async function draftSceneReply(
     throw new AiError(500, `Soubor s výchozím promptem nenalezen: ${config.ai.promptPath}`)
   }
 
-  const advanced = scene.aiMode === 'advanced'
-  // Základní režim: žádný kontext kampaně ani Režie – jen vypravěč, postavy, scéna a její průběh
-  const context: SceneContext = advanced ? buildSceneContext(detail, scene, { budgetTokens: config.ai.contextTokens }) : { sections: [], included: [], dropped: 0, tokensUsed: 0 }
-  const activeBrief = advanced ? brief : null
   // Beat uvnitř probíhající události: AI dostane i její dosavadní průběh
-  const event = activeBrief?.eventId ? ((await storage.getSceneDirector(gameName, sceneId))?.event ?? null) : null
-  const messages = buildMessages({
+  const event = scene.aiMode === 'advanced' && brief?.eventId ? ((await storage.getSceneDirector(gameName, sceneId))?.event ?? null) : null
+  const { messages, context, inScene, playerCharacters, aiCharacters, narratorName, activeBrief } = buildSceneReplyPrompt({
+    detail,
+    scene,
+    narrator,
+    entries,
     defaultPrompt,
     rulesPrompt: scene.rulesInAi ? await buildRulesSection(config, detail.setup) : '',
-    narrator,
-    narratorName,
-    scene,
-    playerCharacters,
-    aiCharacters,
-    entries,
-    contextSections: context.sections,
     rejectedReasons,
-    briefSection: activeBrief ? buildBriefSection(activeBrief, detail, event) : undefined,
-    transcriptBudgetTokens: config.ai.transcriptTokens,
+    brief,
+    event,
     userPrompt,
+    budget: { contextTokens: config.ai.contextTokens, transcriptTokens: config.ai.transcriptTokens },
   })
   if (config.ai.debug) {
     const dump = messages.map(m => `───── ${m.role.toUpperCase()} ─────\n${m.content}`).join('\n\n')

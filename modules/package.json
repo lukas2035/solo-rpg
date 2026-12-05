@@ -1,0 +1,31 @@
+{
+  "name": "@solo-rpg/modules",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    "./manifests": {
+      "types": "./manifests.ts",
+      "default": "./manifests.ts"
+    },
+    "./server": {
+      "types": "./server.ts",
+      "default": "./server.ts"
+    },
+    "./client": {
+      "types": "./client.ts",
+      "default": "./client.ts"
+    }
+  },
+  "dependencies": {
+    "@solo-rpg/module-sdk": "*",
+    "@solo-rpg/shared": "*",
+    "react": "^19.2.8",
+    "zod": "^4.1.5"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.17",
+    "fastify": "^5.3.2",
+    "vitest": "^5.0.3"
+  }
+}

@@ -1,4 +1,7 @@
 @import 'tailwindcss';
+/* Tailwind sám prohledává jen solo-rpg-fe – třídy používají i moduly a sdílené UI prvky SDK */
+@source "../../modules";
+@source "../../packages/module-sdk";
 
 :root {
   --text: #6b6375;

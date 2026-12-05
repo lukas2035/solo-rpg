@@ -123,20 +123,25 @@ Stejně se zapojí i `module-sdk` a `modules` – `exports` ukazují na `.ts` so
 - `modules/package.json`: závislosti `@solo-rpg/shared`, `@solo-rpg/module-sdk`, `zod`, `react` (+ typy `fastify`
   jako dev) – aby npm zaručilo, že se z `modules/` dají rozřešit.
 - Typová kontrola: serverové části pod konfigurací BE (`solo-rpg-be/tsconfig.json` → `include` rozšířit o
-  `../modules/*.ts`, `../modules/*/manifest.ts`, `../modules/*/shared`, `../modules/*/server`, `../modules/*/test`),
+  `../modules/manifests.ts`, `../modules/server.ts`, `../modules/*/manifest.ts`, `../modules/*/shared`,
+  `../modules/*/server`, `../modules/*/test`; ne `../modules/*.ts`, to by do BE zatáhlo `client.ts` a s ním `.tsx`),
   klientské pod konfigurací FE (`tsconfig.app.json` → `../modules/*/manifest.ts`, `…/shared`, `…/client`,
   `../modules/client.ts`, `../modules/manifests.ts`). `shared/` a `manifest.ts` se tedy kontrolují dvakrát (Node i DOM)
   – správně, musí být izomorfní.
 - **Ověřeno spikem (5. 12. 2026):** soubor v `modules/<x>/server/` importující `zod`, `@solo-rpg/shared` a typy
   `fastify` jde spustit přes `tsx` z `solo-rpg-be` a projde `tsc` s rozšířeným `include`; soubor `.tsx`
   v `modules/<x>/client/` importující `react` a `@solo-rpg/shared` projde `tsc` s konfigurací FE.
-- **Neověřeno – ověřit jako první krok implementace:**
-  1. Tailwind 4 (`@import 'tailwindcss'` v `solo-rpg-fe/src/index.css`) nevidí třídy mimo `solo-rpg-fe` → přidat
-     `@source "../../modules";` a `@source "../../packages/module-sdk";`.
-  2. Vite dev server a soubory mimo `solo-rpg-fe` (workspace root by měl být povolen automaticky; jinak `server.fs.allow`).
-  3. Vitest v BE: `include` rozšířit o testy v `../modules/*/test/`. Kdyby glob mimo root nešel, náhradní řešení:
-     testy modulu v `solo-rpg-be/test/modules/<id>/` (jediná povolená výjimka z „vše v jedné složce“).
-  4. `oxlint` spouštět i nad `modules/` a `packages/module-sdk/`.
+- `module-sdk` má vlastní `tsconfig.json` a krok `build` (`tsc --noEmit`), zapojený do kořenového `npm run build`.
+- **Ověřeno sondou (fáze 0, dočasný modul `modules/_probe`, poté smazán):**
+  1. Tailwind 4 třídy mimo `solo-rpg-fe` opravdu nevidí (třída ze sondy v CSS chyběla). Řešení je v
+     `solo-rpg-fe/src/index.css`: `@source "../../modules";` a `@source "../../packages/module-sdk";` – pak se třída
+     objeví v produkčním buildu i na dev serveru.
+  2. Vite (build i dev server) soubory z `modules/` a `packages/module-sdk/` načte bez `server.fs.allow` (servíruje je
+     přes `/@fs/…`, React zůstává jeden – z `node_modules/.vite/deps`).
+  3. Vitest v BE: `include: ['test/**/*.test.ts', '../modules/*/test/**/*.test.ts']` funguje – testy modulů leží
+     u modulů a běží v `npm.cmd run test -w solo-rpg-be`. Typově je kontroluje BE `tsc` (díky `include` výše).
+  4. `oxlint` z kořene: `oxlint -c solo-rpg-fe/.oxlintrc.json modules packages/module-sdk` (cesty s `..` oxlint
+     odmítá, proto se nespouští z `solo-rpg-fe`). Je součástí kořenového `npm run lint`.
 
 ### 3.4 Pravidla importů (hlídá `scripts/check-module-boundaries.mjs`, součást `npm run lint`)
 1. Soubor v `modules/<id>/` smí importovat jen: vlastní složku, `@solo-rpg/shared`, `@solo-rpg/module-sdk[/server|/client|/ui]`

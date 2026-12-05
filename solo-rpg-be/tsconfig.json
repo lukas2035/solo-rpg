@@ -13,5 +13,9 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "scripts", "test", "drizzle.config.ts", "vitest.config.ts"]
+  "include": [
+    "src", "scripts", "test", "drizzle.config.ts", "vitest.config.ts",
+    "../modules/manifests.ts", "../modules/server.ts",
+    "../modules/*/manifest.ts", "../modules/*/shared", "../modules/*/server", "../modules/*/test"
+  ]
 }

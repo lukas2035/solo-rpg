@@ -4,6 +4,8 @@
   "version": "0.1.0",
   "workspaces": [
     "packages/shared",
+    "packages/module-sdk",
+    "modules",
     "solo-rpg-be",
     "solo-rpg-fe"
   ],
@@ -15,8 +17,8 @@
     "backup": "powershell -ExecutionPolicy Bypass -File scripts/backup.ps1",
     "dev:be": "npm run dev -w solo-rpg-be",
     "dev:fe": "npm run dev -w solo-rpg-fe",
-    "build": "npm run build -w @solo-rpg/shared && npm run build -w solo-rpg-be && npm run build -w solo-rpg-fe",
-    "lint": "npm run lint -w solo-rpg-fe"
+    "build": "npm run build -w @solo-rpg/shared && npm run build -w @solo-rpg/module-sdk && npm run build -w solo-rpg-be && npm run build -w solo-rpg-fe",
+    "lint": "npm run lint -w solo-rpg-fe && oxlint -c solo-rpg-fe/.oxlintrc.json modules packages/module-sdk && node scripts/check-module-boundaries.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
