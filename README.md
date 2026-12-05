@@ -32,7 +32,7 @@ Užitečné příkazy:
 npm run db:up / db:down                      # jen databáze
 npm run import:vault -w solo-rpg-be -- --vault D:\cesta\k\vaultu [--game "Název"] [--replace]   # import her z Obsidian vaultu (v1)
 npm run db:generate -w solo-rpg-be           # nová SQL migrace po změně src/storage/schema.ts (aplikuje se při startu)
-npm test -w solo-rpg-be                      # integrační testy nad běžící DB
+npm test -w solo-rpg-be                      # integrační testy nad samostatnou DB solo_rpg_test (založí se sama)
 npm run backup -- -Target D:\OneDrive\SoloRPG   # pg_dump + zip obrázků do dvou souborů
 ```
 

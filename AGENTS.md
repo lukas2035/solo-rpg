@@ -34,7 +34,7 @@ obsah knih nekopíruj do repozitáře.
 | Účel | Příkaz (z kořene repa) |
 |---|---|
 | Typová kontrola všeho | `npm.cmd run build` |
-| Testy BE (potřebují běžící Postgres) | `npm.cmd run db:up` ; `npm.cmd run test -w solo-rpg-be` |
+| Testy BE (potřebují běžící Postgres; vlastní DB `solo_rpg_test`, ne data hráče) | `npm.cmd run db:up` ; `npm.cmd run test -w solo-rpg-be` |
 | Lint | `npm.cmd run lint` |
 | Vývojový běh (Docker + BE + FE) | `npm.cmd run dev` |
 | Migrace schématu DB | `npm.cmd run db:generate -w solo-rpg-be` |

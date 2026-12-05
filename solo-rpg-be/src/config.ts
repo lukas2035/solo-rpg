@@ -2,6 +2,7 @@ import path from 'node:path'
 import type { CorrectionMode } from '@solo-rpg/shared'
 import { AI_PROVIDER_DEFS, AI_PROVIDER_IDS } from './ai/registry.js'
 import type { AiProvider } from './ai/types.js'
+import { DEFAULT_DATABASE_URL } from './databaseUrl.js'
 
 /** Připojení jednoho providera: klíč z `.env` a model předvyplněný u nové AI s tímto providerem */
 export interface AiProviderConfig {
@@ -62,7 +63,7 @@ export interface Config {
 
 export function loadConfig(): Config {
   const vaultPath = path.resolve(process.cwd(), process.env.VAULT_PATH ?? '../vault')
-  const databaseUrl = process.env.DATABASE_URL?.trim() || 'postgres://solo:solo@localhost:5432/solo_rpg'
+  const databaseUrl = process.env.DATABASE_URL?.trim() || DEFAULT_DATABASE_URL
   const dataDir = path.resolve(process.cwd(), process.env.DATA_DIR ?? '../data')
   const port = Number(process.env.PORT ?? 3001)
   if (!Number.isInteger(port) || port <= 0) {
