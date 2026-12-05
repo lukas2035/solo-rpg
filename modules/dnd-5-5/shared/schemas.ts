@@ -119,3 +119,13 @@ export const MonsterProblemSchema = z.object({
   message: z.string(),
 })
 export type MonsterProblem = z.infer<typeof MonsterProblemSchema>
+
+/** Odpověď `GET /monsters` a `POST /monsters/reload` */
+export interface MonstersResponse {
+  /** Absolutní cesta ke složce se soubory (pro hlášku „prázdná složka“) */
+  folder: string
+  /** Načtené soubory `*.json` podle abecedy */
+  files: string[]
+  monsters: Monster[]
+  problems: MonsterProblem[]
+}

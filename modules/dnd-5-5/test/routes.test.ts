@@ -161,3 +161,12 @@ describe('modul dnd-5-5: přidání a vrácení XP', () => {
     expect(await xpOf('Klára')).toBe(25)
   })
 })
+
+describe('modul dnd-5-5: routy nestvůr', () => {
+  it('GET /monsters i POST /monsters/reload vrací katalog ze složky modulu', async () => {
+    const res = await app.inject({ method: 'GET', url: `${base()}/monsters` })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ folder: path.join(tmp, 'modules', MODULE_ID, 'monsters'), files: [], monsters: [], problems: [] })
+    expect((await app.inject({ method: 'POST', url: `${base()}/monsters/reload` })).statusCode).toBe(200)
+  })
+})

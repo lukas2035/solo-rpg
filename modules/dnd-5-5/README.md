@@ -11,11 +11,15 @@ Modul nic neposílá AI ani nemění texty kampaně. Zapíná se per kampaň (ok
   právě když má list. List se maže spolu s postavou.
 - **Historie XP** (`xp-log/<id>`, kolekce): kdo kolik dostal, druh (`character`/`party`/`encounter`), poznámka,
   `revertedAt`. Jména postav se ukládají, takže historie přežije smazání postavy.
-- **Encounter** a **zásoby** (fáze 4 a 5 zadání).
+- **Encounter** (`encounter`, kampaň): položky se snímkem jména, CR, XP a zdroje nestvůry, takže přežijí změnu
+  souborů. Vlastní položka nemá CR ani zdroj.
+- **Zásoby** (fáze 5 zadání).
 
 ## Rozšiřující body
 Server (`server/`):
 - routy pod `/api/games/:game/modules/dnd-5-5`:
+  - `GET /monsters`, `POST /monsters/reload` – nestvůry ze všech `*.json` ve složce `DATA_DIR/modules/dnd-5-5/monsters/`
+    a seznam problémů; cache podle času změny souborů. Složku i `README.txt` s formátem založí první načtení;
   - `POST /xp/grant` – přidá XP postavě nebo družině (každé aktivní `floor(total / počet)`) a zapíše záznam historie;
   - `POST /xp/revert/:logId` – odečte přesně to, co záznam přidal, a označí ho jako vrácený (podruhé 409);
   - v režimu milestone obě vrací 400.
@@ -25,6 +29,8 @@ Server (`server/`):
 Klient (`client/`):
 - `Provider` (`PartyProvider`) – listy postav, historie XP a operace nad nimi; po načtení kampaně se znovu načte;
 - panel **Družina** (🛡️) – aktivní a pasivní postavy, přidání XP, zvýšení úrovně, historie s „Vrátit“;
+- panel **Encounter** (⚔️) – výběr nestvůr (hledání, filtr zdroje a CR, vlastní položka), obtížnost vůči aktivním
+  postavám, „Rozdat XP družině“ (zapíše `kind: 'encounter'` a encounter vyprázdní);
 - slot `entity.form` – sekce „Spravovat v modulu D&D 5.5“ v dialogu postavy, ukládá se přes `useFormSubmit`.
 
 ## Data nestvůr

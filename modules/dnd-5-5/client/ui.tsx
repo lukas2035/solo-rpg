@@ -12,6 +12,16 @@ export function Portrait({ character, size = 'w-10 h-10' }: { character: Charact
   )
 }
 
+/** Značka zdroje nestvůry (`MM`); bez značky plný název. Plný název je vždy v tooltipu */
+export function SourceTag({ source, tag }: { source: string | null; tag: string | null }) {
+  if (!source) return null
+  return (
+    <span title={source} className="inline-block max-w-[10rem] truncate align-middle px-1 rounded border border-[var(--accent)]/40 text-[10px] leading-4 font-semibold text-[var(--accent)]">
+      {tag ?? source}
+    </span>
+  )
+}
+
 /** Pruh postupu 0–1 */
 export function ProgressBar({ value, highlight = false }: { value: number; highlight?: boolean }) {
   const percent = Math.round(Math.min(1, Math.max(0, value)) * 100)
