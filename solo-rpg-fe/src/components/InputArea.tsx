@@ -1,5 +1,6 @@
 ﻿import { useEffect, useRef, useState } from 'react'
 import { ALTGR_CLEANUP_WINDOW_MS, stripDeadKey } from '../utils/deadKeys'
+import ModuleSlot from '../moduleHost/ModuleSlot'
 
 interface Character {
   id: string
@@ -12,6 +13,8 @@ interface Character {
 }
 
 interface InputAreaProps {
+  /** Aktuální scéna (pro sloty modulů); null = žádná */
+  sceneId: string | null
   characters: Character[]
   /** Zobrazit u jmen pořadové číslo pro přepínání klávesnicí (drženo Ctrl/Alt) */
   showShortcutNumbers?: boolean
@@ -47,7 +50,7 @@ interface InputAreaProps {
   correctionBusy?: boolean
 }
 
-export default function InputArea({ characters, showShortcutNumbers, onAddEntry, darkBackground = false, onDarkBackgroundChange, onOpenBackground, onInsertBackground, onToggleInteractive, interactive = false, narratorName, onCreateNarrator, onGenerateAi, onPromptAi, aiBusy = false, onToggleDirector, directorOpen = false, briefPending = false, onCorrectScene, correctionBusy = false }: InputAreaProps) {
+export default function InputArea({ sceneId, characters, showShortcutNumbers, onAddEntry, darkBackground = false, onDarkBackgroundChange, onOpenBackground, onInsertBackground, onToggleInteractive, interactive = false, narratorName, onCreateNarrator, onGenerateAi, onPromptAi, aiBusy = false, onToggleDirector, directorOpen = false, briefPending = false, onCorrectScene, correctionBusy = false }: InputAreaProps) {
   const [text, setText] = useState('')
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null)
   const [quoteMode, setQuoteMode] = useState(false)
@@ -266,6 +269,7 @@ export default function InputArea({ characters, showShortcutNumbers, onAddEntry,
             🎬
           </button>
         )}
+        {sceneId && <ModuleSlot name="scene.inputToolbar" sceneId={sceneId} />}
 
         <div className="ml-auto flex items-center gap-3 flex-shrink-0">
           {onCorrectScene && (

@@ -306,6 +306,25 @@ describe('data modulu', () => {
     expect(rows).toEqual([])
     expect(await storage.listEvents(G, { kinds: ['module.alpha.rolled'] })).toEqual([])
   })
+
+  it('hasData: data, události i samotné nastavení se počítají; po smazání nic', async () => {
+    await host.update(G, 'alpha', { enabled: false })
+    await host.deleteData(G, 'alpha')
+    expect(await host.hasData(G, 'alpha')).toBe(false)
+
+    await host.require('alpha').data.set(G, 'note', { text: 'x' })
+    expect(await host.hasData(G, 'alpha')).toBe(true)
+    await host.deleteData(G, 'alpha')
+
+    await alphaCtx.events.append(G, { kind: 'rolled', payload: { n: 1 } })
+    expect(await host.hasData(G, 'alpha')).toBe(true)
+    await host.deleteData(G, 'alpha')
+
+    await host.update(G, 'alpha', { settings: { level: 2 } })
+    expect(await host.hasData(G, 'alpha')).toBe(true)
+    await host.deleteData(G, 'alpha')
+    expect(await host.hasData(G, 'alpha')).toBe(false)
+  })
 })
 
 describe('routy modulů', () => {
@@ -351,6 +370,15 @@ describe('routy modulů', () => {
   it('smazání dat zapnutého modulu je 409; neznámý modul 404', async () => {
     expect((await app.inject({ method: 'DELETE', url: `${base()}/alpha/data` })).statusCode).toBe(409)
     expect((await app.inject({ method: 'PUT', url: `${base()}/neni`, payload: { enabled: true } })).statusCode).toBe(404)
+  })
+
+  it('GET …/data říká, zda má modul data (i vypnutý); neznámý modul 404', async () => {
+    await host.update(G, 'alpha', { enabled: false })
+    await host.deleteData(G, 'alpha')
+    expect((await app.inject({ method: 'GET', url: `${base()}/alpha/data` })).json()).toEqual({ hasData: false })
+    await host.require('alpha').data.set(G, 'note', { text: 'x' })
+    expect((await app.inject({ method: 'GET', url: `${base()}/alpha/data` })).json()).toEqual({ hasData: true })
+    expect((await app.inject({ method: 'GET', url: `${base()}/neni/data` })).statusCode).toBe(404)
   })
 
   it('modul si nesmí registrovat kořen ani /data', async () => {

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react'
 import type { AiRequest, AiRequestsResponse, AiUsageTotals } from '@solo-rpg/shared'
 import * as api from '../utils/api'
+import { moduleAiLabel } from '../moduleHost/registry'
 
 const PAGE_SIZE = 100
 
@@ -160,7 +161,7 @@ export default function AiRequestHistory() {
                   onClick={failed ? () => setExpandedId(open ? null : r.id) : undefined}
                 >
                   <td className="py-1 pr-3">{failed ? (open ? '▼ ' : '▶ ') : ''}{formatTime(r.createdAt)}</td>
-                  <td className="py-1 px-2">{PURPOSE_LABELS[r.purpose] ?? r.purpose}{r.status === 'error' ? ' ⚠️ chyba' : r.status === 'rejected' ? ' ⚠️ nepoužito' : ''}</td>
+                  <td className="py-1 px-2">{PURPOSE_LABELS[r.purpose] ?? moduleAiLabel(r.purpose) ?? r.purpose}{r.status === 'error' ? ' ⚠️ chyba' : r.status === 'rejected' ? ' ⚠️ nepoužito' : ''}</td>
                   <td className="py-1 px-2 max-w-[220px] truncate" title={[r.game, r.scene].filter(Boolean).join(' / ')}>
                     {r.game ?? '—'}{r.scene ? <span className="opacity-70"> / {r.scene}</span> : null}
                   </td>

@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { AI_USAGES, usagesOfAi, type AiProviderInfo, type AiUsage, type GameAi, type GameAiConfig } from '@solo-rpg/shared'
+import { moduleAiUsageId } from '@solo-rpg/module-sdk'
 import * as api from '../utils/api'
+import { useEnabledModuleManifests } from '../moduleHost/context'
+import { moduleAiLabel } from '../moduleHost/registry'
 import { inputClass } from '../utils/forms'
 import AiEditModal from './AiEditModal'
 import AiRequestHistory from './AiRequestHistory'
@@ -32,13 +35,15 @@ const USAGE_LABELS: Record<AiUsage, { label: string; hint: string }> = {
 
 /**
  * Dialog „Nastavení AI“ kampaně. Záložky:
- * - Použití: která AI se v kampani používá k čemu (vypravěč, shrnutí, výběr kontextu, próza, korekce + její zapnutí)
+ * - Použití: která AI se v kampani používá k čemu (vypravěč, shrnutí, výběr kontextu, próza, korekce + její zapnutí),
+ *   pod tím skupiny použití AI zapnutých modulů (nepřiřazené = AI jejich `fallback` použití jádra)
  * - AI: seznam AI kampaně (jméno, provider + model, označení „necenzurovaná“) – vytvoření, úprava, smazání nepoužité
  * - Provideři: informativní přehled providerů daných natvrdo v aplikaci
  * - Historie a spotřeba: všechny požadavky na AI
  * Každá změna se ukládá hned.
  */
 export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps) {
+  const moduleManifests = useEnabledModuleManifests()
   const [tab, setTab] = useState<Tab>('usage')
   const [config, setConfig] = useState<GameAiConfig | null>(null)
   const [providers, setProviders] = useState<AiProviderInfo[]>([])
@@ -179,6 +184,48 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
                 )
               })}
             </div>
+            {moduleManifests.filter(m => m.aiUsages?.length).map(manifest => (
+              <div key={manifest.id} className="flex flex-col gap-2">
+                <h3 className="font-bold text-[var(--accent)] mt-2">{manifest.icon} Modul {manifest.name}</h3>
+                {manifest.aiUsages!.map(usage => {
+                  const usageId = moduleAiUsageId(manifest.id, usage.key)
+                  const assignedId = config.moduleUsage[usageId]
+                  const fallbackAi = config.ais.find(a => a.id === config.usage[usage.fallback])
+                  const assigned = assignedId ? config.ais.find(a => a.id === assignedId) : fallbackAi
+                  return (
+                    <div key={usageId} className="rounded-lg border border-[var(--accent)]/30 px-3 py-2 flex flex-col gap-2">
+                      <div className="flex items-center gap-3 flex-wrap">
+                        <div className="flex-1 min-w-[260px]">
+                          <div className="font-semibold text-[var(--accent)]">{usage.label}</div>
+                          <div className="text-xs opacity-70">{usage.hint}</div>
+                        </div>
+                        <select
+                          value={assignedId ?? ''}
+                          disabled={saving}
+                          onChange={e => {
+                            const { [usageId]: _removed, ...rest } = config.moduleUsage
+                            persistQuietly({ ...config, moduleUsage: e.target.value ? { ...rest, [usageId]: e.target.value } : rest })
+                          }}
+                          title="AI použitá pro toto použití modulu"
+                          className={`${inputClass} w-[300px] max-w-full`}
+                        >
+                          <option value="">Jako „{USAGE_LABELS[usage.fallback].label}“ ({fallbackAi?.name ?? '?'})</option>
+                          {config.ais.map(ai => (
+                            <option key={ai.id} value={ai.id}>{ai.uncensored ? '🔞 ' : ''}{ai.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      {assigned && (
+                        <div className="text-xs opacity-70">
+                          {providerLabel(assigned)} / <code>{assigned.model}</code>
+                          {!hasKey(assigned) && <span className="text-amber-300"> – ⚠️ chybí API klíč providera, toto použití teď nepoběží</span>}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            ))}
           </>
         )}
 
@@ -208,7 +255,7 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
                       </div>
                       <div className="text-xs opacity-80 truncate">{providerLabel(ai)} / <code>{ai.model}</code></div>
                       <div className="text-xs opacity-60">
-                        {usedBy.length > 0 ? `Používá se pro: ${usedBy.map(u => USAGE_LABELS[u as AiUsage]?.label ?? u).join(', ')}` : 'Nikde se nepoužívá'}
+                        {usedBy.length > 0 ? `Používá se pro: ${usedBy.map(u => USAGE_LABELS[u as AiUsage]?.label ?? moduleAiLabel(u) ?? u).join(', ')}` : 'Nikde se nepoužívá'}
                       </div>
                     </div>
                     <button

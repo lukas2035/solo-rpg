@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Note, SceneMeta, SceneMode, StoryLocation } from '@solo-rpg/shared'
+import type { ModuleForm } from '@solo-rpg/module-sdk/client'
+import ModuleSlot from '../moduleHost/ModuleSlot'
 import { DEFAULT_PROSE_BACKGROUND, isDefaultSceneTitle } from '@solo-rpg/shared'
 import ProseBackgroundModal, { type ProseBackgroundDraft } from './ProseBackgroundModal'
 import CharacterPicker from './CharacterPicker'
@@ -79,10 +81,12 @@ interface SceneModalProps {
   onSuggestContextScenes?: () => Promise<string[]>
   onDelete?: () => Promise<void>
   onClose: () => void
+  /** Formulář pro sekce modulů ve slotu `scene.form` (uloží se po uložení scény) */
+  moduleForm: ModuleForm
 }
 
 /** Dialog pro vytvoření a úpravu scény (název, pozice, obrázek = pozadí scény, markdown popis, shrnutí děje, přítomné postavy) */
-export default function SceneModal({ game, onLibraryChanged, scene, scenes, image, defaultMode = 'play', defaultAdult = false, defaultTitle = '', defaultCharacters = [], defaultLocation = null, allCharacters, allLocations = [], allNotes = [], defaultNotes = [], required = false, onSubmit, onCreateCharacter, onSummarize, onSuggestContextScenes, onDelete, onClose }: SceneModalProps) {
+export default function SceneModal({ game, onLibraryChanged, scene, scenes, image, defaultMode = 'play', defaultAdult = false, defaultTitle = '', defaultCharacters = [], defaultLocation = null, allCharacters, allLocations = [], allNotes = [], defaultNotes = [], required = false, onSubmit, onCreateCharacter, onSummarize, onSuggestContextScenes, onDelete, onClose, moduleForm }: SceneModalProps) {
   const isEdit = scene !== null
   const sorted = [...scenes].sort((a, b) => a.order - b.order)
   // Pozice podle indexu v seřazeném seznamu (soubory ve vaultu mohou mít mezery v číslování)
@@ -486,6 +490,8 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
             </div>
           </fieldset>
         )}
+
+        <ModuleSlot name="scene.form" sceneId={scene?.id ?? null} form={moduleForm} />
 
         {error && (
           <div className="px-3 py-2 rounded-lg bg-red-900/70 border border-red-500 text-sm text-red-100">{error}</div>

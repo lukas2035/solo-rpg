@@ -173,6 +173,13 @@ export class ModuleHost {
     return next
   }
 
+  /** Zda má modul v kampani co smazat (data, události, uložené nastavení) – pro „Smazat data modulu“ */
+  async hasData(game: string, moduleId: string): Promise<boolean> {
+    this.require(moduleId)
+    if ((await this.deps.repo.state(game))[moduleId]?.settings !== undefined) return true
+    return this.deps.repo.hasData(await this.deps.repo.gameId(game), moduleId)
+  }
+
   /** „Smazat data modulu“ – jen u vypnutého modulu: data, události modulu i jeho nastavení */
   async deleteData(game: string, moduleId: string): Promise<GameModulesState> {
     const { manifest } = this.require(moduleId).module

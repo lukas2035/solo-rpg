@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { ModulePanelsButton, ModulesButton } from '../moduleHost/ModuleButtons'
+import ModuleSlot from '../moduleHost/ModuleSlot'
 
 interface Character {
   id: string
@@ -425,6 +427,7 @@ export default function CharacterBar({
               ⚙️
             </button>
           )}
+          <ModulesButton />
           <button
             type="button"
             onClick={() => onOpenSession?.()}
@@ -607,6 +610,8 @@ export default function CharacterBar({
               🗒
             </button>
           )}
+          <ModulePanelsButton />
+          <ModuleSlot name="campaign.toolbar" />
           {sheetLinks.length > 1 && (
             <button
               type="button"

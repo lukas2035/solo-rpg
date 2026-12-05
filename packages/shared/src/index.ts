@@ -356,6 +356,13 @@ export const ModuleStateUpdateSchema = z.object({
 })
 export type ModuleStateUpdate = z.infer<typeof ModuleStateUpdateSchema>
 
+/** Odpověď `GET /api/games/:game/modules/:moduleId/data` – zda má modul v kampani uložená data (pro dialog „Moduly“) */
+export const ModuleDataInfoSchema = z.object({
+  /** Data modulu, jeho události nebo uložené nastavení */
+  hasData: z.boolean(),
+})
+export type ModuleDataInfo = z.infer<typeof ModuleDataInfoSchema>
+
 /** Stav modulů z úložiště: poškozené záznamy se berou jako chybějící (= modul vypnutý), ostatní zůstanou */
 export function gameModulesStateFrom(raw: unknown): GameModulesState {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}

@@ -108,6 +108,22 @@ export class ModuleRepository {
     })
   }
 
+  /** Zda má modul v kampani nějaká data nebo události (`module.<id>.*`) – tedy co by smazal `deleteAll` */
+  async hasData(gameId: string, moduleId: string): Promise<boolean> {
+    const [data] = await this.db
+      .select({ one: sql<number>`1` })
+      .from(moduleData)
+      .where(and(eq(moduleData.gameId, gameId), eq(moduleData.moduleId, moduleId)))
+      .limit(1)
+    if (data) return true
+    const [event] = await this.db
+      .select({ one: sql<number>`1` })
+      .from(events)
+      .where(and(eq(events.gameId, gameId), sql`starts_with(${events.kind}, ${`module.${moduleId}.`})`))
+      .limit(1)
+    return event !== undefined
+  }
+
   /** Druh entity v kampani; null = entita v kampani není */
   async entityKind(gameId: string, entityId: string): Promise<EntityKind | null> {
     const [row] = await this.db.select({ kind: entities.kind }).from(entities).where(and(eq(entities.gameId, gameId), eq(entities.id, entityId))).limit(1)

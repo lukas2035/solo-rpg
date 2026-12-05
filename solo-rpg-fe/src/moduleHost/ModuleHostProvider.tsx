@@ -1,0 +1,146 @@
+import {
+  CampaignSnapshotContext,
+  ModuleHostBridgeContext,
+  type CampaignActions,
+  type CampaignSnapshot,
+  type ModuleHostBridge,
+} from '@solo-rpg/module-sdk/client'
+import type { GameModulesState } from '@solo-rpg/shared'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import * as api from '../utils/api'
+import { ModuleHostInternalContext, PanelElements, SlotStore, panelKey, type ModuleHostInternal, type PanelRef } from './context'
+import { ModuleRoot } from './ModuleRoot'
+import ModulesModal from './ModulesModal'
+import { MAIN_WINDOW, loadPanelLayout, savePanelLayout, type PanelLayout } from './panelLayout'
+import PanelWindows from './PanelWindows'
+import { enabledClientModules, enabledManifests, moduleSettings } from './registry'
+import type { ModuleRuntime } from './runtime'
+
+interface ModuleHostProviderProps {
+  gameName: string
+  /** Stav modulů kampaně (`setup.modules`) */
+  modules: GameModulesState
+  onModulesChange: (modules: GameModulesState) => void
+  snapshot: CampaignSnapshot
+  actions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify'>
+  runtime: ModuleRuntime
+  children: ReactNode
+}
+
+/**
+ * Host modulů v editoru kampaně (docs/ARCHITECTURE_MODULES.md §8): drží kontexty pro hooky modulů, kořeny zapnutých
+ * modulů (portály do slotů a panelů), okna panelů a dialog „Moduly“.
+ */
+export default function ModuleHostProvider({ gameName, modules, onModulesChange, snapshot, actions, runtime, children }: ModuleHostProviderProps) {
+  const [slots] = useState(() => new SlotStore())
+  const [elements] = useState(() => new PanelElements())
+  const [modalOpen, setModalOpen] = useState(false)
+  const [focused, setFocused] = useState<string | null>(null)
+  const [layoutState, setLayoutState] = useState(() => ({ game: gameName, layout: loadPanelLayout(gameName) }))
+  if (layoutState.game !== gameName) setLayoutState({ game: gameName, layout: loadPanelLayout(gameName) })
+  const layout = layoutState.layout
+
+  const latest = useRef({ actions, onModulesChange, layout })
+  useEffect(() => { latest.current = { actions, onModulesChange, layout } })
+
+  useEffect(() => { savePanelLayout(layoutState.game, layoutState.layout) }, [layoutState])
+
+  const updateLayout = useCallback((change: (layout: PanelLayout) => PanelLayout) => {
+    setLayoutState(state => ({ ...state, layout: change(state.layout) }))
+  }, [])
+
+  const enabled = useMemo(() => enabledClientModules(modules), [modules])
+  const manifests = useMemo(() => enabledManifests(modules), [modules])
+  const settingsById = useMemo(
+    () => new Map(enabled.map(m => [m.manifest.id, moduleSettings(m.manifest, modules)])),
+    [enabled, modules],
+  )
+  const panels = useMemo<PanelRef[]>(
+    () => enabled.flatMap(m => (m.panels ?? []).map(panel => ({ key: panelKey(m.manifest.id, panel.id), moduleId: m.manifest.id, panel }))),
+    [enabled],
+  )
+
+  const bridge = useMemo<ModuleHostBridge>(() => ({
+    gameName,
+    actions: {
+      reload: () => latest.current.actions.reload(),
+      generateNarrator: prompt => latest.current.actions.generateNarrator(prompt),
+      notify: (message, kind) => latest.current.actions.notify(message, kind),
+    },
+    openPanel(moduleId, panelId) {
+      const key = panelKey(moduleId, panelId)
+      if (latest.current.layout.detached.includes(key)) {
+        setFocused(key)
+        return
+      }
+      updateLayout(l => ({ ...l, open: true, active: key }))
+      setFocused(MAIN_WINDOW)
+    },
+    closePanel(moduleId, panelId) {
+      const key = panelKey(moduleId, panelId)
+      updateLayout(l => {
+        if (l.detached.includes(key)) return { ...l, detached: l.detached.filter(k => k !== key) }
+        return l.active === key ? { ...l, open: false } : l
+      })
+    },
+    async saveSettings(moduleId, settings) {
+      latest.current.onModulesChange(await api.updateModuleState(gameName, moduleId, { settings }))
+    },
+    request: (moduleId, method, path, body) => api.moduleRequest(gameName, moduleId, method, path, body),
+    subscribe: (name, handler) => runtime.subscribe(name, handler),
+    addGuard: guard => runtime.addGuard(guard),
+  }), [gameName, runtime, updateLayout])
+
+  const panelsOpen = layout.open && panels.length > 0
+  const internal = useMemo<ModuleHostInternal>(() => ({
+    gameName,
+    modules,
+    enabled,
+    enabledManifests: manifests,
+    slots,
+    panels,
+    panelsOpen,
+    togglePanels: () => {
+      if (!panelsOpen) setFocused(MAIN_WINDOW)
+      updateLayout(l => ({ ...l, open: !panelsOpen }))
+    },
+    modulesModalOpen: modalOpen,
+    openModulesModal: () => setModalOpen(true),
+  }), [gameName, modules, enabled, manifests, slots, panels, panelsOpen, modalOpen, updateLayout])
+
+  const reportError = useCallback((message: string) => latest.current.actions.notify(message, 'error'), [])
+
+  return (
+    <CampaignSnapshotContext.Provider value={snapshot}>
+      <ModuleHostBridgeContext.Provider value={bridge}>
+        <ModuleHostInternalContext.Provider value={internal}>
+          {children}
+          {enabled.map(module => (
+            <ModuleRoot
+              key={`${gameName}:${module.manifest.id}`}
+              module={module}
+              settings={settingsById.get(module.manifest.id)}
+              slots={slots}
+              elements={elements}
+              onError={reportError}
+            />
+          ))}
+          {panels.length > 0 && (
+            <PanelWindows
+              key={gameName}
+              panels={panels}
+              elements={elements}
+              layout={layout}
+              focused={focused}
+              update={updateLayout}
+              focus={setFocused}
+            />
+          )}
+          {modalOpen && (
+            <ModulesModal gameName={gameName} modules={modules} onModulesChange={onModulesChange} onClose={() => setModalOpen(false)} />
+          )}
+        </ModuleHostInternalContext.Provider>
+      </ModuleHostBridgeContext.Provider>
+    </CampaignSnapshotContext.Provider>
+  )
+}

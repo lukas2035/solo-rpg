@@ -57,6 +57,11 @@ import type { EntityOption } from '../components/EntityChecklist'
 import * as api from '../utils/api'
 import { buildGameMarkdown, defaultExportNotes, downloadTextFile, exportFileName, proseToPlainMarkdown } from '../utils/exportGame'
 import { assetUrl, useAssetVersion } from '../utils/api'
+import ModuleHostProvider from '../moduleHost/ModuleHostProvider'
+import ModuleSlot from '../moduleHost/ModuleSlot'
+import { useModuleFormHost, useModuleRuntime } from '../moduleHost/runtime'
+import type { CampaignActions, CampaignSnapshot } from '@solo-rpg/module-sdk/client'
+import type { GameModulesState } from '@solo-rpg/shared'
 import { FACTION_TYPE_ICONS } from '../utils/factions'
 import { LOCATION_TYPE_ICONS } from '../utils/locations'
 import { QUEST_TYPE_ICONS } from '../utils/quests'
@@ -206,6 +211,13 @@ export default function StoryEditor() {
   const [loadError, setLoadError] = useState<string | null>(null)
   /** Cesty souborů změněných mimo aplikaci; null = žádné nevyřízené změny */
   const [vaultChanges, setVaultChanges] = useState<string[] | null>(null)
+  /** Stav modulů kampaně (mění se jen dialogem „Moduly“, ne autosavem nastavení) */
+  const [modules, setModules] = useState<GameModulesState>({})
+  /** Hláška modulu (`useCampaignActions().notify`) */
+  const [moduleNotice, setModuleNotice] = useState<{ message: string; kind: 'info' | 'error' } | null>(null)
+  const moduleRuntime = useModuleRuntime()
+  const sceneFormHost = useModuleFormHost()
+  const aiSceneFormHost = useModuleFormHost()
 
   // Sledování změn ve složce hry (SSE z BE)
   useEffect(() => {
@@ -587,6 +599,7 @@ export default function StoryEditor() {
     setProseFonts(setup.proseFonts)
     setCampaignNarrator(setup.narratorName)
     setPreferences(setup.preferences)
+    setModules(setup.modules)
     const settings: GameSettings = { backgroundImage: setup.backgroundImage, rules: setup.rules, rulesSystem: setup.rulesSystem, pulseOverride: setup.pulseOverride, narratorName: setup.narratorName, proseFonts: setup.proseFonts, preferences: setup.preferences }
     lastSavedSetupRef.current = JSON.stringify(settings)
   }, [])
@@ -867,7 +880,7 @@ export default function StoryEditor() {
   }, [gameName])
 
   /** Zapíše do stavu repliky, které BE po přijetí návrhu uložil do scény; `null` ve `suggestion` = návrh vyřízen */
-  const applyAcceptResult = useCallback((sceneId: string, result: { entries: ApiStoryEntry[]; suggestion: AiSuggestion | null }) => {
+  const applyAcceptResult = useCallback((sceneId: string, suggestionId: string, result: { entries: ApiStoryEntry[]; suggestion: AiSuggestion | null }) => {
     const resolved = resolveEntries(result.entries, charactersRef.current, narrators)
     setCharacters(resolved.characters)
     setStoryEntries(prev => [...prev, ...resolved.entries])
@@ -877,8 +890,9 @@ export default function StoryEditor() {
       // Brief se přijetím poslední repliky spotřeboval → puls se přepočítá z nového beatu
       setDirectorOpenFor(null)
       void refreshDirector(sceneId)
+      moduleRuntime.emit('suggestion.resolved', { sceneId, suggestionId, outcome: 'accepted' })
     }
-  }, [resolveEntries, narrators, refreshDirector])
+  }, [resolveEntries, narrators, refreshDirector, moduleRuntime])
 
   /**
    * Nechá AI vypravěče navrhnout pokračování scény (po dokončení rozpracovaného uložení). Návrh se zobrazí k přijetí
@@ -892,10 +906,11 @@ export default function StoryEditor() {
       await pendingSaveRef.current
       const suggestion = await api.generateAiSuggestion(gameName, sceneId, prompt)
       if (currentSceneIdRef.current !== sceneId) return
+      moduleRuntime.emit('suggestion.created', { sceneId, suggestion })
       if (aiReviewRef.current === 'auto' && suggestion.entries.length > 0) {
         const result = await api.acceptAiSuggestion(gameName, sceneId, suggestion.id, suggestion.entries, false)
         if (currentSceneIdRef.current !== sceneId) return
-        applyAcceptResult(sceneId, { entries: result.entries, suggestion: null })
+        applyAcceptResult(sceneId, suggestion.id, { entries: result.entries, suggestion: null })
         return
       }
       setAiSuggestion(suggestion)
@@ -906,7 +921,7 @@ export default function StoryEditor() {
     } finally {
       setAiBusy(false)
     }
-  }, [aiBusy, gameName, applyAcceptResult])
+  }, [aiBusy, gameName, applyAcceptResult, moduleRuntime])
 
   // Při přepnutí scény načíst její rozpracovaný návrh (přežije obnovení stránky, ne restart BE); panel se zobrazí jen pro aktuální scénu
   useEffect(() => {
@@ -1030,7 +1045,7 @@ export default function StoryEditor() {
     try {
       const result = await api.acceptAiSuggestion(gameName, sceneId, aiSuggestion.id, [entry], true)
       if (currentSceneIdRef.current !== sceneId) return
-      applyAcceptResult(sceneId, result)
+      applyAcceptResult(sceneId, aiSuggestion.id, result)
     } catch (error) {
       setAiError(error instanceof Error ? error.message : 'Přijetí návrhu selhalo.')
       if (error instanceof api.ApiError && error.status === 404) setAiSuggestion(null)
@@ -1054,6 +1069,7 @@ export default function StoryEditor() {
       }
     }
     setAiSuggestion(null)
+    moduleRuntime.emit('suggestion.resolved', { sceneId, suggestionId: aiSuggestion.id, outcome: 'rejected' })
     if (regenerate) runAi(sceneId, prompt).catch(() => { /* chyba je v aiError */ })
   }
 
@@ -1095,9 +1111,16 @@ export default function StoryEditor() {
     persistStory(newEntries)
   }
 
+  /** Hlídače generování z modulů (`useNarratorGuard`); false = AI nepsat */
+  const narratorGuardsPass = async (sceneId: string, prompt?: string) => {
+    const pass = await moduleRuntime.runGuards({ sceneId, prompt }, message => setAiError(message))
+    return pass && currentSceneIdRef.current === sceneId
+  }
+
   /** Tlačítko 🤖 v InputArea: v pokročilém režimu bez briefu nejdřív připravit režii (viditelný krok), jinak nechat AI psát rovnou */
-  const handleGenerateAi = () => {
+  const handleGenerateAi = async () => {
     if (!currentSceneId || !currentScene?.ai || aiBusy) return
+    if (!(await narratorGuardsPass(currentSceneId))) return
     if (!directorAvailable) {
       runAi(currentSceneId).catch(() => { /* chyba je v aiError */ })
       return
@@ -1117,8 +1140,9 @@ export default function StoryEditor() {
   }
 
   /** Odeslání promptu z dialogu „Zadat prompt“: AI píše rovnou (případný připravený brief se použije, nový se nevytváří) */
-  const handlePromptAi = (prompt: string) => {
+  const handlePromptAi = async (prompt: string) => {
     if (!currentSceneId || !currentScene?.ai || aiBusy) return
+    if (!(await narratorGuardsPass(currentSceneId, prompt))) return
     const brief = directorState?.brief
     if (brief && brief.rollPhase === 'after' && !brief.outcome) {
       setDirectorOpenFor(currentSceneId)
@@ -1306,6 +1330,14 @@ export default function StoryEditor() {
     if (!currentScene) return
     const saved = await api.updateScene(gameName, currentScene.id, { title: currentScene.title, ai: settings.enabled, aiCharacters: settings.aiCharacters, aiPrompt: settings.aiPrompt, aiMode: settings.aiMode, rulesInAi: settings.rulesInAi, aiReview: settings.aiReview })
     setScenes(prev => prev.map(s => (s.id === saved.id ? saved : s)))
+    await submitModuleForms(aiSceneFormHost, saved.id)
+  }
+
+  /** Po uložení scény uloží i sekce modulů ve formuláři (chyba nezastaví zavření dialogu, jen se ohlásí) a dá vědět modulům */
+  const submitModuleForms = async (formHost: typeof sceneFormHost, sceneId: string) => {
+    const errors = await formHost.submit(sceneId)
+    if (errors.length) setModuleNotice({ message: `Data modulů se nepodařilo uložit: ${errors.join('; ')}`, kind: 'error' })
+    moduleRuntime.emit('scene.saved', { sceneId })
   }
 
   /** Přepne ztmavení pozadí aktuální scény (optimisticky, pak PATCH scény) */
@@ -1432,6 +1464,7 @@ export default function StoryEditor() {
       // obrázky mohly být přepsány v Obsidianu se stejným názvem
       api.bumpAssetVersion()
       if (!scene) setSceneModal({ mode: 'create' })
+      moduleRuntime.emit('campaign.reloaded', {})
       return true
     } catch (error) {
       console.error('Načtení z vaultu selhalo:', error)
@@ -1556,6 +1589,7 @@ export default function StoryEditor() {
       setStoryEntries([])
       setCurrentSceneId(saved.id)
     }
+    await submitModuleForms(sceneFormHost, saved.id)
   }
 
   const deleteScene = async (sceneId: string) => {
@@ -1847,6 +1881,33 @@ export default function StoryEditor() {
   const handleLoreKnowledgeChange = (entry: LoreEntry, knowledge: LoreKnowledge) => void patchLore(entry, { knowledge })
   const handleLoreTruthChange = (entry: LoreEntry, truth: LoreTruth) => void patchLore(entry, { truth })
 
+  // ---------- moduly (docs/ARCHITECTURE_MODULES.md §8) ----------
+
+  const campaignSnapshot = useMemo<CampaignSnapshot>(() => ({
+    gameName,
+    setup: { ...currentSettings, characters, narrators, modules },
+    scenes,
+    threads,
+    quests,
+    factions,
+    locations,
+    lore,
+    currentScene,
+    currentEntries: toApiEntries(storyEntries),
+    aiSuggestion,
+    aiBusy,
+  }), [gameName, currentSettings, characters, narrators, modules, scenes, threads, quests, factions, locations, lore, currentScene, storyEntries, aiSuggestion, aiBusy])
+
+  useEffect(() => { moduleRuntime.emit('scene.changed', { sceneId: currentSceneId }) }, [moduleRuntime, currentSceneId])
+
+  const moduleActions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify'> = {
+    reload: async () => {
+      if (!(await reloadFromVault())) throw new Error('Kampaň se nepodařilo znovu načíst.')
+    },
+    generateNarrator: prompt => { void (prompt === undefined ? handleGenerateAi() : handlePromptAi(prompt)) },
+    notify: (message, kind = 'info') => setModuleNotice({ message, kind }),
+  }
+
   /** Rozpracovaný návrh AI patřící aktuální scéně, který má ještě co schvalovat */
   const activeSuggestion = aiSuggestion && aiSuggestion.sceneId === currentSceneId && aiSuggestion.entries.length > 0 ? aiSuggestion : null
   /** Schvalování „v textu“: první replika návrhu vykreslená StoryPanelem jako běžný záznam + tlačítka pod ní */
@@ -1875,7 +1936,15 @@ export default function StoryEditor() {
   }
 
   return (
-    // Aplikace je jinak vycentrovaný sloupec (#root má pevnou šířku) – interaktivní pohled zabírá celé okno prohlížeče
+    <ModuleHostProvider
+      gameName={gameName}
+      modules={modules}
+      onModulesChange={setModules}
+      snapshot={campaignSnapshot}
+      actions={moduleActions}
+      runtime={moduleRuntime}
+    >
+    {/* Aplikace je jinak vycentrovaný sloupec (#root má pevnou šířku) – interaktivní pohled zabírá celé okno prohlížeče */}
     <div className={`flex flex-col bg-black ${interactiveView ? 'fixed inset-0 z-30' : 'h-screen relative'}`}>
       {/* Pozadí celé aplikace; v interaktivním pohledu samostatný prohlížeč obrázku vlevo vedle sloupce se scénou (zvětšení kolečkem, posun tažením) */}
       {interactiveView ? (
@@ -1973,6 +2042,20 @@ export default function StoryEditor() {
       {loadError && (
         <div className="relative z-10 mx-4 mt-2 px-4 py-2 rounded-lg bg-red-900/70 border border-red-500 text-sm text-red-100">
           {loadError}
+        </div>
+      )}
+
+      {/* Hláška modulu (notify) */}
+      {moduleNotice && (
+        <div
+          className={`relative z-10 mx-4 mt-2 px-4 py-2 rounded-lg border text-sm flex items-center gap-3 ${
+            moduleNotice.kind === 'error' ? 'bg-red-900/70 border-red-500 text-red-100' : 'bg-black/70 border-[var(--accent)]/60 text-[var(--text)]'
+          }`}
+        >
+          <span className="flex-1">🧩 {moduleNotice.message}</span>
+          <button type="button" onClick={() => setModuleNotice(null)} title="Skrýt" className="px-2 py-1 rounded-md border border-current/40 hover:border-current transition-colors">
+            ✕
+          </button>
         </div>
       )}
 
@@ -2091,6 +2174,8 @@ export default function StoryEditor() {
               darken={!darkBackground}
             />
           )}
+          {/* Panely modulů ukotvené ke scéně */}
+          {currentSceneId && <ModuleSlot name="scene.dock" sceneId={currentSceneId} />}
           {/* Návrh AI vypravěče k přijetí / odmítnutí (schvalování „panel“; „v textu“ řeší StoryPanel přes `pending`) */}
           {activeSuggestion && currentAiReview === 'panel' && (
             <AiSuggestionPanel
@@ -2146,6 +2231,7 @@ export default function StoryEditor() {
             </div>
           )}
           <InputArea
+            sceneId={currentSceneId}
             characters={displayCharacters}
             showShortcutNumbers={showShortcutNumbers}
             narratorName={currentNarratorLabel}
@@ -2287,6 +2373,7 @@ export default function StoryEditor() {
       {showAiModal && currentScene && (
         <AiSceneModal
           key={currentScene.id}
+          sceneId={currentScene.id}
           sceneTitle={currentScene.title}
           characters={displayCharacters.filter(c => !c.id.startsWith('tmp-')).map(c => ({ name: c.name, nickname: c.nickname, image: c.image }))}
           settings={{ enabled: currentScene.ai, aiCharacters: currentScene.aiCharacters, aiPrompt: currentScene.aiPrompt, aiMode: currentScene.aiMode, rulesInAi: currentScene.rulesInAi, aiReview: currentScene.aiReview }}
@@ -2300,6 +2387,7 @@ export default function StoryEditor() {
           onGenerate={() => runAi(currentScene.id)}
           busy={aiBusy}
           onClose={() => setShowAiModal(false)}
+          moduleForm={aiSceneFormHost.form}
         />
       )}
 
@@ -2536,6 +2624,7 @@ export default function StoryEditor() {
       {sceneModal && (
         <SceneModal
           key={sceneModal.mode === 'edit' ? sceneModal.id : 'new'}
+          moduleForm={sceneFormHost.form}
           game={gameName}
           onLibraryChanged={handleProseLibraryChanged}
           scene={editingScene}
@@ -2597,5 +2686,6 @@ export default function StoryEditor() {
       {/* Přehrávač zvuků z prózy – mimo editor, aby hrál dál i po přepnutí scény */}
       <AudioPlayerWindow game={gameName} />
     </div>
+    </ModuleHostProvider>
   )
 }

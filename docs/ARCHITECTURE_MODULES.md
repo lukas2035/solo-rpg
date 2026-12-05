@@ -295,9 +295,13 @@ GET    /api/games/:game/modules/:id/data/:key/by-entity                 → { [e
 GET    /api/games/:game/modules/:id/data/:key/items      ?entity=<id>   → [{ id, data }]      (kolekce)
 PUT    /api/games/:game/modules/:id/data/:key[/items/:itemId]  ?entity= → uloží (jen clientWritable, validace schématem)
 DELETE /api/games/:game/modules/:id/data/:key[/items/:itemId]  ?entity=
+GET    /api/games/:game/modules/:id/data                                → { hasData } (má modul v kampani nějaká data – dialog „Moduly“)
+DELETE /api/games/:game/modules/:id/data                                → smaže všechna data modulu v kampani (204)
 ```
 
-Klient: hook `useModuleData(key, entityId?)` → `{ value, loading, save(value), remove() }` nad tímto API.
+Klient: hook `useModuleData(key, entityId?)` → `{ value, loading, error, save(value), remove(), reload() }` nad tímto
+API (znovu načte i po `campaign.reloaded` a po zápisu téže cesty jinde v modulu – `save`/`remove` jiné instance nebo
+`api.request` s jinou metodou než GET; zápisy na BE vlastními routami modulu si modul obnoví sám přes `reload()`).
 
 ### 5.4 Ostatní úložiště
 - **Log událostí:** modul zapisuje do existující tabulky `events` přes `ctx.events.append/list`; host mu vynutí prefix
@@ -496,7 +500,7 @@ export interface ClientModule {
   /** Příspěvky do slotů (§8.3) */
   slots?: { [S in SlotId]?: ComponentType<SlotProps[S]> }
   /** Panely modulu – záložky v levém okně modulů, které jde odtrhnout do vlastního okna (§8.4) */
-  panels?: { id: string; title: string; icon: string; component: ComponentType; detachedBox?: FloatingBox }[]
+  panels?: ModulePanel[]   // { id, title, icon, component, detachedBox? }
   /** Formulář nastavení modulu v dialogu „Moduly“ (bez něj modul nastavení nemá) */
   Settings?: ComponentType<{ value: unknown; onChange(value: unknown): void }>
 }
@@ -508,10 +512,17 @@ Hooky pro komponenty modulu (implementaci dodá host přes context; SDK definuje
 | Hook | Vrací |
 |---|---|
 | `useCampaign()` | `CampaignSnapshot` |
-| `useCampaignActions()` | `CampaignActions` |
+| `useCampaignActions()` | `CampaignActions` (`openPanel` / `closePanel` míří na panely volajícího modulu) |
 | `useModule<S>()` | `{ id, settings: S, saveSettings(next), api }` – `api.request<T>(method, path, body?)` míří na `/api/games/:game/modules/<id>/…` a nese stejné hlavičky jako `utils/api.ts` |
-| `useModuleData<T>(key, entityId?)` | `{ value, loading, save, remove }` (§5.3) |
+| `useModuleData<T>(key, entityId?)` | `{ value, loading, error, save, remove, reload }` (§5.3); klíč `kolekce/položka` míří na položku kolekce |
 | `useCampaignEvent(name, handler)` | odběr událostí editoru (§8.4) |
+| `useNarratorGuard(guard)` | registrace hlídače generování (§8.4) |
+| `useFormSubmit(form, fn)` | registrace uložení sekce modulu ve formulářovém slotu (§8.3) |
+
+**Vykreslování (implementace hostu):** komponenty modulu ve slotech a panelech se vykreslují portálem pod jedním
+kořenem modulu (`ModuleRoot` v `solo-rpg-fe/src/moduleHost/`) – uvnitř jeho `Provider`u a error boundary. Slot
+v jádru je jen prázdné místo, kam host portál zavěsí. Proto sloty i panely jednoho modulu sdílejí stav `Provider`u,
+i když leží v různých částech stromu jádra, a odtržení / vrácení panelu ho nepřipojuje znovu.
 
 ### 8.3 Sloty
 Slot = pojmenované místo v UI jádra, kam jádro vloží `<ModuleSlot name="…" {...props} />`. Host do něj vykreslí
@@ -520,8 +531,8 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
 
 | Slot | Kde | Props | K čemu |
 |---|---|---|---|
-| `campaign.toolbar` | `CharacterBar` – pás tlačítek kampaně | – | rychlá akce modulu v pásu kampaně (např. otevření jeho panelu) |
-| `scene.inputToolbar` | `InputArea` – tlačítka u psaní hrané scény | `{ sceneId }` | akce nad aktuální scénou (dnes 🎬 Režie) |
+| `campaign.toolbar` | `CharacterBar` – pás tlačítek kampaně | – (`Record<never, never>`) | rychlá akce modulu v pásu kampaně (např. otevření jeho panelu) |
+| `scene.inputToolbar` | `InputArea` – tlačítka u psaní hrané scény (jen když je otevřená scéna) | `{ sceneId }` | akce nad aktuální scénou (dnes 🎬 Režie) |
 | `scene.dock` | `StoryEditor` – nad vstupem hrané scény, kde je dnes `DirectorPanel` | `{ sceneId }` | panel modulu ukotvený ke scéně |
 | `scene.aiSettings` | `AiSceneModal` – dialog 🤖 nastavení AI scény | `{ sceneId }` + `form` | přepínače modulu pro AI ve scéně |
 | `scene.form` | `SceneModal` – formulář scény | `{ sceneId \| null }` + `form` | pole modulu u scény (výběr kontextových scén) |
@@ -530,10 +541,12 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
 
 - Tlačítka: SDK dodá `ToolbarButton` (ikona, title, aktivní stav, tečka „něco čeká“) ve stylu stávajících tlačítek, aby
   moduly vypadaly jako aplikace. Styl = Tailwind + CSS proměnné aplikace (`var(--accent)`).
-- **Sloty ve formulářích** dostanou `form: { onSubmit(fn: (entityId: string) => Promise<void>): void }`. Sekce modulu
+- **Sloty ve formulářích** dostanou `form: { onSubmit(fn: (entityId: string) => Promise<void>): () => void }`
+  (vrací odhlášení; v komponentě stačí `useFormSubmit(form, fn)`). Sekce modulu
   si drží rozpracovanou hodnotu sama a uloží ji (typicky `useModuleData().save`), až když hráč formulář jádra potvrdí –
   jádro po úspěšném uložení entity zavolá všechny zaregistrované funkce s id uložené entity (funguje i pro novou
-  entitu, která před uložením id nemá). Zrušení formuláře = nic se neuloží.
+  entitu, která před uložením id nemá). Zrušení formuláře = nic se neuloží. Selže‑li uložení sekce modulu, entita
+    jádra zůstane uložená a editor ukáže hlášku s chybou.
 - V první fázi se do jádra vloží jen sloty, které potřebuje `experimental-narrator` (`scene.inputToolbar`, `scene.dock`,
   `scene.aiSettings`, `scene.form`) a `campaign.toolbar` + levé okno modulů s panely (§8.4). `entity.form` a `sidePanel.tab` jsou navržené a přidají
   se s prvním modulem, který je použije.
@@ -562,7 +575,8 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
   `campaign.reloaded`. Dnešní `refreshDirector(...)` rozesetý po `StoryEditoru` se tím změní na odběr v modulu.
 - **Hlídač generování:** modul může přes `useNarratorGuard(fn)` zaregistrovat funkci
   `(request: { sceneId: string; prompt?: string }) => boolean | Promise<boolean>`; `false` = generování se nespustí
-  (modul místo toho např. otevře panel a vytvoří brief). Tím se z `handleGenerateAi` / `handlePromptAi` odstraní
+  (modul místo toho např. otevře panel a vytvoří brief); hlídač, který vyhodí chybu, generování také zastaví a editor
+  chybu ukáže. Tím se z `handleGenerateAi` / `handlePromptAi` odstraní
   dnešní větve „pokročilý režim bez briefu → nejdřív režie“. Serverová pojistka (`beforeGenerate` vyhodí chybu) zůstává.
 
 ### 8.5 Dialog „Moduly“
@@ -574,8 +588,8 @@ modulů i s jejich nastavením poroste. (Rozhodl Lukáš 5. 12. 2026.)
 - Zaškrtnutí i odškrtnutí se ukládá **hned** (`PUT …/modules/:id`, žádné tlačítko Uložit) a projeví se bez reloadu;
   při chybě se zaškrtávátko vrátí a zobrazí se hláška.
 - Zapnutý modul s nastavením má rozbalitelnou část s formulářem `Settings` (ukládá se s debounce stejným endpointem).
-- Vypnutý modul, který má v kampani uložená data, ukazuje poznámku „data zůstávají uložená“ a tlačítko
-  „Smazat data modulu“ (s potvrzením).
+- Vypnutý modul, který má v kampani uložená data (`GET …/modules/:id/data` → `{ hasData }`), ukazuje poznámku
+  „data zůstávají uložená“ a tlačítko „Smazat data modulu“ (s potvrzením; `DELETE …/modules/:id/data`).
 - `requires`: zapnutí modulu zapne i moduly, které vyžaduje (dialog to oznámí); modul, na kterém závisí jiný zapnutý
   modul, nejde vypnout, dokud je ten závislý zapnutý (zaškrtávátko je neaktivní s vysvětlením).
 - Tlačítko 🧩 ukazuje počet zapnutých modulů (malý odznak), aby bylo vidět, že kampaň nějaké používá.

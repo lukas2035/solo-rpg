@@ -68,6 +68,9 @@ import type {
   RollOutcome,
   DirectorState,
   NarrativeBrief,
+  GameModulesState,
+  ModuleStateUpdate,
+  ModuleDataInfo,
 } from '@solo-rpg/shared'
 import { isRemoteImage } from '@solo-rpg/shared'
 import { useSyncExternalStore } from 'react'
@@ -486,6 +489,19 @@ export const getSessionDraft = (game: string) => request<SessionDraftResponse>('
 /** `keepalive` = požadavek doběhne i při zavírání / obnovení stránky */
 export const saveSessionDraft = (game: string, draft: SessionDraft | null, keepalive = false) =>
   request<void>('PUT', `${gamePath(game)}/session-draft`, { draft } satisfies SessionDraftResponse, { keepalive })
+
+// ---------- moduly (docs/ARCHITECTURE_MODULES.md §4.2, §5.3, §8.5) ----------
+
+const modulePath = (game: string, moduleId: string) => `${gamePath(game)}/modules/${encodeURIComponent(moduleId)}`
+/** Zapnutí / vypnutí / nastavení modulu v kampani; vrací nový stav modulů kampaně (zapnutí zapne i `requires`) */
+export const updateModuleState = (game: string, moduleId: string, update: ModuleStateUpdate) =>
+  request<GameModulesState>('PUT', modulePath(game, moduleId), update)
+export const getModuleDataInfo = (game: string, moduleId: string) => request<ModuleDataInfo>('GET', `${modulePath(game, moduleId)}/data`)
+/** Smaže data, události a nastavení vypnutého modulu */
+export const deleteModuleData = (game: string, moduleId: string) => request<void>('DELETE', `${modulePath(game, moduleId)}/data`)
+/** Požadavek modulu na `/api/games/:game/modules/<id><path>` (datové API hostu i vlastní routy modulu) */
+export const moduleRequest = <T,>(game: string, moduleId: string, method: string, path: string, body?: unknown) =>
+  request<T>(method, `${modulePath(game, moduleId)}${path}`, body)
 
 // ---------- změny ve vaultu ----------
 

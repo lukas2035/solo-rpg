@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AiMode, AiReview, DirectorState } from '@solo-rpg/shared'
+import type { ModuleForm } from '@solo-rpg/module-sdk/client'
+import ModuleSlot from '../moduleHost/ModuleSlot'
 import { inputClass } from '../utils/forms'
 import { AI_MODE_LABEL, BEAT_SHORT, OUTCOME_LABEL, PHASE_LABEL, STAKES_LABEL, eventTitle } from '../utils/director'
 
@@ -26,6 +28,7 @@ export interface AiSceneSettings {
 }
 
 interface AiSceneModalProps {
+  sceneId: string
   sceneTitle: string
   characters: AiSceneCharacter[]
   settings: AiSceneSettings
@@ -48,6 +51,8 @@ interface AiSceneModalProps {
   /** AI právě generuje odpověď */
   busy: boolean
   onClose: () => void
+  /** Formulář pro sekce modulů ve slotu `scene.aiSettings` (uloží se po uložení scény) */
+  moduleForm: ModuleForm
 }
 
 const MODE_HINT: Record<AiMode, string> = {
@@ -104,7 +109,7 @@ function DirectorSummary({ director }: { director: DirectorState | null }) {
 }
 
 /** Dialog AI vypravěče pro aktuální scénu: zapnutí, režim AI, rozdělení postav mezi hráče a AI, pravidla pro AI, ruční pokračování */
-export default function AiSceneModal({ sceneTitle, characters, settings, narrator, director, hasRules, onSave, onSelectNarrator, onEditNarrator, onOpenRules, onGenerate, busy, onClose }: AiSceneModalProps) {
+export default function AiSceneModal({ sceneId, sceneTitle, characters, settings, narrator, director, hasRules, onSave, onSelectNarrator, onEditNarrator, onOpenRules, onGenerate, busy, onClose, moduleForm }: AiSceneModalProps) {
   const [enabled, setEnabled] = useState(settings.enabled)
   const [aiCharacters, setAiCharacters] = useState<string[]>(settings.aiCharacters)
   const [aiPrompt, setAiPrompt] = useState(settings.aiPrompt)
@@ -314,6 +319,8 @@ export default function AiSceneModal({ sceneTitle, characters, settings, narrato
             className={`${inputClass} font-mono text-sm resize-y whitespace-pre-wrap`}
           />
         </label>
+
+        <ModuleSlot name="scene.aiSettings" sceneId={sceneId} form={moduleForm} />
 
         {error && (
           <div className="px-3 py-2 rounded-lg bg-red-900/70 border border-red-500 text-sm text-red-100">{error}</div>

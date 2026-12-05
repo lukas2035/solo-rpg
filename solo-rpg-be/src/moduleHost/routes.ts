@@ -1,4 +1,5 @@
 import { ModuleStateUpdateSchema, type GameModulesState } from '@solo-rpg/module-sdk'
+import type { ModuleDataInfo } from '@solo-rpg/shared'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { ConflictError } from '../vault/StorageProvider.js'
@@ -20,6 +21,11 @@ export async function registerModuleRoutes(app: FastifyInstance, host: ModuleHos
   app.put('/api/games/:game/modules/:moduleId', async (request): Promise<GameModulesState> => {
     const { game, moduleId } = ModuleParams.parse(request.params)
     return host.update(game, moduleId, ModuleStateUpdateSchema.parse(request.body ?? {}))
+  })
+
+  app.get('/api/games/:game/modules/:moduleId/data', async (request): Promise<ModuleDataInfo> => {
+    const { game, moduleId } = ModuleParams.parse(request.params)
+    return { hasData: await host.hasData(game, moduleId) }
   })
 
   app.delete('/api/games/:game/modules/:moduleId/data', async (request, reply) => {

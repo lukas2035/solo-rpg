@@ -1,5 +1,18 @@
 /** Klientská část kontraktu modulů (docs/ARCHITECTURE_MODULES.md §8) */
+import type {
+  AiSuggestion,
+  Faction,
+  GameSetup,
+  LoreEntry,
+  Quest,
+  SceneMeta,
+  StoryEntry,
+  StoryLocation,
+  StoryThread,
+} from '@solo-rpg/shared'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import type { ModuleManifest } from './index.js'
+import type { FloatingBox } from './ui/FloatingWindow.js'
 
 /**
  * Sloty = pojmenovaná místa v UI jádra (§8.3, §8.7). Uzavřený seznam; každé jméno musí být v katalogu
@@ -17,8 +30,325 @@ export type SlotId =
   /** `SceneModal` – formulář scény; pole modulu u scény. Props: `{ sceneId | null }` + `form` */
   | 'scene.form'
 
+/**
+ * Formulář jádra, do kterého slot přispívá (§8.3). Sekce modulu si drží rozpracovanou hodnotu sama a uloží ji
+ * ve funkci předané `onSubmit` – jádro ji zavolá s id entity, až entitu úspěšně uloží. Vrací odhlášení.
+ */
+export interface ModuleForm {
+  onSubmit(fn: (entityId: string) => Promise<void>): () => void
+}
+
+interface SlotPropsBySlot {
+  'campaign.toolbar': Record<never, never>
+  'scene.inputToolbar': { sceneId: string }
+  'scene.dock': { sceneId: string }
+  'scene.aiSettings': { sceneId: string; form: ModuleForm }
+  /** `sceneId` je null u nové scény (id dostane až v `form.onSubmit`) */
+  'scene.form': { sceneId: string | null; form: ModuleForm }
+}
+/** Props komponenty ve slotu – mapovaný typ hlídá, že každý `SlotId` má své props */
+export type SlotProps = { [S in SlotId]: SlotPropsBySlot[S] }
+
+/** Panel modulu – záložka v levém okně modulů, jde odtrhnout do vlastního okna (§8.4) */
+export interface ModulePanel {
+  id: string
+  title: string
+  icon: string
+  component: ComponentType
+  /** Výchozí poloha a velikost odtrženého okna */
+  detachedBox?: FloatingBox
+}
+
+export interface ModuleSettingsProps {
+  value: unknown
+  onChange(value: unknown): void
+}
+
 export interface ClientModule {
   manifest: ModuleManifest
+  /**
+   * Volitelný obal držící stav modulu sdílený jeho sloty a panely. Host ho připojí jednou, dokud je modul zapnutý;
+   * po vypnutí se odpojí a stav zmizí.
+   */
+  Provider?: ComponentType<{ children: ReactNode }>
+  /** Příspěvky do slotů (§8.3) */
+  slots?: { [S in SlotId]?: ComponentType<SlotProps[S]> }
+  /** Panely modulu (§8.4) */
+  panels?: ModulePanel[]
+  /** Formulář nastavení modulu v dialogu „Moduly“ (bez něj modul nastavení nemá) */
+  Settings?: ComponentType<ModuleSettingsProps>
 }
 
 export const defineClientModule = (module: ClientModule) => module
+
+// ---------------------------------------------------------------------------------------------------------------
+// Stav a akce kampaně (§8.1)
+
+export interface CampaignSnapshot {
+  gameName: string
+  /** Postavy, vypravěči, nastavení, modules */
+  setup: GameSetup
+  scenes: SceneMeta[]
+  threads: StoryThread[]
+  quests: Quest[]
+  factions: Faction[]
+  locations: StoryLocation[]
+  lore: LoreEntry[]
+  currentScene: SceneMeta | null
+  /** Repliky aktuální hrané scény */
+  currentEntries: StoryEntry[]
+  /** Rozpracovaný návrh AI vypravěče aktuální scény a zda AI právě píše */
+  aiSuggestion: AiSuggestion | null
+  aiBusy: boolean
+}
+
+export interface CampaignActions {
+  /** Znovu načte kampaň z BE (po zápisu modulu do dat jádra) */
+  reload(): Promise<void>
+  /** Spustí AI vypravěče aktuální scény – totéž co tlačítko 🤖 (včetně hlídačů generování) */
+  generateNarrator(prompt?: string): void
+  /** Hláška v pruhu stavu editoru */
+  notify(message: string, kind?: 'info' | 'error'): void
+  /** Otevře okno modulů na panelu tohoto modulu (nebo vynese odtržený panel do popředí) */
+  openPanel(panelId: string): void
+  closePanel(panelId: string): void
+}
+
+/** Události editoru (§8.4) */
+export interface CampaignEvents {
+  /** Přepnutí scény (null = žádná scéna) */
+  'scene.changed': { sceneId: string | null }
+  /** AI vypravěč vytvořil návrh */
+  'suggestion.created': { sceneId: string; suggestion: AiSuggestion }
+  /** Návrh byl celý přijat nebo odmítnut */
+  'suggestion.resolved': { sceneId: string; suggestionId: string; outcome: 'accepted' | 'rejected' }
+  /** Uloženo nastavení AI nebo formulář scény (po uložení dat modulů z `form.onSubmit`) */
+  'scene.saved': { sceneId: string }
+  /** Kampaň se znovu načetla z BE */
+  'campaign.reloaded': Record<string, never>
+}
+export type CampaignEventName = keyof CampaignEvents
+
+/** Žádost o generování AI vypravěče, kterou posuzují hlídače (`useNarratorGuard`) */
+export interface NarratorRequest {
+  sceneId: string
+  prompt?: string
+}
+/** `false` = generování se nespustí */
+export type NarratorGuard = (request: NarratorRequest) => boolean | Promise<boolean>
+
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+
+// ---------------------------------------------------------------------------------------------------------------
+// Rozhraní hostu – implementuje ho jádro (`solo-rpg-fe/src/moduleHost`); moduly používají jen hooky níže
+
+export interface ModuleHostBridge {
+  gameName: string
+  actions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify'>
+  openPanel(moduleId: string, panelId: string): void
+  closePanel(moduleId: string, panelId: string): void
+  saveSettings(moduleId: string, settings: unknown): Promise<void>
+  /** Požadavek na `/api/games/:game/modules/<moduleId><path>`; vyhodí chybu s hláškou BE */
+  request<T>(moduleId: string, method: HttpMethod, path: string, body?: unknown): Promise<T>
+  subscribe<E extends CampaignEventName>(name: E, handler: (payload: CampaignEvents[E]) => void): () => void
+  addGuard(guard: NarratorGuard): () => void
+}
+
+export interface ModuleScope {
+  id: string
+  /** Nastavení modulu v kampani (prošlé schématem, jinak `defaults`) */
+  settings: unknown
+}
+
+export const CampaignSnapshotContext = createContext<CampaignSnapshot | null>(null)
+export const ModuleHostBridgeContext = createContext<ModuleHostBridge | null>(null)
+export const ModuleScopeContext = createContext<ModuleScope | null>(null)
+
+function useRequired<T>(value: T | null, what: string): T {
+  if (value === null) throw new Error(`${what} je dostupné jen v komponentě modulu vykreslené hostem modulů.`)
+  return value
+}
+const useBridge = () => useRequired(useContext(ModuleHostBridgeContext), 'Rozhraní hostu modulů')
+const useScope = () => useRequired(useContext(ModuleScopeContext), 'Kontext modulu')
+
+/** Drží poslední verzi funkce, aby odběr nemusel při každém renderu znovu vznikat */
+function useLatest<T>(value: T) {
+  const ref = useRef(value)
+  useEffect(() => { ref.current = value })
+  return ref
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Hooky pro komponenty modulu (§8.2)
+
+export function useCampaign(): CampaignSnapshot {
+  return useRequired(useContext(CampaignSnapshotContext), 'Stav kampaně')
+}
+
+export function useCampaignActions(): CampaignActions {
+  const bridge = useBridge()
+  const { id } = useScope()
+  return useMemo(
+    () => ({
+      ...bridge.actions,
+      openPanel: (panelId: string) => bridge.openPanel(id, panelId),
+      closePanel: (panelId: string) => bridge.closePanel(id, panelId),
+    }),
+    [bridge, id],
+  )
+}
+
+export interface ModuleApi {
+  /** `path` je relativní k `/api/games/:game/modules/<id>` (např. `/brief`) */
+  request<T>(method: HttpMethod, path: string, body?: unknown): Promise<T>
+}
+
+export interface ModuleHandle<S> {
+  id: string
+  settings: S
+  saveSettings(next: S): Promise<void>
+  api: ModuleApi
+}
+
+export function useModule<S = unknown>(): ModuleHandle<S> {
+  const bridge = useBridge()
+  const { id, settings } = useScope()
+  return useMemo(
+    () => ({
+      id,
+      settings: settings as S,
+      saveSettings: (next: S) => bridge.saveSettings(id, next),
+      api: {
+        request: async <T,>(method: HttpMethod, path: string, body?: unknown) => {
+          const result = await bridge.request<T>(id, method, path, body)
+          if (method !== 'GET') notifyDataChange(bridge, id, path)
+          return result
+        },
+      },
+    }),
+    [bridge, id, settings],
+  )
+}
+
+// Zápis dat modulu jedním místem (formulář, `api.request`) obnoví ostatní `useModuleData` se stejnou cestou
+type DataListener = (path: string, source: object | undefined) => void
+const dataListeners = new WeakMap<ModuleHostBridge, Map<string, Set<DataListener>>>()
+
+function dataListenersOf(bridge: ModuleHostBridge, moduleId: string): Set<DataListener> {
+  let byModule = dataListeners.get(bridge)
+  if (!byModule) dataListeners.set(bridge, byModule = new Map())
+  let listeners = byModule.get(moduleId)
+  if (!listeners) byModule.set(moduleId, listeners = new Set())
+  return listeners
+}
+
+/** Jednotný tvar cesty k datům (`/data/…` + seřazený query), jiné cesty → null */
+function normalizeDataPath(path: string): string | null {
+  const url = new URL(path, 'http://module.local')
+  if (!url.pathname.startsWith('/data/')) return null
+  url.searchParams.sort()
+  return `${decodeURIComponent(url.pathname)}?${url.searchParams.toString()}`
+}
+
+function notifyDataChange(bridge: ModuleHostBridge, moduleId: string, path: string, source?: object) {
+  const normalized = normalizeDataPath(path)
+  if (normalized === null) return
+  for (const listener of dataListenersOf(bridge, moduleId)) listener(normalized, source)
+}
+
+/** Cesta obecného datového API (§5.3); klíč `kolekce/položka` míří na položku kolekce */
+function dataPath(key: string, entityId?: string): string {
+  const slash = key.indexOf('/')
+  const path = slash < 0
+    ? `/data/${encodeURIComponent(key)}`
+    : `/data/${encodeURIComponent(key.slice(0, slash))}/items/${encodeURIComponent(key.slice(slash + 1))}`
+  return entityId ? `${path}?entity=${encodeURIComponent(entityId)}` : path
+}
+
+export interface ModuleDataHandle<T> {
+  value: T | null
+  loading: boolean
+  /** Chyba posledního načtení (null = v pořádku) */
+  error: string | null
+  save(value: T): Promise<void>
+  remove(): Promise<void>
+  reload(): Promise<void>
+}
+
+/**
+ * Hodnota dat modulu (§5.3) – klíč z `manifest.data`, u kolekce `kolekce/položka`. Načte se při připojení,
+ * při změně klíče/entity, po `campaign.reloaded` a po zápisu téže cesty jinde v modulu (`save`/`remove`
+ * jiné instance, `api.request` jinou metodou než GET).
+ */
+export function useModuleData<T>(key: string, entityId?: string): ModuleDataHandle<T> {
+  const bridge = useBridge()
+  const { id } = useScope()
+  const path = dataPath(key, entityId)
+  const [state, setState] = useState<{ path: string; value: T | null; loading: boolean; error: string | null }>({
+    path, value: null, loading: true, error: null,
+  })
+  const generation = useRef(0)
+  const self = useRef({})
+
+  const reload = useCallback(async () => {
+    const mine = ++generation.current
+    setState(prev => ({ path, value: prev.path === path ? prev.value : null, loading: true, error: null }))
+    try {
+      const value = await bridge.request<T | null>(id, 'GET', path)
+      if (generation.current === mine) setState({ path, value, loading: false, error: null })
+    } catch (err) {
+      if (generation.current === mine) {
+        setState({ path, value: null, loading: false, error: err instanceof Error ? err.message : String(err) })
+      }
+    }
+  }, [bridge, id, path])
+
+  useEffect(() => { void reload() }, [reload])
+  useEffect(() => bridge.subscribe('campaign.reloaded', () => { void reload() }), [bridge, reload])
+  useEffect(() => {
+    const normalized = normalizeDataPath(path)
+    const listener: DataListener = (changed, source) => {
+      if (changed === normalized && source !== self.current) void reload()
+    }
+    const listeners = dataListenersOf(bridge, id)
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  }, [bridge, id, path, reload])
+
+  const save = useCallback(async (value: T) => {
+    const saved = await bridge.request<T>(id, 'PUT', path, value)
+    generation.current++
+    setState({ path, value: saved, loading: false, error: null })
+    notifyDataChange(bridge, id, path, self.current)
+  }, [bridge, id, path])
+
+  const remove = useCallback(async () => {
+    await bridge.request<void>(id, 'DELETE', path)
+    generation.current++
+    setState({ path, value: null, loading: false, error: null })
+    notifyDataChange(bridge, id, path, self.current)
+  }, [bridge, id, path])
+
+  const current = state.path === path ? state : { value: null, loading: true, error: null }
+  return { value: current.value, loading: current.loading, error: current.error, save, remove, reload }
+}
+
+/** Odběr události editoru (§8.4) */
+export function useCampaignEvent<E extends CampaignEventName>(name: E, handler: (payload: CampaignEvents[E]) => void): void {
+  const bridge = useBridge()
+  const latest = useLatest(handler)
+  useEffect(() => bridge.subscribe(name, payload => latest.current(payload)), [bridge, name, latest])
+}
+
+/** Hlídač generování AI vypravěče (§8.4) – `false` generování zastaví */
+export function useNarratorGuard(guard: NarratorGuard): void {
+  const bridge = useBridge()
+  const latest = useLatest(guard)
+  useEffect(() => bridge.addGuard(request => latest.current(request)), [bridge, latest])
+}
+
+/** Uloží data sekce modulu, až jádro uloží formulář (sloty `scene.form`, `scene.aiSettings`) */
+export function useFormSubmit(form: ModuleForm, fn: (entityId: string) => Promise<void>): void {
+  const latest = useLatest(fn)
+  useEffect(() => form.onSubmit(entityId => latest.current(entityId)), [form, latest])
+}
