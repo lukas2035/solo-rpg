@@ -369,8 +369,11 @@ export const SceneModeSchema = z.enum(['play', 'prose'])
 export type SceneMode = z.infer<typeof SceneModeSchema>
 
 
-/** Rozložení obrázku v próze: přes celou šířku stránky, nebo půlka stránky s textem obtékajícím zprava/zleva */
-export const ProseImageLayoutSchema = z.enum(['full', 'left', 'right'])
+/**
+ * Rozložení obrázku v próze: přes celou šířku stránky, půlka stránky s textem obtékajícím zprava/zleva, nebo malá
+ * ikonka vpravo u textu (stejná jako ikonky v interaktivním pohledu)
+ */
+export const ProseImageLayoutSchema = z.enum(['full', 'left', 'right', 'icon'])
 export type ProseImageLayout = z.infer<typeof ProseImageLayoutSchema>
 
 /**

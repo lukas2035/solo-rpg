@@ -2040,6 +2040,7 @@ export default function StoryEditor() {
               shownImage={interactiveViewImage}
               onImageIconsChange={icons => setPreferences(prev => ({ ...prev, interactiveProseImageIcons: icons }))}
               soundsEnabled
+              imageIconLayout
               className={interactiveView ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : undefined}
             />
           ) : (

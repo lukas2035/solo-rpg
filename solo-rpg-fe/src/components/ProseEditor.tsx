@@ -97,6 +97,8 @@ interface ProseEditorProps {
    * Bez toho se tlačítka skryjí; už vložené ikonky zvuků se ale zobrazují a přehrávají vždy.
    */
   soundsEnabled?: boolean
+  /** Nabídnout u obrázků rozložení „ikonka“ (zatím jen próza scén); už nastavené ikonky se zobrazují vždy */
+  imageIconLayout?: boolean
 }
 
 /** Úsek dokumentu k přepracování AI: pozice v ProseMirroru + markdown úseku a textu kolem (kontext pro model) */
@@ -186,8 +188,10 @@ interface ProseImageContextValue {
   /** URL obrázku právě zobrazeného vlevo v interaktivním pohledu (jeho ikonka dostane rámeček) */
   shownUrl: string | null
   onShow: (url: string) => void
+  /** V liště obrázku nabízet rozložení „ikonka“ */
+  iconLayout: boolean
 }
-const ProseImageContext = createContext<ProseImageContextValue>({ game: '', onReplace: () => {}, onFloat: () => {}, onFullscreen: () => {}, interactive: false, icons: false, shownUrl: null, onShow: () => {} })
+const ProseImageContext = createContext<ProseImageContextValue>({ game: '', onReplace: () => {}, onFloat: () => {}, onFullscreen: () => {}, interactive: false, icons: false, shownUrl: null, onShow: () => {}, iconLayout: false })
 
 /** Obrázek s rozložením: přes celou šířku / vlevo vedle textu / vpravo vedle textu */
 const ProseImage = Image.extend({
@@ -212,6 +216,7 @@ const LAYOUTS: { value: ProseImageLayout; label: string; title: string }[] = [
   { value: 'full', label: '▬', title: 'Na celou šířku' },
   { value: 'left', label: '◧', title: 'Vlevo, text vpravo' },
   { value: 'right', label: '◨', title: 'Vpravo, text vlevo' },
+  { value: 'icon', label: '▪', title: 'Jako malá ikonka vpravo u textu' },
 ]
 
 function ProseImageView({ node, updateAttributes, deleteNode, selected, editor, getPos }: NodeViewProps) {
@@ -223,9 +228,10 @@ function ProseImageView({ node, updateAttributes, deleteNode, selected, editor, 
   const fileRef = useRef<HTMLInputElement | null>(null)
 
   // Ikonky: malý čtvereček u okraje textu (vlevo jen u obrázků s rozložením vlevo), poloprůhledný, aby nerušil při čtení;
-  // ikonka obrázku zobrazeného vlevo je plně viditelná a má rámeček
-  const shown = storage.icons && !!url && url === storage.shownUrl
-  const layoutClass = storage.icons
+  // ikonka obrázku zobrazeného vlevo je plně viditelná a má rámeček. Rozložení „ikonka“ vypadá stejně i mimo interaktivní pohled.
+  const asIcon = storage.icons || layout === 'icon'
+  const shown = asIcon && !!url && url === storage.shownUrl
+  const layoutClass = asIcon
     ? `${layout === 'left' ? 'float-left mr-3' : 'float-right ml-3'} w-[72px] mb-1 transition-opacity ${shown ? 'opacity-100' : 'opacity-60 hover:opacity-100'}`
     : layout === 'left'
       ? 'float-left w-1/2 mr-6 mb-2'
@@ -237,7 +243,7 @@ function ProseImageView({ node, updateAttributes, deleteNode, selected, editor, 
     <NodeViewWrapper
       as="figure"
       data-layout={layout}
-      className={`prose-image group relative ${storage.icons ? 'my-1' : 'my-3'} ${layoutClass} ${selected ? 'ring-2 ring-[var(--accent)] rounded-lg' : ''}`}
+      className={`prose-image group relative ${asIcon ? 'my-1' : 'my-3'} ${layoutClass} ${selected ? 'ring-2 ring-[var(--accent)] rounded-lg' : ''}`}
       data-drag-handle
     >
       {url ? (
@@ -247,20 +253,20 @@ function ProseImageView({ node, updateAttributes, deleteNode, selected, editor, 
           title={storage.interactive ? 'Klik = zobrazit obrázek vlevo vedle textu' : 'Dvojklik = zobrazit na celou obrazovku'}
           onClick={storage.interactive ? () => storage.onShow(url) : undefined}
           onDoubleClick={storage.interactive ? undefined : e => { e.preventDefault(); storage.onFullscreen(url) }}
-          className={`block w-full rounded-lg select-none ${storage.icons ? `aspect-square object-cover rounded-md ${shown ? 'ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-black' : ''}` : 'h-auto'} ${storage.interactive ? 'cursor-pointer' : ''}`}
+          className={`block w-full rounded-lg select-none ${asIcon ? `aspect-square object-cover rounded-md ${shown ? 'ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-black' : ''}` : 'h-auto'} ${storage.interactive ? 'cursor-pointer' : ''}`}
           draggable={false}
         />
       ) : (
-        <div className={`w-full ${storage.icons ? 'aspect-square text-[10px]' : 'aspect-video text-sm'} rounded-lg bg-black/40 flex items-center justify-center text-center opacity-60`}>Obrázek chybí</div>
+        <div className={`w-full ${asIcon ? 'aspect-square text-[10px]' : 'aspect-video text-sm'} rounded-lg bg-black/40 flex items-center justify-center text-center opacity-60`}>Obrázek chybí</div>
       )}
       {editor.isEditable && !storage.interactive && (
         <div
           contentEditable={false}
-          className={`absolute top-2 left-1/2 -translate-x-1/2 flex gap-1 px-1.5 py-1 rounded-lg bg-black/80 border border-white/20 text-sm text-white shadow-lg transition-opacity ${
+          className={`absolute ${asIcon ? 'top-full right-0 z-10' : 'top-2 left-1/2 -translate-x-1/2'} flex gap-1 px-1.5 py-1 rounded-lg bg-black/80 border border-white/20 text-sm text-white shadow-lg transition-opacity ${
             selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
           }`}
         >
-          {LAYOUTS.map(l => (
+          {LAYOUTS.filter(l => l.value !== 'icon' || storage.iconLayout || layout === 'icon').map(l => (
             <button
               key={l.value}
               type="button"
@@ -401,7 +407,7 @@ const HIGHLIGHT_COLORS: { value: string; title: string }[] = [
 ]
 const HIGHLIGHT_COLOR_KEY = 'prose.highlightColor'
 
-export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, onCorrect, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick, onVisibleImageChange, imageIcons = false, onImageIconsChange, shownImage = null, soundsEnabled = false }: ProseEditorProps) {
+export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, onCorrect, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick, onVisibleImageChange, imageIcons = false, onImageIconsChange, shownImage = null, soundsEnabled = false, imageIconLayout = false }: ProseEditorProps) {
   const version = useAssetVersion()
   const [status, setStatus] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved')
   const [uploading, setUploading] = useState(0)
@@ -633,7 +639,8 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
     icons: interactive && imageIcons,
     shownUrl: interactive ? shownImage : null,
     onShow: url => latest.current.onImageClick?.(url),
-  }), [game, interactive, imageIcons, shownImage])
+    iconLayout: imageIconLayout,
+  }), [game, interactive, imageIcons, shownImage, imageIconLayout])
 
   const floatingWindows = useMemo(
     () => floatingImages.flatMap((src, i) => {

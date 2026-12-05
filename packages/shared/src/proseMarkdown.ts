@@ -91,7 +91,7 @@ function blockToMarkdown(node: ProseNode, resolveImage: (src: string) => string 
       if (!src) return null
       const alt = typeof node.attrs?.alt === 'string' ? node.attrs.alt.replace(/[[\]]/g, '') : ''
       const layout = node.attrs?.layout
-      const suffix = layout === 'left' || layout === 'right' ? ` <!-- layout="${layout}" -->` : ''
+      const suffix = layout === 'left' || layout === 'right' || layout === 'icon' ? ` <!-- layout="${layout}" -->` : ''
       return `![${alt}](${encodeURI(src)})${suffix}`
     }
     case PROSE_AUDIO_NODE: {
