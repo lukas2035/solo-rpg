@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CORRECTION_MODES, DEFAULT_NARRATOR_NAME, INTERACTIVE_TEXT_WIDTH_DEFAULT, INTERACTIVE_TEXT_WIDTH_MIN } from '@solo-rpg/shared'
 import type { CampaignPreferences, CorrectionMode, GameSettings } from '@solo-rpg/shared'
+import { useModuleHostInternal } from '../moduleHost/context'
 import { inputClass } from '../utils/forms'
 import { clampInteractiveTextWidth, maxInteractiveTextWidth, useViewportWidth } from '../utils/interactiveView'
 
@@ -60,9 +61,12 @@ function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange
 
 /**
  * Dialog ⚙️ Nastavení kampaně: přehled všeho, co se ukládá pro celou kampaň (ne pro jednotlivou scénu) – předvolby
- * zobrazení, vypravěč, pravidla, knihovna písem, pozadí hry a odkaz na nastavení AI. Uloží se hned tlačítkem Uložit.
+ * zobrazení, vypravěč, pravidla, knihovna písem, pozadí hry, odkaz na nastavení AI a přehled zapnutých modulů. Uloží se hned tlačítkem Uložit.
  */
-export default function CampaignSettingsModal({ settings, backgroundImageUrl, onSubmit, onOpenRules, onOpenAi, covered = false, onClose }: CampaignSettingsModalProps) {
+export default function CampaignSettingsModal({ settings, backgroundImageUrl, onSubmit, onOpenRules, onOpenAi, covered: coveredByEditor = false, onClose }: CampaignSettingsModalProps) {
+  const moduleHost = useModuleHostInternal()
+  // Dialog „Moduly“ se otevírá nad tímto dialogem – Esc patří jemu
+  const covered = coveredByEditor || (moduleHost?.modulesModalOpen ?? false)
   const [narratorName, setNarratorName] = useState(settings.narratorName)
   const [preferences, setPreferences] = useState<CampaignPreferences>(settings.preferences)
   const [saving, setSaving] = useState(false)
@@ -273,6 +277,38 @@ export default function CampaignSettingsModal({ settings, backgroundImageUrl, on
           </div>
           <p className="text-left text-sm text-[var(--text)] opacity-70">Která AI se k čemu v této kampani používá, seznam AI, provideři, historie a spotřeba.</p>
         </section>
+
+        {moduleHost && (
+          <section className={sectionClass}>
+            <div className="flex items-center gap-3">
+              <h3 className={headingClass}>🧩 Moduly</h3>
+              <button type="button" onClick={moduleHost.openModulesModal} className={`${secondaryButton} ml-auto`}>Nastavení modulů…</button>
+            </div>
+            <div className="text-left text-sm text-[var(--text)]">
+              {moduleHost.enabledManifests.length > 0
+                ? (
+                  <>
+                    <span className="font-semibold">Zapnuté moduly:</span>
+                    <ul className="mt-1 flex flex-col gap-1">
+                      {moduleHost.enabledManifests.map(manifest => (
+                        <li key={manifest.id} className="flex items-center gap-2">
+                          <span>{manifest.icon}</span>
+                          <span>{manifest.name}</span>
+                          {manifest.experimental && (
+                            <span className="px-1.5 py-0.5 rounded border border-amber-400/60 text-amber-300 text-[10px] uppercase tracking-wide">
+                              experimentální
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )
+                : <span className="opacity-60">Žádný modul není zapnutý.</span>}
+              <span className="block opacity-70 mt-1">Zapnutí, vypnutí a nastavení modulů kampaně. Ukládá se hned, nezávisle na tlačítku Uložit.</span>
+            </div>
+          </section>
+        )}
 
         {error && <p className="text-sm text-red-300">{error}</p>}
 

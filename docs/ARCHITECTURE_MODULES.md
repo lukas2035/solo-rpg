@@ -585,7 +585,8 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
 ### 8.5 Dialog „Moduly“
 Správa modulů má **vlastní tlačítko 🧩 v pásu kampaně** (`CharacterBar`, vedle ⚙️ a 🧠) a vlastní dialog
 `ModulesModal` (`solo-rpg-fe/src/moduleHost/`). Do ⚙️ `CampaignSettingsModal` nepatří – ten je už dnes velký a seznam
-modulů i s jejich nastavením poroste. (Rozhodl Lukáš 5. 12. 2026.)
+modulů i s jejich nastavením poroste. (Rozhodl Lukáš 5. 12. 2026.) V ⚙️ je jen sekce „🧩 Moduly“ se seznamem zapnutých
+modulů a tlačítkem „Nastavení modulů…“, které otevře tento dialog nad nastavením kampaně (stejně jako odkaz na 🧠 AI).
 
 - Seznam **všech** modulů z `MODULE_MANIFESTS`: ikona, název, popis, štítek „experimentální“, zaškrtávátko zapnuto/vypnuto.
 - Zaškrtnutí i odškrtnutí se ukládá **hned** (`PUT …/modules/:id`, žádné tlačítko Uložit) a projeví se bez reloadu;
