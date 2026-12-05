@@ -129,7 +129,7 @@ function requiresOf(id) {
 function partOf(insidePath) {
   if (stripExt(insidePath) === 'manifest') return 'manifest'
   const top = insidePath.split('/')[0]
-  return ['shared', 'server', 'client', 'test'].includes(top) ? top : 'other'
+  return ['shared', 'server', 'client', 'test', 'scripts'].includes(top) ? top : 'other'
 }
 const isIsomorphic = (part) => part === 'shared' || part === 'manifest'
 
@@ -160,8 +160,12 @@ for (const id of moduleIds) {
       if (target) {
         if (target.startsWith(`modules/${id}/`)) {
           const targetPart = partOf(target.slice(`modules/${id}/`.length))
-          if (isIsomorphic(part) && ['server', 'client', 'test'].includes(targetPart)) {
+          if (isIsomorphic(part) && ['server', 'client', 'test', 'scripts'].includes(targetPart)) {
             fail(where, `import '${specifier}' – ${part} musí být izomorfní, nesmí importovat ${targetPart}/ (§3.4.2)`)
+          } else if (part === 'scripts' && ['server', 'client', 'test'].includes(targetPart)) {
+            fail(where, `import '${specifier}' – scripts/ nesmí importovat ${targetPart}/ (§3.4.7)`)
+          } else if (targetPart === 'scripts' && part !== 'scripts') {
+            fail(where, `import '${specifier}' – scripts/ nikdo jiný importovat nesmí (§3.4.7)`)
           } else if (
             (part === 'server' && targetPart === 'client') ||
             (part === 'client' && targetPart === 'server')
@@ -183,8 +187,8 @@ for (const id of moduleIds) {
       }
 
       if (isBuiltin(specifier)) {
-        if (part !== 'server' && part !== 'test') {
-          fail(where, `import '${specifier}' – Node API jen v server/ a test/ (§3.4.2)`)
+        if (part !== 'server' && part !== 'test' && part !== 'scripts') {
+          fail(where, `import '${specifier}' – Node API jen v server/, test/ a scripts/ (§3.4.2, §3.4.7)`)
         }
         continue
       }

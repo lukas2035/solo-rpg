@@ -98,7 +98,8 @@ modules/                       workspace @solo-rpg/modules (jeden package.json p
     server/index.ts            defineServerModule({...}) + služby, routy, prompty, tabulky
     client/index.tsx           defineClientModule({...}) + komponenty, api klient modulu
     test/                      testy modulu
-    README.md                  co modul dělá, jaká data drží, které rozšiřující body používá
+    scripts/                   (volitelně) vývojářské Node skripty spouštěné ručně, viz §3.4 pravidlo 7
+    README.md                   co modul dělá, jaká data drží, které rozšiřující body používá
 solo-rpg-be/src/moduleHost/    registr, ModuleDataStore nad Postgresem, připojení rout, dispatch hooků, AI fasáda
 solo-rpg-fe/src/moduleHost/    CampaignContext, ModuleHostProvider, <ModuleSlot>, levé okno modulů (panely), dialog „Moduly“
 ```
@@ -154,6 +155,9 @@ Stejně se zapojí i `module-sdk` a `modules` – `exports` ukazují na `.ts` so
 6. **Výjimka pro testy (rozhodl Lukáš):** soubory v `modules/<id>/test/` smí relativně importovat ze `solo-rpg-be/src/`
    (integrační a zlaté testy modulu nad skutečným úložištěm a sestavením promptu). Kód modulu mimo `test/` dál ne;
    směr závislosti zůstává modul → jádro, takže smazání modulu jádro nerozbije.
+7. **Vývojářské skripty (rozhodl Lukáš):** `modules/<id>/scripts/` jsou samostatné Node skripty spouštěné ručně
+   (např. příprava dat); aplikace je nenačítá. Smí `node:*`, vlastní `shared/` modulu a balíčky podle pravidla 1;
+   nesmí `server/`, `client/` ani `test/` a nesmí nic ze `solo-rpg-be/src/`. Do typové kontroly ani agregace nepatří.
 
 Skript stačí jednoduchý (projít soubory, regexem vytáhnout `from '…'`, ověřit pravidla, při porušení `exit 1`).
 
