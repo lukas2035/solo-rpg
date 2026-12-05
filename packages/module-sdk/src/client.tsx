@@ -1,6 +1,7 @@
 /** Klientská část kontraktu modulů (docs/ARCHITECTURE_MODULES.md §8) */
 import type {
   AiSuggestion,
+  EntityKind,
   Faction,
   GameSetup,
   LoreEntry,
@@ -29,6 +30,8 @@ export type SlotId =
   | 'scene.aiSettings'
   /** `SceneModal` – formulář scény; pole modulu u scény. Props: `{ sceneId | null }` + `form` */
   | 'scene.form'
+  /** Formuláře entit (dnes `CharacterModal`); rozšíření parametrů entity. Props: `{ kind, entityId | null }` + `form` */
+  | 'entity.form'
 
 /**
  * Formulář jádra, do kterého slot přispívá (§8.3). Sekce modulu si drží rozpracovanou hodnotu sama a uloží ji
@@ -45,6 +48,8 @@ interface SlotPropsBySlot {
   'scene.aiSettings': { sceneId: string; form: ModuleForm }
   /** `sceneId` je null u nové scény (id dostane až v `form.onSubmit`) */
   'scene.form': { sceneId: string | null; form: ModuleForm }
+  /** `kind` = druh entity formuláře (modul si vybere, ke kterým se přidá); `entityId` je null u nové entity */
+  'entity.form': { kind: EntityKind; entityId: string | null; form: ModuleForm }
 }
 /** Props komponenty ve slotu – mapovaný typ hlídá, že každý `SlotId` má své props */
 export type SlotProps = { [S in SlotId]: SlotPropsBySlot[S] }
@@ -347,7 +352,7 @@ export function useNarratorGuard(guard: NarratorGuard): void {
   useEffect(() => bridge.addGuard(request => latest.current(request)), [bridge, latest])
 }
 
-/** Uloží data sekce modulu, až jádro uloží formulář (sloty `scene.form`, `scene.aiSettings`) */
+/** Uloží data sekce modulu, až jádro uloží formulář (sloty `scene.form`, `scene.aiSettings`, `entity.form`) */
 export function useFormSubmit(form: ModuleForm, fn: (entityId: string) => Promise<void>): void {
   const latest = useLatest(fn)
   useEffect(() => form.onSubmit(entityId => latest.current(entityId)), [form, latest])

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_PROSE_BACKGROUND, type Character } from '@solo-rpg/shared'
+import type { ModuleForm } from '@solo-rpg/module-sdk/client'
+import ModuleSlot from '../moduleHost/ModuleSlot'
 import ProseBackgroundModal, { type ProseBackgroundDraft } from './ProseBackgroundModal'
 import { assetUrl, useAssetVersion } from '../utils/api'
 import { inputClass, selectAll } from '../utils/forms'
@@ -41,10 +43,15 @@ interface CharacterModalProps {
   onSubmit: (values: CharacterFormValues) => Promise<void>
   onDelete?: () => Promise<void>
   onClose: () => void
+  /**
+   * Sekce modulů (slot `entity.form`), uloží se po uložení postavy; `entityId` je null u postavy, která ještě nemá
+   * soubor. Bez něj se slot nevykreslí (rychlé založení postavy z výběru).
+   */
+  moduleSlot?: { form: ModuleForm; entityId: string | null }
 }
 
 /** Dialog pro vytvoření a úpravu postavy (jméno, příjmení, nickname, portrét, markdown poznámky) */
-export default function CharacterModal({ game, onLibraryChanged, character, image, onSubmit, onDelete, onClose }: CharacterModalProps) {
+export default function CharacterModal({ game, onLibraryChanged, character, image, onSubmit, onDelete, onClose, moduleSlot }: CharacterModalProps) {
   const isEdit = character !== null
   const [firstName, setFirstName] = useState(character?.firstName ?? '')
   const [lastName, setLastName] = useState(character?.lastName ?? '')
@@ -274,6 +281,8 @@ export default function CharacterModal({ game, onLibraryChanged, character, imag
             className={`${inputClass} font-mono text-sm resize-y whitespace-pre-wrap`}
           />
         </label>
+
+        {moduleSlot && <ModuleSlot name="entity.form" kind="character" entityId={moduleSlot.entityId} form={moduleSlot.form} />}
 
         {error && (
           <div className="px-3 py-2 rounded-lg bg-red-900/70 border border-red-500 text-sm text-red-100">{error}</div>

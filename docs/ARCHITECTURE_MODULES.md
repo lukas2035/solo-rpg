@@ -543,7 +543,7 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
 | `scene.dock` | `StoryEditor` – nad vstupem hrané scény, kde je dnes `DirectorPanel` | `{ sceneId }` | panel modulu ukotvený ke scéně |
 | `scene.aiSettings` | `AiSceneModal` – dialog 🤖 nastavení AI scény | `{ sceneId }` + `form` | přepínače modulu pro AI ve scéně |
 | `scene.form` | `SceneModal` – formulář scény | `{ sceneId \| null }` + `form` | pole modulu u scény (výběr kontextových scén) |
-| `entity.form` *(zatím nevloženo)* | formuláře entit (`CharacterModal`, později další) | `{ kind, entityId \| null }` + `form` | rozšíření parametrů entity (D&D: úroveň, XP) |
+| `entity.form` | formuláře entit – dnes `CharacterModal` otevřený z editoru (ne rychlé založení postavy z výběru) | `{ kind, entityId \| null }` + `form` | rozšíření parametrů entity (D&D: úroveň, XP) |
 | `sidePanel.tab` *(zatím nevloženo)* | `SidePanel` – záložky Nitě / Frakce / … | – | vlastní záložka modulu |
 
 - Tlačítka: SDK dodá `ToolbarButton` (ikona, title, aktivní stav, tečka „něco čeká“) ve stylu stávajících tlačítek, aby
@@ -555,8 +555,8 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
   entitu, která před uložením id nemá). Zrušení formuláře = nic se neuloží. Selže‑li uložení sekce modulu, entita
     jádra zůstane uložená a editor ukáže hlášku s chybou.
 - V první fázi se do jádra vloží jen sloty, které potřebuje `experimental-narrator` (`scene.inputToolbar`, `scene.dock`,
-  `scene.aiSettings`, `scene.form`) a `campaign.toolbar` + levé okno modulů s panely (§8.4). `entity.form` a `sidePanel.tab` jsou navržené a přidají
-  se s prvním modulem, který je použije.
+  `scene.aiSettings`, `scene.form`) a `campaign.toolbar` + levé okno modulů s panely (§8.4). `entity.form` přibyl
+  s modulem D&D 5.5; `sidePanel.tab` je navržený a přidá se s prvním modulem, který ho použije.
 
 ### 8.4 Panely modulů, události, hlídač generování
 - **Panely a levé okno modulů.** Modul nabídne jeden nebo více **panelů** (`ClientModule.panels`) – větší pracovní

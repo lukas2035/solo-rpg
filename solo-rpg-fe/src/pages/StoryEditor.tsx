@@ -209,6 +209,7 @@ export default function StoryEditor() {
   const moduleRuntime = useModuleRuntime()
   const sceneFormHost = useModuleFormHost()
   const aiSceneFormHost = useModuleFormHost()
+  const characterFormHost = useModuleFormHost()
 
   // Sledování změn ve složce hry (SSE z BE)
   useEffect(() => {
@@ -785,6 +786,9 @@ export default function StoryEditor() {
     }
     // Nová postava (i z dočasné) patří do scény, ve které vznikla
     if (!persisted) await addCharacterToCurrentScene(saved.name)
+    // Sekce modulů v dialogu (chyba nezastaví zavření dialogu, jen se ohlásí)
+    const moduleErrors = await characterFormHost.submit(saved.id)
+    if (moduleErrors.length) setModuleNotice({ message: `Data modulů se nepodařilo uložit: ${moduleErrors.join('; ')}`, kind: 'error' })
   }
 
   /** Nová postava z dialogu scény – do scény ji přidá checklist při submitu, ne aktuální scéna */
@@ -2302,6 +2306,7 @@ export default function StoryEditor() {
           onSubmit={handleCharacterSubmit}
           onDelete={editingCharacter ? () => deleteCharacter(editingCharacter.id) : undefined}
           onClose={() => setCharacterModal(null)}
+          moduleSlot={{ form: characterFormHost.form, entityId: editingCharacter && !isEphemeral(editingCharacter) ? editingCharacter.id : null }}
         />
       )}
       {/* Výběr postav aktuální scény („+“ v pásu postav) */}

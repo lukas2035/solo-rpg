@@ -55,7 +55,7 @@ export interface ModuleFormHost {
   submit(entityId: string): Promise<string[]>
 }
 
-/** Formulář jádra se sloty modulů (`scene.form`, `scene.aiSettings`) – jádro po uložení entity zavolá `submit` */
+/** Formulář jádra se sloty modulů (`scene.form`, `scene.aiSettings`, `entity.form`) – jádro po uložení entity zavolá `submit` */
 export function useModuleFormHost(): ModuleFormHost {
   const [host] = useState<ModuleFormHost>(() => {
     const handlers = new Set<(entityId: string) => Promise<void>>()
