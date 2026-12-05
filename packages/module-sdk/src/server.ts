@@ -7,6 +7,7 @@ import type { GameEvent, StorageProvider } from './storage.js'
 
 export { AiError, type ChatMessage, type ChatResult, type ChatUsage } from './ai.js'
 export { ConflictError, NotFoundError, ValidationError, type AssetInput, type GameEvent, type GameEventInput, type StorageProvider } from './storage.js'
+export { estimateTokens, transcriptCutoff } from './tokens.js'
 
 /**
  * Hooky AI vypravěče (§6.3). Seznam musí odpovídat dokumentu – hlídá `scripts/check-module-boundaries.mjs`.

@@ -1,5 +1,5 @@
 import type { Character, Narrator, SceneMeta, StoryEntry } from '@solo-rpg/shared'
-import { transcriptCutoff } from '../narrative/contextBuilder.js'
+import { transcriptCutoff } from './tokens.js'
 import type { ChatMessage } from './types.js'
 
 /**

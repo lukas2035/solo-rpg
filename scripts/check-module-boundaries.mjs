@@ -177,6 +177,7 @@ for (const id of moduleIds) {
           }
           continue
         }
+        if (part === 'test' && target.startsWith('solo-rpg-be/src/')) continue
         fail(where, `import '${specifier}' – modul smí relativně importovat jen ze své složky (§3.4.1, §3.4.3)`)
         continue
       }

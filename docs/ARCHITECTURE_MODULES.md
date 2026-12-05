@@ -151,6 +151,9 @@ Stejně se zapojí i `module-sdk` a `modules` – `exports` ukazují na `.ts` so
 3. Modul nesmí importovat jiný modul. Výjimka: `modules/<jiný>/shared/` modulu uvedeného v `manifest.requires`.
 4. Jádro (`solo-rpg-be`, `solo-rpg-fe`, `packages/*`) nesmí importovat nic z `modules/` kromě tří agregačních souborů.
 5. `packages/shared` nesmí obsahovat typy patřící jednomu modulu.
+6. **Výjimka pro testy (rozhodl Lukáš):** soubory v `modules/<id>/test/` smí relativně importovat ze `solo-rpg-be/src/`
+   (integrační a zlaté testy modulu nad skutečným úložištěm a sestavením promptu). Kód modulu mimo `test/` dál ne;
+   směr závislosti zůstává modul → jádro, takže smazání modulu jádro nerozbije.
 
 Skript stačí jednoduchý (projít soubory, regexem vytáhnout `from '…'`, ověřit pravidla, při porušení `exit 1`).
 

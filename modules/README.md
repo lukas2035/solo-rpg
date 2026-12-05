@@ -26,7 +26,8 @@ Odebrání modulu = smazat složku a ty tři řádky; build a testy jádra pak m
 
 Dále: `server/` neimportuje `client/` a naopak; `shared/` a `manifest.ts` neimportují ani jedno, ani React či Node.
 Jiný modul nesmí importovat – výjimkou je `modules/<jiný>/shared/`, je-li `<jiný>` v `manifest.requires`.
-Nic z `solo-rpg-be`, `solo-rpg-fe` ani z dalších `packages/`.
+Nic z `solo-rpg-be`, `solo-rpg-fe` ani z dalších `packages/`. Výjimka: testy v `test/` smějí relativně importovat
+ze `solo-rpg-be/src/` (integrační a zlaté testy nad úložištěm a sestavením promptu, §3.4 bod 6).
 
 Data si modul ukládá jen do úložiště modulů (`useModuleData`, `ctx.data`), nikdy do `fields` entit jádra.
 Pravidla hlídá `scripts/check-module-boundaries.mjs` (součást `npm.cmd run lint`).
