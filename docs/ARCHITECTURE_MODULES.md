@@ -519,6 +519,7 @@ Hooky pro komponenty modulu (implementaci dodá host přes context; SDK definuje
 | Hook | Vrací |
 |---|---|
 | `useCampaign()` | `CampaignSnapshot` |
+| `useAssetUrl(ref)` | URL obrázku kampaně (např. portrét `character.image`) pro `<img>`; null = bez obrázku |
 | `useCampaignActions()` | `CampaignActions` (`openPanel` / `closePanel` míří na panely volajícího modulu) |
 | `useModule<S>()` | `{ id, settings: S, saveSettings(next), api }` – `api.request<T>(method, path, body?)` míří na `/api/games/:game/modules/<id>/…` a nese stejné hlavičky jako `utils/api.ts` |
 | `useModuleData<T>(key, entityId?)` | `{ value, loading, error, save, remove, reload }` (§5.3); klíč `kolekce/položka` míří na položku kolekce |

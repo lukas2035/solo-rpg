@@ -4,6 +4,7 @@ import type {
   EntityKind,
   Faction,
   GameSetup,
+  ImageRef,
   LoreEntry,
   Quest,
   SceneMeta,
@@ -155,6 +156,8 @@ export interface ModuleHostBridge {
   saveSettings(moduleId: string, settings: unknown): Promise<void>
   /** Požadavek na `/api/games/:game/modules/<moduleId><path>`; vyhodí chybu s hláškou BE */
   request<T>(moduleId: string, method: HttpMethod, path: string, body?: unknown): Promise<T>
+  /** URL obrázku kampaně (cesta ve vaultu / vzdálená URL) použitelná v `<img>`; null = bez obrázku */
+  assetUrl(ref: ImageRef): string | null
   subscribe<E extends CampaignEventName>(name: E, handler: (payload: CampaignEvents[E]) => void): () => void
   addGuard(guard: NarratorGuard): () => void
 }
@@ -188,6 +191,11 @@ function useLatest<T>(value: T) {
 
 export function useCampaign(): CampaignSnapshot {
   return useRequired(useContext(CampaignSnapshotContext), 'Stav kampaně')
+}
+
+/** URL obrázku kampaně (např. portrét postavy `character.image`) pro `<img>`; null = bez obrázku */
+export function useAssetUrl(ref: ImageRef): string | null {
+  return useBridge().assetUrl(ref)
 }
 
 export function useCampaignActions(): CampaignActions {

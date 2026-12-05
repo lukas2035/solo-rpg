@@ -60,6 +60,9 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
     [enabled],
   )
 
+  // Nová verze obrázků (nahraný / vyměněný portrét) → nové URL v modulech
+  const assetVersion = api.useAssetVersion()
+
   const bridge = useMemo<ModuleHostBridge>(() => ({
     gameName,
     actions: {
@@ -87,9 +90,10 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
       latest.current.onModulesChange(await api.updateModuleState(gameName, moduleId, { settings }))
     },
     request: (moduleId, method, path, body) => api.moduleRequest(gameName, moduleId, method, path, body),
+    assetUrl: ref => api.assetUrl(gameName, ref, assetVersion),
     subscribe: (name, handler) => runtime.subscribe(name, handler),
     addGuard: guard => runtime.addGuard(guard),
-  }), [gameName, runtime, updateLayout])
+  }), [gameName, runtime, updateLayout, assetVersion])
 
   const panelsOpen = layout.open && panels.length > 0
   const internal = useMemo<ModuleHostInternal>(() => ({
