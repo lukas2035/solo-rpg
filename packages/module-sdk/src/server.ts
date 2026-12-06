@@ -62,6 +62,11 @@ export interface ServerModule {
   lifecycle?: {
     onEnabled?(game: string): Promise<void>
     onDisabled?(game: string): Promise<void>
+    /**
+     * Po uložení změněného nastavení (i u vypnutého modulu). `previous` a `next` jsou zvalidované schématem
+     * nastavení (`previous` případně výchozí); chyba se jen zaloguje, nastavení zůstane uložené.
+     */
+    onSettingsChanged?(game: string, previous: unknown, next: unknown): Promise<void>
   }
 }
 

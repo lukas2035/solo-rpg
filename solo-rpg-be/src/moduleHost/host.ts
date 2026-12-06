@@ -129,13 +129,16 @@ export class ModuleHost {
    * lifecycle hooky se volají po zápisu a jejich chyby se jen zalogují.
    */
   async update(game: string, moduleId: string, update: ModuleStateUpdate): Promise<GameModulesState> {
-    const { manifest } = this.require(moduleId).module
+    const { module: updated } = this.require(moduleId)
+    const { manifest } = updated
     let settings: unknown
+    let previousSettings: unknown
     if (update.settings !== undefined) {
       if (!manifest.settings) throw new ValidationError(`Modul „${manifest.name}“ nemá nastavení.`)
       const parsed = manifest.settings.schema.safeParse(update.settings)
       if (!parsed.success) throw new ValidationError(`Nastavení modulu „${manifest.name}“ je neplatné: ${parsed.error.issues.map(i => `${i.path.join('.') || '(kořen)'}: ${i.message}`).join('; ')}`)
       settings = parsed.data
+      previousSettings = await this.settingsOf(game, moduleId)
     }
 
     const toggled: { id: string; enabled: boolean }[] = []
@@ -168,6 +171,14 @@ export class ModuleHost {
         await hook.call(module.lifecycle, game)
       } catch (error) {
         this.deps.log.warn(`[moduly] ${id}.${enabled ? 'onEnabled' : 'onDisabled'} selhal: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    const onSettingsChanged = updated.lifecycle?.onSettingsChanged
+    if (settings !== undefined && onSettingsChanged && JSON.stringify(settings) !== JSON.stringify(previousSettings)) {
+      try {
+        await onSettingsChanged.call(updated.lifecycle, game, previousSettings, settings)
+      } catch (error) {
+        this.deps.log.warn(`[moduly] ${moduleId}.onSettingsChanged selhal: ${error instanceof Error ? error.message : String(error)}`)
       }
     }
     return next

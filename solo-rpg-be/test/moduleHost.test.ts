@@ -85,6 +85,9 @@ const alpha: ServerModule = defineServerModule({
     async onDisabled() {
       throw new Error('vypnutí selhalo')
     },
+    async onSettingsChanged(game, previous, next) {
+      lifecycle.push(`alpha~ ${game} ${JSON.stringify(previous)} ${JSON.stringify(next)}`)
+    },
   },
   narrator: {
     async beforeGenerate() {
@@ -194,6 +197,20 @@ describe('stav modulů v kampani', () => {
     warnings.length = 0
     expect(await host.settingsOf(G, 'alpha')).toEqual({ level: 1 })
     expect(warnings.length).toBe(1)
+  })
+
+  it('onSettingsChanged: jen při skutečné změně nastavení (i u vypnutého modulu), dostane předchozí a nové', async () => {
+    lifecycle.length = 0
+    await host.update(G, 'alpha', { settings: { level: 2 } })
+    await host.update(G, 'alpha', { settings: { level: 2 } })
+    await host.update(G, 'alpha', { enabled: true })
+    await host.update(G, 'alpha', { settings: { level: 4 } })
+    expect(lifecycle).toEqual([
+      `alpha~ ${G} {"level":1} {"level":2}`,
+      `alpha+ ${G}`,
+      `alpha~ ${G} {"level":2} {"level":4}`,
+    ])
+    await host.update(G, 'alpha', { enabled: false })
   })
 
   it('neznámé a neplatné záznamy (modul odebraný z kódu) zůstanou při změně beze změny', async () => {

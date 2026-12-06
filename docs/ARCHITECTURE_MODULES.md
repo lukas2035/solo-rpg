@@ -236,6 +236,7 @@ type GameModulesState = Record<string, { enabled: boolean; settings: unknown }>
 |---|---|
 | Zapnout | `enabled = true`; zavolá se `lifecycle.onEnabled` (pokud je). UI modulu se objeví bez reloadu. |
 | Vypnout | `enabled = false`; `lifecycle.onDisabled`. **Data a nastavení zůstávají.** Sloty, panely, hooky a routy modulu přestanou existovat (routy vrací 409). |
+| Změnit nastavení | Uloží se zvalidované nastavení; když se opravdu změnilo, zavolá se `lifecycle.onSettingsChanged(game, previous, next)` – i u vypnutého modulu (např. přepočet dat modulu podle nového režimu). |
 | Znovu zapnout | Modul naváže na svá uložená data. |
 | „Smazat data modulu“ (samostatné tlačítko s potvrzením, jen u vypnutého modulu) | Smaže řádky `module_data` modulu, jeho `events` (`module.<id>.%`) a `settings`. |
 | Smazání entity / kampaně | Data modulu přilepená k entitě / kampani zmizí kaskádou (FK). |
@@ -337,6 +338,8 @@ export interface ServerModule {
   lifecycle?: {
     onEnabled?(game: string): Promise<void>
     onDisabled?(game: string): Promise<void>
+    /** Po uložení změněného nastavení (i u vypnutého modulu); `previous`/`next` zvalidované, chyba se jen zaloguje */
+    onSettingsChanged?(game: string, previous: unknown, next: unknown): Promise<void>
   }
 }
 export const defineServerModule = (module: ServerModule) => module
