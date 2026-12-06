@@ -138,7 +138,7 @@ export default function NotesView({ game, notes, scene, onNotesChanged, onPinned
       >
         📌
       </button>
-      <button type="button" title="Hromadně přiřadit listy ke scénám" disabled={busy} onClick={onOpenBulkPin} className={toolButton}>🗂 Scény</button>
+      <button type="button" title="Hromadně přiřadit listy ke scénám" disabled={busy} onClick={onOpenBulkPin} className={toolButton}>🗂️ Scény</button>
     </>
   )
 

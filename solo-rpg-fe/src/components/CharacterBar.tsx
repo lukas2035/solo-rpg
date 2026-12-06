@@ -480,7 +480,7 @@ export default function CharacterBar({
               title="Knihovna obrázků kampaně – portréty, pozadí, ilustrace; filtry podle použití"
               className="w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
             >
-              🗂
+              🗂️
             </button>
           )}
           {onOpenBackground && (
@@ -607,7 +607,7 @@ export default function CharacterBar({
                 notesFloatingOpen ? 'border-[var(--accent)] bg-[var(--accent)]/20' : 'border-[var(--accent)]/60'
               }`}
             >
-              🗒
+              🗒️
             </button>
           )}
           <ModulePanelsButton />

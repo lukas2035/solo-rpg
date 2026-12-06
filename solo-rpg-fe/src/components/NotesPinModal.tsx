@@ -108,7 +108,7 @@ export default function NotesPinModal({ scenes, notes, currentSceneId, onSave, o
         onClick={e => e.stopPropagation()}
         className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 w-[860px] max-w-full max-h-full flex flex-col gap-4"
       >
-        <h2 className="text-xl font-bold text-[var(--accent)]">🗂 Poznámkové listy připnuté ke scénám</h2>
+        <h2 className="text-xl font-bold text-[var(--accent)]">🗂️ Poznámkové listy připnuté ke scénám</h2>
         <p className="text-sm text-[var(--text)] opacity-80">
           Zaškrtni, které listy patří ke kterým scénám. Klik na název listu přepne celý sloupec, klik na scénu celý řádek,
           Shift+klik vyplní rozsah scén. Připnuté listy se zobrazí jako výchozí v poznámkách a přikládají se k exportu scén.

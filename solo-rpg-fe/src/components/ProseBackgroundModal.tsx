@@ -168,7 +168,7 @@ export default function ProseBackgroundModal({ game, value, onSave, onLibraryCha
               <div className="text-sm">Obrázek</div>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => fileRef.current?.click()} className={button}>📁 Ze souboru</button>
-                <button type="button" onClick={() => setLibraryOpen(true)} className={button}>🗂 Z knihovny</button>
+                <button type="button" onClick={() => setLibraryOpen(true)} className={button}>🗂️ Z knihovny</button>
                 <button type="button" onClick={() => void pasteFromClipboard()} title="Vložit obrázek ze schránky (funguje i Ctrl+V kdekoli v tomto dialogu)" className={button}>📋 Ze schránky</button>
                 {image && <button type="button" onClick={() => setImage(null)} className={`${button} hover:border-red-400/60 hover:bg-red-500/20`}>✕ Bez obrázku</button>}
               </div>

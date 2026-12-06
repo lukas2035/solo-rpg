@@ -150,7 +150,7 @@ export default function ProseImageLibraryModal({ game, title, onSelect, onChange
         onClick={e => e.stopPropagation()}
       >
         <div className="flex items-center gap-3">
-          <h2 className="text-xl font-bold text-cyan-300">🗂 {title ?? 'Knihovna obrázků'}</h2>
+          <h2 className="text-xl font-bold text-cyan-300">🗂️ {title ?? 'Knihovna obrázků'}</h2>
           <span className="text-xs opacity-60">{images ? (filtering ? `${visible.length} z ${images.length} obrázků` : `${images.length} obrázků`) : ''}</span>
           <button type="button" onClick={() => void reload()} title="Načíst knihovnu znovu a přepočítat použití obrázků z aktuálního stavu kampaně" className="ml-auto px-3 h-8 rounded-md border border-white/15 hover:bg-white/10 text-sm">↻ Aktualizovat</button>
           <button type="button" onClick={onClose} className="px-3 h-8 rounded-md border border-white/15 hover:bg-white/10 text-sm">Zavřít</button>

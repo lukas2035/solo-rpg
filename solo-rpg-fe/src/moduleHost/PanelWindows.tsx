@@ -32,7 +32,7 @@ export default function PanelWindows({ panels, elements, layout, focused, update
     <>
       {layout.open && (
         <FloatingWindow
-          title="🗂 Panely modulů"
+          title="🗂️ Panely modulů"
           defaultBox={layout.boxes[MAIN_WINDOW] ?? mainWindowDefaultBox()}
           onBoxChange={saveBox(MAIN_WINDOW)}
           active={focused === MAIN_WINDOW}

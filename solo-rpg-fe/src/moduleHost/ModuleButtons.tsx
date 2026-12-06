@@ -20,5 +20,5 @@ export function ModulesButton() {
 export function ModulePanelsButton() {
   const host = useModuleHostInternal()
   if (!host || host.panels.length === 0) return null
-  return <ToolbarButton icon="🗂" title="Panely modulů" onClick={host.togglePanels} active={host.panelsOpen} />
+  return <ToolbarButton icon="🗂️" title="Panely modulů" onClick={host.togglePanels} active={host.panelsOpen} />
 }
