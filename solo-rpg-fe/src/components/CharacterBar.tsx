@@ -32,8 +32,6 @@ interface CharacterBarProps {
   onCharacterImageDrop: (characterId: string, file: File) => void
   /** Ikona ✕ u postavy → odebrat jen z aktuální scény (postava ve hře zůstává) */
   onCharacterRemoveFromScene?: (characterId: string) => void
-  /** Pravý klik → smazat postavu z celé hry */
-  onCharacterDelete?: (characterId: string) => void
   onExportMarkdown?: () => string
   /** Otevře dialog exportu hry (celá hra nebo vybrané scény) do jednoho textového Markdown souboru */
   onExportGame?: () => void
@@ -106,7 +104,6 @@ export default function CharacterBar({
   onPortraitFloat,
   onCharacterImageDrop,
   onCharacterRemoveFromScene,
-  onCharacterDelete,
   onExportMarkdown,
   onExportGame,
   onRenameGame,
@@ -186,14 +183,6 @@ export default function CharacterBar({
     }
   }
 
-  const handleCharacterContextMenu = (e: React.MouseEvent, character: Character) => {
-    e.preventDefault()
-    if (!onCharacterDelete) return
-    if (window.confirm(`Opravdu chceš smazat postavu „${character.name}“?`)) {
-      onCharacterDelete(character.id)
-    }
-  }
-
   const handleCopyMarkdown = async () => {
     if (!onExportMarkdown) return
     try {
@@ -250,7 +239,6 @@ export default function CharacterBar({
                 if (character.image && onPortraitClick) onPortraitClick(character.image, character.name)
                 else onCharacterClick(character.id)
               }}
-              onContextMenu={(e) => handleCharacterContextMenu(e, character)}
             >
               <div
                 className={`rounded-lg border-2 overflow-hidden bg-gradient-to-b from-gray-700 to-gray-900 flex items-center justify-center hover:border-[var(--accent)] hover:shadow-lg hover:shadow-[var(--accent)]/50 transition-all ${

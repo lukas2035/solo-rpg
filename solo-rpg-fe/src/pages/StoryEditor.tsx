@@ -1008,10 +1008,6 @@ export default function StoryEditor() {
     runAi(currentSceneId, prompt).catch(() => { /* chyba je v aiError */ })
   }
 
-  const handleCharacterDelete = (characterId: string) => {
-    deleteCharacter(characterId).catch(error => console.error('Smazání postavy selhalo:', error))
-  }
-
   const handleEntryDelete = (entryId: string) => {
     const newEntries = storyEntries.filter(entry => entry.id !== entryId)
     setStoryEntries(newEntries)
@@ -1826,7 +1822,6 @@ export default function StoryEditor() {
         onPortraitFloat={handlePortraitFloat}
         onCharacterImageDrop={handleCharacterImageDrop}
         onCharacterRemoveFromScene={(id) => void removeCharacterFromCurrentScene(id).catch(error => console.error('Odebrání postavy ze scény selhalo:', error))}
-        onCharacterDelete={handleCharacterDelete}
         onExportMarkdown={handleExportMarkdown}
         onExportGame={() => setShowExportModal(true)}
         onRenameGame={handleRenameGame}

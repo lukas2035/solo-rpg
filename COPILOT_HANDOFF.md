@@ -458,7 +458,7 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   „Pozadí – <scéna>“, obrázek sleduje `displayBackground` aktuální scény))
   a ✕ (`onCharacterRemoveFromScene` → `removeCharacterFromCurrentScene`: PATCH scény bez postavy
   v `characters` i `aiCharacters`, postava ve hře i její záznamy zůstávají; jen pro `DisplayCharacter.inScene`, ne dočasné mluvčí),
-  pravý klik = smazání z celé hry.   `StoryEditor`: `persistStory` vrací Promise a ukládá ji do `pendingSaveRef`; AI se **nespouští automaticky
+  smazání postavy z celé hry jen tlačítkem v dialogu postavy (pravý klik na portrét už nic nemaže).   `StoryEditor`: `persistStory` vrací Promise a ukládá ji do `pendingSaveRef`; AI se **nespouští automaticky
     po záznamu hráče**, ale tlačítkem „🤖 AI pokračuje“ v `InputArea` vpravo od záložky vypravěče (`onGenerateAi`/`aiBusy` props,
     jen když `scene.ai` a existuje vypravěč; odeslání prázdného políčka v `handleSubmit` volá totéž) → `handleGenerateAi`
   → `runAi(sceneId, prompt?)`, který nejdřív počká na `pendingSaveRef`
