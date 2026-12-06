@@ -1,33 +1,32 @@
 import { useCallback, useRef, useState } from 'react'
 import { useCampaignActions, useModuleData } from '@solo-rpg/module-sdk/client'
-import { EMPTY_ENCOUNTER, type Encounter } from '../shared/index.js'
 
-export interface EncounterState {
+export interface QueuedData<T> {
   loading: boolean
   error: string | null
-  encounter: Encounter
+  value: T
   /** Změna se hned ukáže a uloží se za předchozími (rychlé klikání na +/− se neztratí) */
-  update(change: (current: Encounter) => Encounter): Promise<void>
+  update(change: (current: T) => T): Promise<void>
   reload(): Promise<void>
 }
 
-/** Rozpracovaný encounter kampaně (klíč `encounter`) */
-export function useEncounter(): EncounterState {
-  const data = useModuleData<Encounter>('encounter')
+/** Hodnota kampaně z datového API modulu s frontou ukládání; chyba se ohlásí a hodnota se znovu načte */
+export function useQueuedData<T>(key: string, empty: T, saveError: string): QueuedData<T> {
+  const data = useModuleData<T>(key)
   const { notify } = useCampaignActions()
-  const [local, setLocal] = useState<Encounter | null>(null)
-  const pending = useRef<Encounter | null>(null)
+  const [local, setLocal] = useState<T | null>(null)
+  const pending = useRef<T | null>(null)
   const queue = useRef<Promise<void>>(Promise.resolve())
   const { value, save, reload } = data
 
-  const update = useCallback((change: (current: Encounter) => Encounter) => {
-    const next = change(pending.current ?? value ?? EMPTY_ENCOUNTER)
+  const update = useCallback((change: (current: T) => T) => {
+    const next = change(pending.current ?? value ?? empty)
     pending.current = next
     setLocal(next)
     queue.current = queue.current
       .then(() => save(next))
       .catch((error: unknown) => {
-        notify(error instanceof Error ? error.message : 'Encounter se nepodařilo uložit.', 'error')
+        notify(error instanceof Error ? error.message : saveError, 'error')
         void reload()
       })
       .finally(() => {
@@ -37,12 +36,12 @@ export function useEncounter(): EncounterState {
         }
       })
     return queue.current
-  }, [value, save, reload, notify])
+  }, [value, empty, save, reload, notify, saveError])
 
   return {
     loading: data.loading && local === null,
     error: data.error,
-    encounter: local ?? value ?? EMPTY_ENCOUNTER,
+    value: local ?? value ?? empty,
     update,
     reload,
   }

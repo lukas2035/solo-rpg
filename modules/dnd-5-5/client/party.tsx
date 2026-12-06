@@ -35,7 +35,8 @@ export function PartyProvider({ children }: { children: ReactNode }) {
     }
   }, [api])
 
-  useEffect(() => { void reload() }, [reload])
+  // Změna režimu může na serveru upravit XP (milestone → XP), proto se při ní načítá znovu
+  useEffect(() => { void reload() }, [reload, settings.leveling])
   useCampaignEvent('campaign.reloaded', () => { void reload() })
 
   const applyChange = useCallback((result: XpChangeResult) => {

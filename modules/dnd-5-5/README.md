@@ -13,7 +13,7 @@ Modul nic neposílá AI ani nemění texty kampaně. Zapíná se per kampaň (ok
   `revertedAt`. Jména postav se ukládají, takže historie přežije smazání postavy.
 - **Encounter** (`encounter`, kampaň): položky se snímkem jména, CR, XP a zdroje nestvůry, takže přežijí změnu
   souborů. Vlastní položka nemá CR ani zdroj.
-- **Zásoby** (fáze 5 zadání).
+- **Zásoby** (`supplies`, kampaň): počty `rations` (jídlo), `water`, `torches`; nikdy záporné.
 
 ## Rozšiřující body
 Server (`server/`):
@@ -24,13 +24,19 @@ Server (`server/`):
   - `POST /xp/revert/:logId` – odečte přesně to, co záznam přidal, a označí ho jako vrácený (podruhé 409);
   - v režimu milestone obě vrací 400.
 
-  List postavy klient zapisuje přes obecné REST rozhraní dat modulu (`/data/sheet?entity=`).
+  List postavy, encounter a zásoby klient zapisuje přes obecné REST rozhraní dat modulu (`/data/sheet?entity=`,
+  `/data/encounter`, `/data/supplies`).
+- `lifecycle.onSettingsChanged` – při přepnutí milestone → XP zvedne XP pod minimem úrovně na minimum (všechny listy).
 
 Klient (`client/`):
-- `Provider` (`PartyProvider`) – listy postav, historie XP a operace nad nimi; po načtení kampaně se znovu načte;
+- `Provider` (`PartyProvider`) – listy postav, historie XP a operace nad nimi; po načtení kampaně a po změně režimu
+  postupu se znovu načte;
 - panel **Družina** (🛡️) – aktivní a pasivní postavy, přidání XP, zvýšení úrovně, historie s „Vrátit“;
 - panel **Encounter** (⚔️) – výběr nestvůr (hledání, filtr zdroje a CR, vlastní položka), obtížnost vůči aktivním
   postavám, „Rozdat XP družině“ (zapíše `kind: 'encounter'` a encounter vyprázdní);
+- panel **Zásoby** (🎒) – jídlo, voda, pochodně (−1 / +1 / +5, ruční přepsání) a „Uplynul den“ (−1 jídlo a −1 voda
+  za každou aktivní postavu, upozorní, kolik chybělo);
+- `Settings` – volba XP / milestone v okně Moduly; v režimu milestone je všechno kolem XP skryté;
 - slot `entity.form` – sekce „Spravovat v modulu D&D 5.5“ v dialogu postavy, ukládá se přes `useFormSubmit`.
 
 ## Data nestvůr

@@ -4,6 +4,8 @@ import { CharacterSheetSection } from './CharacterSheetSection.js'
 import { EncounterPanel } from './EncounterPanel.js'
 import { PartyProvider } from './party.js'
 import { PartyPanel } from './PartyPanel.js'
+import { DndSettingsForm } from './Settings.js'
+import { SuppliesPanel } from './SuppliesPanel.js'
 
 const dndClient = defineClientModule({
   manifest,
@@ -14,7 +16,9 @@ const dndClient = defineClientModule({
   panels: [
     { id: 'party', title: 'Družina', icon: '🛡️', component: PartyPanel },
     { id: 'encounter', title: 'Encounter', icon: '⚔️', component: EncounterPanel },
+    { id: 'supplies', title: 'Zásoby', icon: '🎒', component: SuppliesPanel },
   ],
+  Settings: DndSettingsForm,
 })
 
 export default dndClient

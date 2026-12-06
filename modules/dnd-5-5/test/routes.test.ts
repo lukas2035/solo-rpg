@@ -160,6 +160,34 @@ describe('modul dnd-5-5: přidání a vrácení XP', () => {
     expect((await revert(entry.id)).statusCode).toBe(400)
     expect(await xpOf('Klára')).toBe(25)
   })
+
+  it('přepnutí milestone → XP zvedne XP pod minimem úrovně na minimum; ostatní nechá', async () => {
+    await host.update(G, MODULE_ID, { settings: { leveling: 'milestone' } })
+    await putSheet('Klára', { active: true, level: 4, xp: 0 })
+    await putSheet('Bran', { active: true, level: 2, xp: 500 })
+    await putSheet('Eda', { active: false, level: 3, xp: 100 })
+    await host.update(G, MODULE_ID, { settings: { leveling: 'xp' } })
+    const after = await sheets()
+    expect(after[ids['Klára']]).toEqual({ active: true, level: 4, xp: 2700 })
+    expect(after[ids['Bran']].xp).toBe(500)
+    expect(after[ids['Eda']]).toEqual({ active: false, level: 3, xp: 900 })
+  })
+
+  it('XP → milestone ani uložení stejného režimu XP nemění', async () => {
+    await putSheet('Klára', { active: true, level: 4, xp: 0 })
+    await host.update(G, MODULE_ID, { settings: { leveling: 'xp' } })
+    await host.update(G, MODULE_ID, { settings: { leveling: 'milestone' } })
+    expect(await xpOf('Klára')).toBe(0)
+  })
+})
+
+describe('modul dnd-5-5: zásoby', () => {
+  it('zásoby se uloží přes datové API a přečtou zpět; záporný počet je 400', async () => {
+    const url = `${base()}/data/supplies`
+    expect((await app.inject({ method: 'PUT', url, payload: { rations: 6, water: 4, torches: 2 } })).statusCode).toBe(200)
+    expect((await app.inject({ method: 'GET', url })).json()).toEqual({ rations: 6, water: 4, torches: 2 })
+    expect((await app.inject({ method: 'PUT', url, payload: { rations: -1, water: 4, torches: 2 } })).statusCode).toBe(400)
+  })
 })
 
 describe('modul dnd-5-5: routy nestvůr', () => {

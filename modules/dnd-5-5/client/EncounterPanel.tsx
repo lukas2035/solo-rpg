@@ -1,17 +1,19 @@
 import { useState } from 'react'
 import {
+  EMPTY_ENCOUNTER,
   addToEncounter,
   encounterDifficulty,
   encounterNote,
   encounterXp,
   setEncounterCount,
+  type Encounter,
   type EncounterDifficulty,
   type EncounterItem,
 } from '../shared/index.js'
-import { useEncounter } from './encounterState.js'
 import { buttonClass, formatXp, primaryButtonClass } from './format.js'
 import { MonsterPicker } from './MonsterPicker.js'
 import { useParty, type PartyMember } from './partyContext.js'
+import { useQueuedData } from './queuedData.js'
 import { SourceTag } from './ui.js'
 import { XpDialog } from './XpDialog.js'
 
@@ -23,7 +25,7 @@ const TIER_COLOR = { below: 'bg-sky-400', low: 'bg-emerald-400', moderate: 'bg-a
 /** Panel ⚔️ Encounter (docs/TASK_MODULE_DND.md §6.3) */
 export function EncounterPanel() {
   const party = useParty()
-  const { loading, error, encounter, update, reload } = useEncounter()
+  const { loading, error, value: encounter, update, reload } = useQueuedData<Encounter>('encounter', EMPTY_ENCOUNTER, 'Encounter se nepodařilo uložit.')
   const [picking, setPicking] = useState(false)
   const [distributing, setDistributing] = useState(false)
 
