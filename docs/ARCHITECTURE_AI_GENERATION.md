@@ -251,6 +251,12 @@ Co `run` udělá (implementace v `solo-rpg-be/src/moduleHost/generation.ts`):
 Jeden běh = **jedno** volání AI. Generátor, který potřebuje dvě (text + prompt obrázku; tabulka + výklad), udělá
 dva běhy spojené přes `parentRunId`.
 
+Upřesnění z implementace (fáze 1):
+- Kampaň, která neexistuje → `NotFoundError`; neexistující scéna je `ValidationError` (jako u nepovoleného režimu).
+- Chybí‑li `input`, uloží se `{}`.
+- Běh se uloží i tehdy, když selže už před voláním AI (výjimka builderu, pojistka, AI nepřiřazená) – stav `error`,
+  ve stopě je to, co bylo do té chvíle známo (`ai` může být `null`, `messages` prázdné).
+
 ### 4.3 Materiál aktuální scény
 Generátor ho čte z `material.detail`, `material.scene` a z `ctx.storage` (`getSceneEntries`, `getSceneDocument`).
 Aby se formátování neopisovalo:
@@ -436,7 +442,7 @@ index (game_id, created_at desc), index (scene_id, created_at desc)
 
 ```ts
 {
-  ai: { name: string; provider: string; model: string; usage: string },   // která AI kampaně a které použití
+  ai: { name: string; provider: string; model: string; usage: string } | null,   // která AI kampaně a které použití; null = běh selhal dřív, než se AI určila
   messages: ChatMessage[],            // přesně to, co odešlo
   responseText: string | null,        // surová odpověď modelu (i úspěšná)
   context: { builderId: string | null; sections: ContextSection[]; sources: ContextSource[]; warnings: string[]; tokens: number },
@@ -465,6 +471,9 @@ GET /api/games/:game/generation/runs?scene=<id>&limit=   → metadata běhů (be
 GET /api/games/:game/generation/runs/:runId              → běh bez tajného obsahu: u secret chybí input, output, trace
 GET /api/games/:game/generation/runs/:runId?reveal=1     → celý běh
 ```
+
+`limit` je 1–200, výchozí 50; `reveal` přijímá `1` i `true`. Neexistující (nebo ořezaný) běh → 404. Proto má
+`GenerationRun` pole `input`, `output` a `trace` volitelná – u tajného běhu bez `reveal` chybí.
 
 Typy `GenerationRun`, `GenerationRunSummary`, `GenerationTrace` patří do `packages/shared` (sdílí je jádro BE i FE
 a SDK je re‑exportuje).
@@ -538,6 +547,10 @@ Pravidla:
 - Generátor zapisuje položku ve chvíli, kdy se tajemství stane pravdou scény – u skryté tabulky po určení hodu,
   ne při vygenerování tabulky.
 - Smazání scény maže paměť kaskádou.
+- `add` s `generatorId`, který modul nemá v manifestu, je chyba v kódu modulu (`Error`); neexistující scéna →
+  `ValidationError`. `remove` cizí položku tiše přeskočí.
+- Routy `reveal` a `DELETE` vrací 404, když položka v dané scéně není. „Smazat data modulu“ maže jeho běhy
+  generování, skrytou paměť ne (patří scéně).
 
 ### 7.4 UI jádra
 V pásu scény (`SceneBar`) tlačítko **🔒 s počtem položek**, viditelné jen když scéna nějakou má. Otevře dialog se

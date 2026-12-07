@@ -15,6 +15,7 @@ import { FsAssetStore } from './storage/AssetStore.js'
 import { PostgresProvider } from './storage/PostgresProvider.js'
 import { ObsidianExporter } from './storage/ObsidianExporter.js'
 import { ModuleRepository } from './storage/ModuleRepository.js'
+import { GenerationRepository } from './storage/GenerationRepository.js'
 import { ModuleHost } from './moduleHost/host.js'
 import { SERVER_MODULES } from '@solo-rpg/modules/server'
 
@@ -43,7 +44,14 @@ app.get('/api/health', async () => ({ ok: true, vaultPath: vault.path }))
 app.get('/api/ui-config', async (): Promise<UiConfig> => config.ui)
 
 // Moduly (docs/ARCHITECTURE_MODULES.md): registr z `modules/server.ts`, stav a data v Postgresu
-const modules = new ModuleHost(SERVER_MODULES, { storage, repo: new ModuleRepository(database.db, name => storage.getGameRow(name)), config, log: app.log })
+const findGameRow = (name: string) => storage.getGameRow(name)
+const modules = new ModuleHost(SERVER_MODULES, {
+  storage,
+  repo: new ModuleRepository(database.db, findGameRow),
+  generation: new GenerationRepository(database.db, findGameRow),
+  config,
+  log: app.log,
+})
 await modules.setup()
 
 await registerGameRoutes(app, vault, config, exporter, modules)

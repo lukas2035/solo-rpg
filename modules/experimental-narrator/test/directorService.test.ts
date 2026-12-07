@@ -14,6 +14,7 @@ import { SuggestionService } from '../../../solo-rpg-be/src/narrative/suggestion
 import { FsAssetStore } from '../../../solo-rpg-be/src/storage/AssetStore.js'
 import { openDatabase, type Database } from '../../../solo-rpg-be/src/storage/db.js'
 import { ModuleRepository } from '../../../solo-rpg-be/src/storage/ModuleRepository.js'
+import { GenerationRepository } from '../../../solo-rpg-be/src/storage/GenerationRepository.js'
 import { PostgresProvider } from '../../../solo-rpg-be/src/storage/PostgresProvider.js'
 import type { StorageProvider } from '../../../solo-rpg-be/src/vault/StorageProvider.js'
 import { NotFoundError, ValidationError } from '../../../solo-rpg-be/src/vault/StorageProvider.js'
@@ -67,7 +68,13 @@ beforeAll(async () => {
   database = await openDatabase(DATABASE_URL)
   tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'solo-rpg-dir-'))
   storage = new PostgresProvider(database.db, new FsAssetStore(path.join(tmp, 'assets')))
-  host = new ModuleHost([narratorModule], { storage, repo: new ModuleRepository(database.db, name => storage.getGameRow(name)), config: CONFIG, log })
+  host = new ModuleHost([narratorModule], {
+    storage,
+    repo: new ModuleRepository(database.db, name => storage.getGameRow(name)),
+    generation: new GenerationRepository(database.db, name => storage.getGameRow(name)),
+    config: CONFIG,
+    log,
+  })
   await host.setup()
   ctx = host.require(MODULE_ID).ctx
   await storage.createGame(G)

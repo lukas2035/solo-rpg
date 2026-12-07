@@ -18,6 +18,7 @@ import { sendError } from '../src/routes/games.js'
 import { FsAssetStore } from '../src/storage/AssetStore.js'
 import { openDatabase, type Database } from '../src/storage/db.js'
 import { ModuleRepository } from '../src/storage/ModuleRepository.js'
+import { GenerationRepository } from '../src/storage/GenerationRepository.js'
 import { PostgresProvider } from '../src/storage/PostgresProvider.js'
 import { games, moduleData } from '../src/storage/schema.js'
 import { ConflictError, NotFoundError, ValidationError } from '../src/vault/StorageProvider.js'
@@ -109,6 +110,7 @@ let database: Database
 let tmp: string
 let storage: PostgresProvider
 let repo: ModuleRepository
+let generation: GenerationRepository
 let host: ModuleHost
 let app: FastifyInstance
 const G = `Test moduly ${Date.now()}`
@@ -118,7 +120,8 @@ beforeAll(async () => {
   tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'solo-rpg-test-'))
   storage = new PostgresProvider(database.db, new FsAssetStore(path.join(tmp, 'assets')))
   repo = new ModuleRepository(database.db, name => storage.getGameRow(name))
-  host = new ModuleHost([alpha, beta, gamma], { storage, repo, config, log })
+  generation = new GenerationRepository(database.db, name => storage.getGameRow(name))
+  host = new ModuleHost([alpha, beta, gamma], { storage, repo, generation, config, log })
   await host.setup()
   await storage.createGame(G)
   app = Fastify({ logger: false })
@@ -406,7 +409,7 @@ describe('routy modulů', () => {
       },
     })
     const other = Fastify({ logger: false })
-    await expect(registerModuleRoutes(other, new ModuleHost([bad], { storage, repo, config, log }))).rejects.toThrow('patří hostu')
+    await expect(registerModuleRoutes(other, new ModuleHost([bad], { storage, repo, generation, config, log }))).rejects.toThrow('patří hostu')
     await other.close()
   })
 })

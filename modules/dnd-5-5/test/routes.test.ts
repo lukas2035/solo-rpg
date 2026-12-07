@@ -12,6 +12,7 @@ import { sendError } from '../../../solo-rpg-be/src/routes/games.js'
 import { FsAssetStore } from '../../../solo-rpg-be/src/storage/AssetStore.js'
 import { openDatabase, type Database } from '../../../solo-rpg-be/src/storage/db.js'
 import { ModuleRepository } from '../../../solo-rpg-be/src/storage/ModuleRepository.js'
+import { GenerationRepository } from '../../../solo-rpg-be/src/storage/GenerationRepository.js'
 import { PostgresProvider } from '../../../solo-rpg-be/src/storage/PostgresProvider.js'
 import { MODULE_ID, isLevelUpPending, levelProgress, type Sheet, type XpChangeResult, type XpLogItem } from '../shared/index.js'
 import dndModule from '../server/index.js'
@@ -43,7 +44,13 @@ beforeAll(async () => {
   tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'solo-rpg-dnd-'))
   storage = new PostgresProvider(database.db, new FsAssetStore(path.join(tmp, 'assets')))
   const config = { dataDir: tmp } as unknown as Config
-  host = new ModuleHost([dndModule], { storage, repo: new ModuleRepository(database.db, name => storage.getGameRow(name)), config, log })
+  host = new ModuleHost([dndModule], {
+    storage,
+    repo: new ModuleRepository(database.db, name => storage.getGameRow(name)),
+    generation: new GenerationRepository(database.db, name => storage.getGameRow(name)),
+    config,
+    log,
+  })
   await host.setup()
   app = Fastify({ logger: false })
   app.setErrorHandler((error, _request, reply) => sendError(reply, error))

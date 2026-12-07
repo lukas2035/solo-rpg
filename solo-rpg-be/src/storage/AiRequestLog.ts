@@ -25,6 +25,7 @@ const toRequest = (row: Row): AiRequest => ({
   maxTokens: row.maxTokens,
   promptChars: row.promptChars,
   responseChars: row.responseChars,
+  generationRunId: row.generationRunId,
 })
 
 /** Součty přes řádky; `::int` / `::float8`, aby node-postgres vracel čísla, ne řetězce */
@@ -62,6 +63,7 @@ export class AiRequestLog {
         maxTokens: Math.round(record.maxTokens),
         promptChars: record.promptChars,
         responseChars: record.responseChars,
+        generationRunId: record.meta?.generationRunId ?? null,
       })
       .returning({ id: aiRequests.id })
     return row.id

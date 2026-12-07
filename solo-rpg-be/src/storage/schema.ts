@@ -248,8 +248,70 @@ export const aiRequests = pgTable(
     maxTokens: integer('max_tokens').notNull(),
     promptChars: integer('prompt_chars').notNull(),
     responseChars: integer('response_chars').notNull(),
+    /** Běh generování, ze kterého požadavek vznikl (bez FK – běhy se ořezávají) */
+    generationRunId: text('generation_run_id'),
   },
   table => [index('ai_requests_created_idx').on(table.createdAt)],
+)
+
+/**
+ * Záznamy běhů generátorů (docs/ARCHITECTURE_AI_GENERATION.md §6) – pracovní stopa, ořezává se na posledních N běhů
+ * kampaně. `trace` = `GenerationTrace` z `@solo-rpg/shared`.
+ */
+export const generationRuns = pgTable(
+  'generation_runs',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull().default(DEFAULT_TENANT),
+    gameId: text('game_id')
+      .notNull()
+      .references(() => games.id, { onDelete: 'cascade' }),
+    sceneId: text('scene_id')
+      .notNull()
+      .references(() => entities.id, { onDelete: 'cascade' }),
+    moduleId: text('module_id').notNull(),
+    generatorId: text('generator_id').notNull(),
+    /** Bez FK – rodič může zmizet ořezem */
+    parentRunId: text('parent_run_id'),
+    /** `ok` | `error` | `rejected` */
+    status: text('status').notNull(),
+    error: text('error'),
+    secret: boolean('secret').notNull().default(false),
+    input: jsonb('input').notNull(),
+    output: jsonb('output'),
+    trace: jsonb('trace').notNull(),
+    durationMs: integer('duration_ms').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  table => [index('generation_runs_game_created_idx').on(table.gameId, table.createdAt.desc()), index('generation_runs_scene_created_idx').on(table.sceneId, table.createdAt.desc())],
+)
+
+/** Skrytá paměť scény – „co ví jen vypravěč“ (docs/ARCHITECTURE_AI_GENERATION.md §7); data jádra, přežije vypnutí modulu */
+export const sceneMemory = pgTable(
+  'scene_memory',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id').notNull().default(DEFAULT_TENANT),
+    gameId: text('game_id')
+      .notNull()
+      .references(() => games.id, { onDelete: 'cascade' }),
+    sceneId: text('scene_id')
+      .notNull()
+      .references(() => entities.id, { onDelete: 'cascade' }),
+    moduleId: text('module_id').notNull(),
+    generatorId: text('generator_id').notNull(),
+    /** Běh, ze kterého položka vznikla (bez FK) */
+    runId: text('run_id'),
+    /** Smí vidět hráč – nesmí nic prozradit */
+    title: text('title').notNull(),
+    /** To, co dostane AI */
+    markdown: text('markdown').notNull(),
+    /** Strukturovaná podoba pro modul, který položku zapsal */
+    data: jsonb('data'),
+    revealed: boolean('revealed').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  table => [index('scene_memory_scene_created_idx').on(table.sceneId, table.createdAt)],
 )
 
 export type GameRow = typeof games.$inferSelect

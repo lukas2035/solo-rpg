@@ -56,6 +56,8 @@ export interface Config {
     contextTokens: number
     /** Rozpočet tokenů pro přepis scény v promptu (ořezává se od nejstarších záznamů) – AI_TRANSCRIPT_TOKENS */
     transcriptTokens: number
+    /** Kolik nejnovějších běhů generátorů se v kampani drží (starší se po každém běhu mažou) – AI_GENERATION_RUNS_KEPT */
+    generationRunsKept: number
     /** Logovat celý odeslaný prompt a surovou odpověď modelu (AI_DEBUG=1) */
     debug: boolean
   }
@@ -92,6 +94,10 @@ export function loadConfig(): Config {
   const temperature = Number(process.env.AI_TEMPERATURE ?? 0.9)
   const contextTokens = Number(process.env.AI_CONTEXT_TOKENS ?? 12000)
   const transcriptTokens = Number(process.env.AI_TRANSCRIPT_TOKENS ?? 8000)
+  const generationRunsKept = Number(process.env.AI_GENERATION_RUNS_KEPT ?? 200)
+  if (!Number.isInteger(generationRunsKept) || generationRunsKept < 1) {
+    throw new Error(`Neplatný AI_GENERATION_RUNS_KEPT: ${process.env.AI_GENERATION_RUNS_KEPT}`)
+  }
   const debug = /^(1|true|yes)$/i.test(process.env.AI_DEBUG ?? '')
   const showZoomPercent = /^(1|true|yes)$/i.test(process.env.UI_SHOW_ZOOM_PERCENT?.trim() ?? '')
   return {
@@ -100,6 +106,6 @@ export function loadConfig(): Config {
     port,
     databaseUrl,
     dataDir,
-    ai: { providers, correctionPromptPath, correctionModePromptPaths, correctionRewriteReasoningEffort, promptPath, summaryPromptPath, rulesPromptPath, prosePromptPath, proseRewritePromptPath, imagePromptPath, maxTokens, temperature, contextTokens, transcriptTokens, debug },
+    ai: { providers, correctionPromptPath, correctionModePromptPaths, correctionRewriteReasoningEffort, promptPath, summaryPromptPath, rulesPromptPath, prosePromptPath, proseRewritePromptPath, imagePromptPath, maxTokens, temperature, contextTokens, transcriptTokens, generationRunsKept, debug },
   }
 }

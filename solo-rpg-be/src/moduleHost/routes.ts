@@ -3,6 +3,7 @@ import type { ModuleDataInfo } from '@solo-rpg/shared'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { ConflictError } from '../vault/StorageProvider.js'
+import { registerGenerationRoutes } from './generationRoutes.js'
 import type { ModuleHost } from './host.js'
 
 const ModuleParams = z.object({ game: z.string().min(1), moduleId: z.string().min(1) })
@@ -18,6 +19,8 @@ const RESERVED = /^\/?$|^\/data(\/|$)/
  * `/api/games/:game/modules/<id>`. Chyby převádí error handler rodičovské instance.
  */
 export async function registerModuleRoutes(app: FastifyInstance, host: ModuleHost): Promise<void> {
+  registerGenerationRoutes(app, host.generation)
+
   app.put('/api/games/:game/modules/:moduleId', async (request): Promise<GameModulesState> => {
     const { game, moduleId } = ModuleParams.parse(request.params)
     return host.update(game, moduleId, ModuleStateUpdateSchema.parse(request.body ?? {}))

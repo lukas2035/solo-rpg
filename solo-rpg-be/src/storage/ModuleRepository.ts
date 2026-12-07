@@ -2,7 +2,7 @@ import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import { gameModulesStateFrom, type EntityKind, type GameModulesState, type ModuleState } from '@solo-rpg/shared'
 import { NotFoundError } from '../vault/StorageProvider.js'
 import type { Db } from './db.js'
-import { entities, events, games, moduleData, type GameRow } from './schema.js'
+import { entities, events, games, generationRuns, moduleData, type GameRow } from './schema.js'
 
 /** Surový řádek `module_data` (bez validace – tu dělá host podle manifestu modulu) */
 export interface ModuleDataRow {
@@ -100,15 +100,16 @@ export class ModuleRepository {
       .where(and(eq(moduleData.gameId, gameId), eq(moduleData.moduleId, moduleId), eq(moduleData.key, key), isNotNull(moduleData.entityId)))
   }
 
-  /** Smaže všechna data modulu v kampani včetně jeho událostí (`module.<id>.*`) */
+  /** Smaže všechna data modulu v kampani včetně jeho událostí (`module.<id>.*`) a záznamů běhů generátorů; skrytou paměť scén nechá */
   async deleteAll(gameId: string, moduleId: string): Promise<void> {
     await this.db.transaction(async tx => {
       await tx.delete(moduleData).where(and(eq(moduleData.gameId, gameId), eq(moduleData.moduleId, moduleId)))
       await tx.delete(events).where(and(eq(events.gameId, gameId), sql`starts_with(${events.kind}, ${`module.${moduleId}.`})`))
+      await tx.delete(generationRuns).where(and(eq(generationRuns.gameId, gameId), eq(generationRuns.moduleId, moduleId)))
     })
   }
 
-  /** Zda má modul v kampani nějaká data nebo události (`module.<id>.*`) – tedy co by smazal `deleteAll` */
+  /** Zda má modul v kampani nějaká data, události (`module.<id>.*`) nebo běhy generátorů – tedy co by smazal `deleteAll` */
   async hasData(gameId: string, moduleId: string): Promise<boolean> {
     const [data] = await this.db
       .select({ one: sql<number>`1` })
@@ -116,6 +117,12 @@ export class ModuleRepository {
       .where(and(eq(moduleData.gameId, gameId), eq(moduleData.moduleId, moduleId)))
       .limit(1)
     if (data) return true
+    const [run] = await this.db
+      .select({ one: sql<number>`1` })
+      .from(generationRuns)
+      .where(and(eq(generationRuns.gameId, gameId), eq(generationRuns.moduleId, moduleId)))
+      .limit(1)
+    if (run) return true
     const [event] = await this.db
       .select({ one: sql<number>`1` })
       .from(events)

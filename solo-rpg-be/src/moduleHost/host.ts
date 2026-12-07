@@ -4,10 +4,13 @@ import type { ModuleServerContext, ServerModule } from '@solo-rpg/module-sdk/ser
 import type { FastifyBaseLogger as Logger } from 'fastify'
 import type { Config } from '../config.js'
 import { createNarratorPipeline, type NarratorContributor, type NarratorPipeline } from '../narrative/narratorPipeline.js'
+import type { GenerationRepository } from '../storage/GenerationRepository.js'
 import { newPrefixedId } from '../storage/ids.js'
 import type { ModuleRepository } from '../storage/ModuleRepository.js'
 import { ConflictError, NotFoundError, ValidationError, type StorageProvider } from '../vault/StorageProvider.js'
+import type { ContextBuilderLookup } from './contextBuilders.js'
 import { ModuleData } from './dataStore.js'
+import { createModuleGeneration, createModuleSceneMemory } from './generation.js'
 import { createModuleAi } from './moduleAi.js'
 
 const MODULE_ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
@@ -15,6 +18,8 @@ const MODULE_ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
 export interface ModuleHostDeps {
   storage: StorageProvider
   repo: ModuleRepository
+  /** Běhy generátorů a skrytá paměť scén (docs/ARCHITECTURE_AI_GENERATION.md §6, §7) */
+  generation: GenerationRepository
   config: Config
   log: Logger
 }
@@ -26,7 +31,10 @@ export interface HostedModule {
   data: ModuleData
 }
 
-/** Kontrola registru: unikátní kebab-case id, existující `requires`, klíče dat bez „/“, unikátní klíče použití AI */
+/**
+ * Kontrola registru: unikátní kebab-case id, existující `requires`, klíče dat bez „/“, unikátní klíče použití AI;
+ * generátory s unikátním kebab-case id a existujícím použitím AI; `manifest.contextBuilder` právě když má modul builder
+ */
 export function validateRegistry(modules: readonly ServerModule[]): void {
   const ids = new Set<string>()
   for (const { manifest } of modules) {
@@ -34,7 +42,7 @@ export function validateRegistry(modules: readonly ServerModule[]): void {
     if (ids.has(manifest.id)) throw new Error(`Modul „${manifest.id}“ je registrovaný dvakrát.`)
     ids.add(manifest.id)
   }
-  for (const { manifest } of modules) {
+  for (const { manifest, contextBuilder } of modules) {
     for (const required of manifest.requires ?? []) {
       if (required === manifest.id) throw new Error(`Modul „${manifest.id}“ vyžaduje sám sebe.`)
       if (!ids.has(required)) throw new Error(`Modul „${manifest.id}“ vyžaduje neexistující modul „${required}“.`)
@@ -46,6 +54,18 @@ export function validateRegistry(modules: readonly ServerModule[]): void {
     for (const usage of manifest.aiUsages ?? []) {
       if (usages.has(usage.key)) throw new Error(`Modul „${manifest.id}“: použití AI „${usage.key}“ je deklarované dvakrát.`)
       usages.add(usage.key)
+    }
+    const generators = new Set<string>()
+    for (const generator of manifest.generators ?? []) {
+      if (!MODULE_ID.test(generator.id)) throw new Error(`Modul „${manifest.id}“: id generátoru „${generator.id}“ musí být kebab-case.`)
+      if (generators.has(generator.id)) throw new Error(`Modul „${manifest.id}“: generátor „${generator.id}“ je deklarovaný dvakrát.`)
+      generators.add(generator.id)
+      for (const usage of [generator.aiUsage, generator.aiUsageAdult]) {
+        if (usage !== undefined && !usages.has(usage)) throw new Error(`Modul „${manifest.id}“: generátor „${generator.id}“ používá nedeklarované použití AI „${usage}“.`)
+      }
+    }
+    if (!!manifest.contextBuilder !== !!contextBuilder) {
+      throw new Error(`Modul „${manifest.id}“: \`manifest.contextBuilder\` a serverový \`contextBuilder\` musí být uvedené oba, nebo žádný.`)
     }
   }
 }
@@ -62,6 +82,10 @@ export class ModuleHost {
     private readonly deps: ModuleHostDeps,
   ) {
     validateRegistry(modules)
+    const builders: ContextBuilderLookup = {
+      find: id => this.hosted.get(id)?.module,
+      isEnabled: (game, id) => this.isEnabled(game, id),
+    }
     for (const module of modules) {
       const { manifest } = module
       const id = manifest.id
@@ -83,6 +107,8 @@ export class ModuleHost {
           },
         },
         ai: createModuleAi(manifest, deps.storage, deps.config),
+        generation: createModuleGeneration(manifest, { storage: deps.storage, generation: deps.generation, config: deps.config, log, builders }),
+        memory: createModuleSceneMemory(manifest, { generation: deps.generation }),
         dataDir: path.join(deps.config.dataDir, 'modules', id),
         newId: newPrefixedId,
       }
@@ -93,6 +119,11 @@ export class ModuleHost {
   /** Moduly v pořadí registrace */
   get modules(): HostedModule[] {
     return [...this.hosted.values()]
+  }
+
+  /** Úložiště běhů generátorů a skryté paměti – pro routy jádra */
+  get generation(): GenerationRepository {
+    return this.deps.generation
   }
 
   /** Jednou při startu BE */
@@ -191,7 +222,7 @@ export class ModuleHost {
     return this.deps.repo.hasData(await this.deps.repo.gameId(game), moduleId)
   }
 
-  /** „Smazat data modulu“ – jen u vypnutého modulu: data, události modulu i jeho nastavení */
+  /** „Smazat data modulu“ – jen u vypnutého modulu: data, události, běhy generátorů modulu i jeho nastavení (skrytá paměť scén zůstává) */
   async deleteData(game: string, moduleId: string): Promise<GameModulesState> {
     const { manifest } = this.require(moduleId).module
     if (await this.isEnabled(game, moduleId)) throw new ConflictError(`Modul „${manifest.name}“ je zapnutý – data jde smazat jen u vypnutého modulu.`)

@@ -2,10 +2,24 @@
  * @solo-rpg/module-sdk – kontrakt mezi jádrem aplikace a moduly (docs/ARCHITECTURE_MODULES.md).
  * Izomorfní část: čte ji server i klient, nesmí importovat React ani Node API.
  */
-import type { AiUsage, EntityKind } from '@solo-rpg/shared'
+import type { AiUsage, EntityKind, SceneMode } from '@solo-rpg/shared'
 import type { z } from 'zod'
 
 export { GameModulesStateSchema, ModuleStateSchema, ModuleStateUpdateSchema, type GameModulesState, type ModuleState, type ModuleStateUpdate } from '@solo-rpg/shared'
+export {
+  ContextSectionSchema,
+  ContextSourceSchema,
+  GenerationRunSchema,
+  GenerationRunSummarySchema,
+  GenerationTraceSchema,
+  SceneMemoryItemSchema,
+  type ContextSection,
+  type ContextSource,
+  type GenerationRun,
+  type GenerationRunSummary,
+  type GenerationTrace,
+  type SceneMemoryItem,
+} from '@solo-rpg/shared'
 
 /** Popis modulu (§4.1) */
 export interface ModuleManifest<Settings = unknown> {
@@ -25,6 +39,26 @@ export interface ModuleManifest<Settings = unknown> {
   data?: Record<string, ModuleDataSpec>
   /** Použití AI, která modul potřebuje (§7) */
   aiUsages?: ModuleAiUsage[]
+  /** Generátory, které modul nabízí (docs/ARCHITECTURE_AI_GENERATION.md §4) */
+  generators?: GeneratorSpec[]
+  /** Modul umí sestavovat kontext pro generátory (docs/ARCHITECTURE_AI_GENERATION.md §5); serverová část pak musí mít `contextBuilder` */
+  contextBuilder?: { label: string; hint: string }
+}
+
+/** Generátor modulu (docs/ARCHITECTURE_AI_GENERATION.md §3.1) */
+export interface GeneratorSpec {
+  /** Klíč v rámci modulu (kebab-case), nikdy se nemění – je v záznamech běhů */
+  id: string
+  label: string
+  icon: string
+  /** Jedna věta do nabídky generátorů */
+  hint: string
+  /** Ve kterých režimech scény se nabízí */
+  sceneModes: SceneMode[]
+  /** Klíč z `aiUsages` – která AI se použije, když běh neurčí jinou */
+  aiUsage: string
+  /** Klíč z `aiUsages` pro scény označené 🔞 (`SceneMeta.adult`); chybí = i ty použijí `aiUsage` */
+  aiUsageAdult?: string
 }
 
 export interface ModuleDataSpec<T = unknown> {

@@ -1545,6 +1545,13 @@ export const GameAiConfigSchema = z.object({
   moduleUsage: z.record(z.string(), z.string().min(1)).default({}),
   /** Zapnutá jazyková korekce textů od AI (použití `correction`) */
   correctionEnabled: z.boolean(),
+  /**
+   * Sestavovač kontextu pro generátory = id modulu s `contextBuilder` (docs/ARCHITECTURE_AI_GENERATION.md §5.2);
+   * null = žádný. Platí, jen když modul existuje a je v kampani zapnutý; neznámé id se zachová.
+   */
+  contextBuilder: z.string().min(1).nullable().default(null),
+  /** Zadání kampaně pro AI – přikládá se ke každému běhu generování (§5a); prázdné = žádný blok */
+  generationBrief: z.string().max(20000).default(''),
 })
 export type GameAiConfig = z.infer<typeof GameAiConfigSchema>
 
@@ -1577,6 +1584,8 @@ export function defaultGameAiConfig(): GameAiConfig {
     },
     moduleUsage: {},
     correctionEnabled: false,
+    contextBuilder: null,
+    generationBrief: '',
   }
 }
 
@@ -1693,8 +1702,108 @@ export const AiRequestSchema = z.object({
   maxTokens: z.number(),
   promptChars: z.number(),
   responseChars: z.number(),
+  /** Běh generování, ke kterému požadavek patří (stopa: `GET /api/games/:game/generation/runs/:id`); null = jiný požadavek */
+  generationRunId: z.string().nullable(),
 })
 export type AiRequest = z.infer<typeof AiRequestSchema>
+
+// --- AI generování (docs/ARCHITECTURE_AI_GENERATION.md) ---
+
+/** Sekce kontextu od sestavovače kontextu (§5.1) */
+export const ContextSectionSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  markdown: z.string(),
+})
+export type ContextSection = z.infer<typeof ContextSectionSchema>
+
+/** Z čeho kontext vznikl – čitelně do stopy a UI (§5.1) */
+export const ContextSourceSchema = z.object({
+  /** `scene-summary`, `note`, … – volný řetězec builderu */
+  kind: z.string(),
+  /** Id entity, pokud zdroj nějakou je */
+  entityId: z.string().optional(),
+  label: z.string(),
+})
+export type ContextSource = z.infer<typeof ContextSourceSchema>
+
+/** Zpráva odeslaná AI tak, jak je ve stopě běhu */
+export const GenerationMessageSchema = z.object({
+  role: z.enum(['system', 'user', 'assistant']),
+  content: z.string(),
+})
+
+/** Stopa běhu generování – přesně to, co odešlo a co přišlo (§6.1) */
+export const GenerationTraceSchema = z.object({
+  /** Která AI kampaně a které použití modulu; null = běh selhal dřív, než se AI určila */
+  ai: z.object({ name: z.string(), provider: z.string(), model: z.string(), usage: z.string() }).nullable(),
+  /** Prázdné, když běh selhal před sestavením zpráv */
+  messages: z.array(GenerationMessageSchema),
+  /** Surová odpověď modelu (i úspěšná); null = odpověď nepřišla */
+  responseText: z.string().nullable(),
+  context: z.object({
+    builderId: z.string().nullable(),
+    sections: z.array(ContextSectionSchema),
+    sources: z.array(ContextSourceSchema),
+    warnings: z.array(z.string()),
+    /** Odhad velikosti kontextu (`estimateTokens`) */
+    tokens: z.number(),
+  }),
+  /** Položky skryté paměti scény přiložené k běhu */
+  memory: z.array(z.object({ id: z.string(), title: z.string() })),
+  tokens: z.object({ prompt: z.number().nullable(), completion: z.number().nullable(), costUsd: z.number().nullable() }),
+})
+export type GenerationTrace = z.infer<typeof GenerationTraceSchema>
+
+export const GenerationRunStatusSchema = z.enum(['ok', 'error', 'rejected'])
+export type GenerationRunStatus = z.infer<typeof GenerationRunStatusSchema>
+
+/** Metadata běhu generování (`GET /api/games/:game/generation/runs`) */
+export const GenerationRunSummarySchema = z.object({
+  id: z.string(),
+  sceneId: z.string(),
+  moduleId: z.string(),
+  generatorId: z.string(),
+  /** Běh, na který tento navazuje; nemusí už existovat (ořez) */
+  parentRunId: z.string().nullable(),
+  /** `error` = běh selhal (builder, AI, chyba modulu); `rejected` = odpověď přišla, ale `parse` ji odmítl */
+  status: GenerationRunStatusSchema,
+  error: z.string().nullable(),
+  /** Běh obsahuje informace, které hráč nemá vidět (§6.3) */
+  secret: z.boolean(),
+  durationMs: z.number(),
+  createdAt: z.number(),
+})
+export type GenerationRunSummary = z.infer<typeof GenerationRunSummarySchema>
+
+/** Běh generování; u tajného běhu bez odkrytí (`?reveal=1`) chybí `input`, `output` i `trace` */
+export const GenerationRunSchema = GenerationRunSummarySchema.extend({
+  /** Vstup hráče z dialogu generátoru */
+  input: z.unknown().optional(),
+  /** Výstup `parse`; null u neúspěšného běhu */
+  output: z.unknown().optional(),
+  trace: GenerationTraceSchema.optional(),
+})
+export type GenerationRun = z.infer<typeof GenerationRunSchema>
+
+/** Položka skryté paměti scény – „co ví jen vypravěč“ (§7) */
+export const SceneMemoryItemSchema = z.object({
+  id: z.string(),
+  sceneId: z.string(),
+  moduleId: z.string(),
+  generatorId: z.string(),
+  /** Běh, ze kterého položka vznikla; null = neuvedeno */
+  runId: z.string().nullable(),
+  /** Smí vidět hráč – nesmí nic prozradit */
+  title: z.string(),
+  /** To, co dostane AI; v API pro UI chybí u neodkrytých položek */
+  markdown: z.string().optional(),
+  /** Strukturovaná podoba pro modul, který položku zapsal; v API pro UI chybí u neodkrytých položek */
+  data: z.unknown().optional(),
+  revealed: z.boolean(),
+  createdAt: z.number(),
+})
+export type SceneMemoryItem = z.infer<typeof SceneMemoryItemSchema>
 
 export const AiUsageTotalsSchema = z.object({
   requests: z.number(),

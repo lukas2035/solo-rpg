@@ -23,6 +23,8 @@ export interface ChatMeta {
   purpose: AiRequestPurpose
   game?: string
   scene?: string
+  /** Běh generování, ze kterého požadavek vznikl – do historie AI požadavků */
+  generationRunId?: string
 }
 
 /** HTTP status a Retry-After (sekundy nebo HTTP datum) chybové odpovědi providera – do `AiError` */
