@@ -239,9 +239,14 @@ zapisuje do `events` (`ai.suggestion.created / accepted / rejected`). Jednorázo
 záznam `kind: 'prompt'` až s první přijatou replikou; texty od AI nesou `ai: true` a `promptId`.
 
 ### 4.5 Rozšiřování AI moduly
-Moduly se do AI zapojují dvěma způsoby (`docs/ARCHITECTURE_MODULES.md` §6.3 a §7): **hooky vypravěče** (modul přidá
-sekce do promptu, může generování podmínit a dozví se o přijetí či odmítnutí návrhu) a **vlastní použití AI**
-(modul si sám poskládá prompt a zavolá AI, kterou mu hráč v 🧠 přiřadil).
+Moduly se do AI zapojují třemi způsoby (`docs/ARCHITECTURE_MODULES.md` §6.3 a §7): **hooky vypravěče** (modul přidá
+sekce do promptu, může generování podmínit a dozví se o přijetí či odmítnutí návrhu), **vlastní použití AI**
+(modul si sám poskládá prompt a zavolá AI, kterou mu hráč v 🧠 přiřadil) a **generátory**
+(`docs/ARCHITECTURE_AI_GENERATION.md`): úzké úlohy spouštěné hráčem z nabídky ✨ ve scéně. Pro generátory jádro
+dodává společný běh (`ctx.generation.run`) se zadáním kampaně (`GameAiConfig.generationBrief`), zadáním scény
+(`SceneMeta.aiPrompt`), kontextem od vybraného **sestavovače kontextu** (`GameAiConfig.contextBuilder`) a **skrytou
+pamětí scény** (tabulka `scene_memory`); každý běh se ukládá se stopou (tabulka `generation_runs`, posledních 200 na
+kampaň, prohlížeč 🔍). Výsledek vkládá do scény až hráč (`actions.insertIntoScene`).
 
 ### 4.6 Hranice systém ↔ AI
 V DB (entity, `links`, `events`, repliky `speaker_id`) jen ID. Do promptu jdou jména; odpověď vypravěče se na mluvčí
@@ -288,6 +293,10 @@ solo-rpg-fe/src/            pages/StoryEditor.tsx (editor kampaně), components/
   s návrhy questů, prompty obrázků.
 - **Moduly** – framework (`packages/module-sdk`, host na BE i FE) a přestěhování pokročilého režimu do modulu
   „Experimentální AI vypravěč“ (`docs/TASK_MODULES_PHASE1.md`).
+- **AI generování – jádro** (`docs/TASK_AI_GENERATION_PHASE1.md` fáze 1 a 2): generátory a sestavovač kontextu
+  v kontraktu modulů, běh generování se stopou, skrytá paměť scény, zadání kampaně a scény pro AI; na klientu
+  spouštěč ✨, prohlížeč stopy 🔍, dialog skryté paměti 🔒 a vkládání výsledku do scény. Bez modulu s generátorem
+  se UI nemění.
 
 ### Zrušeno
 - Director a automatický kontext kampaně **v jádru** (→ modul „Experimentální AI vypravěč“).
@@ -295,11 +304,13 @@ solo-rpg-fe/src/            pages/StoryEditor.tsx (editor kampaně), components/
   constraint entity. Sloupce `entities.ai_state` a `entities.aliases` zůstávají ve schématu nevyužité.
 
 ### Plán
-1. **Jednotlivé moduly** podle potřeby (D&D 5.5 – `docs/TASK_MODULE_DND.md`, generátor místností dungeonu, narativní
+1. **Moduly AI generování** – „Začátek scény“, „Náhodná tabulka“, „Tah vypravěče“ (`docs/TASK_AI_GENERATION_PHASE1.md`
+   fáze 3–5); až se „Tah vypravěče“ osvědčí, vestavěný AI vypravěč z jádra zmizí (`ARCHITECTURE_AI_GENERATION.md` §11).
+2. **Jednotlivé moduly** podle potřeby (D&D 5.5 – `docs/TASK_MODULE_DND.md`, generátor místností dungeonu, narativní
    generátor scén, Mythic GME 2e…); každý nový rozšiřující bod se nejdřív doplní do kontraktu (`ARCHITECTURE_MODULES.md` §8.6).
-2. **Přechod API a FE na ID + úklid v1** – samostatný krok až po modulech (odstraní technický dluh z §5; rozhodnuto
+3. **Přechod API a FE na ID + úklid v1** – samostatný krok až po modulech (odstraní technický dluh z §5; rozhodnuto
    5. 12. 2026, že to moduly neblokuje).
-3. **SaaS** – vzdálený cíl. Teď se pro něj nedělá nic kromě zachování připravenosti (`tenant_id` ve schématu, rozhraní
+4. **SaaS** – vzdálený cíl. Teď se pro něj nedělá nic kromě zachování připravenosti (`tenant_id` ve schématu, rozhraní
    `AssetStore` podle S3). Auth, metering tokenů, kvóty, billing a `S3AssetStore` až jednou.
 
 ### Bez termínu (jen aby se nezapomnělo)

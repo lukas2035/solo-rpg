@@ -83,7 +83,25 @@ export interface ClientModule {
   panels?: ModulePanel[]
   /** Formulář nastavení modulu v dialogu „Moduly“ (bez něj modul nastavení nemá) */
   Settings?: ComponentType<ModuleSettingsProps>
+  /**
+   * Dialogy generátorů (docs/ARCHITECTURE_AI_GENERATION.md §8.1); klíč = `GeneratorSpec.id` z manifestu.
+   * Otevírá je spouštěč ✨ jádra; dialog si modul vykreslí sám (typicky přes `NestedDialog`).
+   */
+  generators?: Record<string, ComponentType<GeneratorDialogProps>>
 }
+
+export interface GeneratorDialogProps {
+  /** Scéna, ve které hráč generátor spustil (při přepnutí scény host dialog zavře) */
+  sceneId: string
+  close(): void
+}
+
+/** Obsah vkládaný do aktuální scény (docs/ARCHITECTURE_AI_GENERATION.md §8.2) */
+export type SceneInsert =
+  /** Souvislý text: v hrané scéně jedna replika vypravěče, v próze text do dokumentu */
+  | { markdown: string }
+  /** Repliky s mluvčími (jen hraná scéna); `character` = celé jméno postavy scény, null = vypravěč */
+  | { entries: { character: string | null; text: string }[] }
 
 export const defineClientModule = (module: ClientModule) => module
 
@@ -115,6 +133,14 @@ export interface CampaignActions {
   generateNarrator(prompt?: string): void
   /** Hláška v pruhu stavu editoru */
   notify(message: string, kind?: 'info' | 'error'): void
+  /**
+   * Vloží text od AI do aktuální scény jako přijatý hráčem (docs/ARCHITECTURE_AI_GENERATION.md §8.2): hraná scéna
+   * = repliky na konec scény, próza = text na pozici kurzoru (bez kurzoru na konec). Nejde‑li to (scéna bez
+   * vypravěče, neznámá postava, repliky v próze), promise se zamítne s hláškou pro hráče.
+   */
+  insertIntoScene(content: SceneInsert): Promise<void>
+  /** Otevře prohlížeč stopy běhu generování (§8.3) */
+  showGenerationRun(runId: string): void
   /** Otevře okno modulů na panelu tohoto modulu (nebo vynese odtržený panel do popředí) */
   openPanel(panelId: string): void
   closePanel(panelId: string): void
@@ -143,6 +169,9 @@ export interface NarratorRequest {
 /** `false` = generování se nespustí */
 export type NarratorGuard = (request: NarratorRequest) => boolean | Promise<boolean>
 
+/** Akce pro odeslání prázdného políčka hrané scény (`useEmptySubmitAction`); chybu (i zamítnutou promise) ohlásí jádro */
+export type EmptySubmitAction = (request: { sceneId: string }) => void | Promise<void>
+
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -150,7 +179,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 export interface ModuleHostBridge {
   gameName: string
-  actions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify'>
+  actions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify' | 'insertIntoScene' | 'showGenerationRun'>
   openPanel(moduleId: string, panelId: string): void
   closePanel(moduleId: string, panelId: string): void
   saveSettings(moduleId: string, settings: unknown): Promise<void>
@@ -160,6 +189,8 @@ export interface ModuleHostBridge {
   assetUrl(ref: ImageRef): string | null
   subscribe<E extends CampaignEventName>(name: E, handler: (payload: CampaignEvents[E]) => void): () => void
   addGuard(guard: NarratorGuard): () => void
+  /** Registrace akce prázdného Enteru; jádro použije akci prvního zapnutého modulu v pořadí registrace modulů */
+  addEmptySubmitAction(moduleId: string, action: EmptySubmitAction): () => void
 }
 
 export interface ModuleScope {
@@ -358,6 +389,18 @@ export function useNarratorGuard(guard: NarratorGuard): void {
   const bridge = useBridge()
   const latest = useLatest(guard)
   useEffect(() => bridge.addGuard(request => latest.current(request)), [bridge, latest])
+}
+
+/**
+ * Akce pro odeslání prázdného políčka hrané scény (Enter bez textu; docs/ARCHITECTURE_AI_GENERATION.md §8.4).
+ * Zavolá se, jen když scéna nemá zapnutého vestavěného AI vypravěče a žádný dřív registrovaný zapnutý modul
+ * vlastní akci nemá.
+ */
+export function useEmptySubmitAction(action: EmptySubmitAction): void {
+  const bridge = useBridge()
+  const { id } = useScope()
+  const latest = useLatest(action)
+  useEffect(() => bridge.addEmptySubmitAction(id, request => latest.current(request)), [bridge, id, latest])
 }
 
 /** Uloží data sekce modulu, až jádro uloží formulář (sloty `scene.form`, `scene.aiSettings`, `entity.form`) */

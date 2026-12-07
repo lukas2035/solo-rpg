@@ -1,10 +1,11 @@
-import type { CampaignEventName, CampaignEvents, ModuleForm, NarratorGuard, NarratorRequest } from '@solo-rpg/module-sdk/client'
+import type { CampaignEventName, CampaignEvents, EmptySubmitAction, ModuleForm, NarratorGuard, NarratorRequest } from '@solo-rpg/module-sdk/client'
 import { useState } from 'react'
 
 /** Sběrnice událostí editoru a hlídače generování (docs/ARCHITECTURE_MODULES.md §8.4) – instanci drží `StoryEditor` */
 export class ModuleRuntime {
   private readonly listeners = new Map<CampaignEventName, Set<(payload: never) => void>>()
   private readonly guards = new Set<NarratorGuard>()
+  private readonly emptySubmitActions = new Map<string, Set<EmptySubmitAction>>()
 
   emit<E extends CampaignEventName>(name: E, payload: CampaignEvents[E]): void {
     for (const listener of [...(this.listeners.get(name) ?? [])]) {
@@ -27,6 +28,22 @@ export class ModuleRuntime {
   addGuard(guard: NarratorGuard): () => void {
     this.guards.add(guard)
     return () => { this.guards.delete(guard) }
+  }
+
+  addEmptySubmitAction(moduleId: string, action: EmptySubmitAction): () => void {
+    const set = this.emptySubmitActions.get(moduleId) ?? new Set()
+    this.emptySubmitActions.set(moduleId, set)
+    set.add(action)
+    return () => { set.delete(action) }
+  }
+
+  /** Akce prázdného Enteru prvního modulu z `moduleIds` (zapnuté moduly v pořadí registrace), který ji má; jinak null */
+  emptySubmitAction(moduleIds: readonly string[]): EmptySubmitAction | null {
+    for (const id of moduleIds) {
+      const first = this.emptySubmitActions.get(id)?.values().next()
+      if (first && !first.done) return first.value
+    }
+    return null
   }
 
   /** true = generovat; hlídač, který vyhodí chybu, generování zastaví a chyba se ohlásí přes `onError` */

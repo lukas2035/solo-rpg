@@ -31,3 +31,9 @@ export function moduleAiLabel(value: string): string | null {
   const usage = manifest?.aiUsages?.find(u => u.key === id.slice(colon + 1))
   return manifest && usage ? `${manifest.icon} ${usage.label}` : null
 }
+
+/** Popisek generátoru z manifestu; generátor nebo modul už v registru není → technické id */
+export function generatorLabel(moduleId: string, generatorId: string): string {
+  const spec = manifestById(moduleId)?.generators?.find(g => g.id === generatorId)
+  return spec ? `${spec.icon} ${spec.label}` : `${moduleId}:${generatorId}`
+}

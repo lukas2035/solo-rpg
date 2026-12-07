@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, useEditorState, type Editor, type JSONContent, type NodeViewProps } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
@@ -99,6 +99,16 @@ interface ProseEditorProps {
   soundsEnabled?: boolean
   /** Nabídnout u obrázků rozložení „ikonka“ (zatím jen próza scén); už nastavené ikonky se zobrazují vždy */
   imageIconLayout?: boolean
+  ref?: Ref<ProseEditorHandle>
+}
+
+/** Ovládání editoru zvenku (vkládání textu od generátorů modulů) */
+export interface ProseEditorHandle {
+  /**
+   * Vloží markdown na pozici kurzoru – jen pokud hráč do dokumentu od jeho načtení klikl; jinak na konec. Editor,
+   * který se ještě načítá, vyhodí chybu.
+   */
+  insertMarkdown(markdown: string): void
 }
 
 /** Úsek dokumentu k přepracování AI: pozice v ProseMirroru + markdown úseku a textu kolem (kontext pro model) */
@@ -407,7 +417,7 @@ const HIGHLIGHT_COLORS: { value: string; title: string }[] = [
 ]
 const HIGHLIGHT_COLOR_KEY = 'prose.highlightColor'
 
-export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, onCorrect, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick, onVisibleImageChange, imageIcons = false, onImageIconsChange, shownImage = null, soundsEnabled = false, imageIconLayout = false }: ProseEditorProps) {
+export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, onCorrect, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick, onVisibleImageChange, imageIcons = false, onImageIconsChange, shownImage = null, soundsEnabled = false, imageIconLayout = false, ref }: ProseEditorProps) {
   const version = useAssetVersion()
   const [status, setStatus] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved')
   const [uploading, setUploading] = useState(0)
@@ -671,11 +681,33 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
     }
     if (loadedFor.current === sceneId) return
     loadedFor.current = sceneId
+    focusedSinceLoadRef.current = false
     editor.commands.setContent(doc ?? EMPTY_DOC, { emitUpdate: false })
     editor.setEditable(true)
     dirtyRef.current = false
     setStatus('saved')
   }, [editor, sceneId, doc, flush])
+
+  // Kurzor má smysl jen tehdy, když do dokumentu hráč od načtení klikl – jinak je na začátku a vkládá se na konec
+  const focusedSinceLoadRef = useRef(false)
+  useEffect(() => {
+    if (!editor) return
+    const onFocus = () => { focusedSinceLoadRef.current = true }
+    editor.on('focus', onFocus)
+    return () => { editor.off('focus', onFocus) }
+  }, [editor])
+
+  useImperativeHandle(ref, () => ({
+    insertMarkdown(markdown) {
+      const ed = editorRef.current
+      if (!ed || !ed.isEditable || loadedFor.current !== latest.current.sceneId) throw new Error('Editor prózy se ještě načítá – zkus to za chvíli.')
+      const text = markdown.trim()
+      if (!text) return
+      const pos = focusedSinceLoadRef.current ? ed.state.selection.to : ed.state.doc.content.size
+      ed.chain().insertContentAt(pos, text, { contentType: 'markdown' }).run()
+      window.setTimeout(() => ed.commands.scrollIntoView(), 0)
+    },
+  }), [])
 
   // Interaktivní pohled s automatickým přepínáním: při scrollování / změně obsahu hlásit obrázek, ke kterému čtenář doscrolloval
   const pageRef = useRef<HTMLDivElement | null>(null)

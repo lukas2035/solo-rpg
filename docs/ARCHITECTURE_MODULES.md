@@ -61,7 +61,10 @@ Stav: **návrh, nic z toho ještě není v kódu.** Ověřeno je jen to, co je v
   React hooky bez implementace hostu) a malá sada sdílených UI prvků. Jediné, co smí modul z „aplikace“ importovat.
 - **Host** – implementace kontraktu v jádru: `solo-rpg-be/src/moduleHost/` a `solo-rpg-fe/src/moduleHost/`.
 - **Rozšiřující bod** – místo, kde jádro dá modulům slovo: *slot* (UI), *panel*, *hook* (pipeline), *routy*, *data*,
-  *použití AI*, *nastavení*.
+  *použití AI*, *nastavení*, *generátor* a *sestavovač kontextu* (oba v `docs/ARCHITECTURE_AI_GENERATION.md`).
+- **Generátor** – úzká AI úloha modulu spouštěná hráčem z nabídky ✨ ve scéně (vlastní dialog, společný běh
+  generování se stopou, vložení výsledku do scény). **Sestavovač kontextu** – modul, který generátorům dodává
+  souvislosti z kampaně mimo aktuální scénu; v kampani je účinný nejvýš jeden.
 - **Zapnutý modul** – modul, který má v dané kampani `enabled: true`. Vše níže platí jen pro zapnuté moduly.
 
 Směr závislostí (šipka = „importuje“), žádné cykly:
@@ -186,6 +189,10 @@ export interface ModuleManifest<Settings = unknown> {
   data?: Record<string, ModuleDataSpec>
   /** Použití AI, která modul potřebuje (§7) */
   aiUsages?: ModuleAiUsage[]
+  /** Generátory, které modul nabízí – `GeneratorSpec` (docs/ARCHITECTURE_AI_GENERATION.md §3.1, §4) */
+  generators?: GeneratorSpec[]
+  /** Modul umí sestavovat kontext pro generátory; serverová část pak musí mít `contextBuilder` (tamtéž §5) */
+  contextBuilder?: { label: string; hint: string }
 }
 
 export interface ModuleDataSpec<T = unknown> {
@@ -335,6 +342,8 @@ export interface ServerModule {
   routes?(app: FastifyInstance, ctx: ModuleServerContext): void
   /** Hooky do pipeline AI vypravěče hraných scén (§6.3) */
   narrator?: NarratorHooks
+  /** Sestavovač kontextu pro generátory – jen u modulů s `manifest.contextBuilder` (docs/ARCHITECTURE_AI_GENERATION.md §5) */
+  contextBuilder?: ContextBuilder
   lifecycle?: {
     onEnabled?(game: string): Promise<void>
     onDisabled?(game: string): Promise<void>
@@ -364,6 +373,10 @@ export interface ModuleServerContext {
     list(game: string, query: { kinds: string[]; sceneId?: string; limit?: number }): Promise<GameEvent[]>
   }
   ai: ModuleAi          // §7
+  /** Běh generování se stopou (docs/ARCHITECTURE_AI_GENERATION.md §4.2) */
+  generation: ModuleGeneration
+  /** Skrytá paměť scény – „co ví jen vypravěč“ (docs/ARCHITECTURE_AI_GENERATION.md §7) */
+  memory: ModuleSceneMemory
   /** `DATA_DIR/modules/<id>/` – uživatelské soubory modulu mimo kampaň */
   dataDir: string
   newId(prefix: string): string
@@ -490,6 +503,10 @@ export interface CampaignActions {
   generateNarrator(prompt?: string): void
   /** Hláška v pruhu chyb / stavu editoru */
   notify(message: string, kind?: 'info' | 'error'): void
+  /** Vloží text od AI do aktuální scény jako přijatý hráčem (docs/ARCHITECTURE_AI_GENERATION.md §8.2) */
+  insertIntoScene(content: SceneInsert): Promise<void>
+  /** Otevře prohlížeč stopy běhu generování (docs/ARCHITECTURE_AI_GENERATION.md §8.3) */
+  showGenerationRun(runId: string): void
   /** Otevře okno modulů na daném panelu (nebo vynese odtržený panel do popředí) */
   openPanel(panelId: string): void
   closePanel(panelId: string): void
@@ -513,6 +530,8 @@ export interface ClientModule {
   panels?: ModulePanel[]   // { id, title, icon, component, detachedBox? }
   /** Formulář nastavení modulu v dialogu „Moduly“ (bez něj modul nastavení nemá) */
   Settings?: ComponentType<{ value: unknown; onChange(value: unknown): void }>
+  /** Dialogy generátorů, klíč = `GeneratorSpec.id`; otevírá je spouštěč ✨ (docs/ARCHITECTURE_AI_GENERATION.md §8.1) */
+  generators?: Record<string, ComponentType<{ sceneId: string; close(): void }>>
 }
 export const defineClientModule = (module: ClientModule) => module
 ```
@@ -528,6 +547,7 @@ Hooky pro komponenty modulu (implementaci dodá host přes context; SDK definuje
 | `useModuleData<T>(key, entityId?)` | `{ value, loading, error, save, remove, reload }` (§5.3); klíč `kolekce/položka` míří na položku kolekce |
 | `useCampaignEvent(name, handler)` | odběr událostí editoru (§8.4) |
 | `useNarratorGuard(guard)` | registrace hlídače generování (§8.4) |
+| `useEmptySubmitAction(fn)` | registrace akce pro odeslání prázdného políčka hrané scény (§8.4) |
 | `useFormSubmit(form, fn)` | registrace uložení sekce modulu ve formulářovém slotu (§8.3) |
 
 **Vykreslování (implementace hostu):** komponenty modulu ve slotech a panelech se vykreslují portálem pod jedním
@@ -589,6 +609,12 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
   (modul místo toho např. otevře panel a vytvoří brief); hlídač, který vyhodí chybu, generování také zastaví a editor
   chybu ukáže. Tím se z `handleGenerateAi` / `handlePromptAi` odstraní
   dnešní větve „pokročilý režim bez briefu → nejdřív režie“. Serverová pojistka (`beforeGenerate` vyhodí chybu) zůstává.
+- **Odeslání prázdného políčka (Enter):** modul může přes `useEmptySubmitAction(fn)` zaregistrovat
+  `(request: { sceneId: string }) => void | Promise<void>` – co se stane, když hráč v hrané scéně odešle prázdné
+  políčko pro psaní (typicky „pokračuj ve scéně“). Pořadí v jádru (`InputArea` → `StoryEditor`): **(1)** má‑li scéna
+  zapnutého vestavěného AI vypravěče, spustí se on (dnešní chování); **(2)** jinak akce prvního zapnutého modulu,
+  který nějakou zaregistroval (pořadí registrace modulů); **(3)** jinak se nestane nic. Chybu akce (i zamítnutou
+  promise) ukáže editor v pruhu hlášek. Bez modulů je chování beze změny.
 
 ### 8.5 Dialog „Moduly“
 Správa modulů má **vlastní tlačítko 🧩 v pásu kampaně** (`CharacterBar`, vedle ⚙️ a 🧠) a vlastní dialog
@@ -670,7 +696,7 @@ vypravěče, vlastní použití AI, `Provider`, čtyři sloty, události editoru
 | D&D 5.5: úroveň a XP u postavy | `data.sheet` (`scope: 'entity'`, `entityKinds: ['character']`, `clientWritable`) + slot `entity.form`. Žádný serverový kód. |
 | D&D 5.5: stavba encounteru z JSONu nestvůr | panel modulu v levém okně (`panels`), případně víc panelů (encounter, družina…); nestvůry z `ctx.dataDir` přes routu modulu; rozpracované encountery jako kolekce `encounters`; úrovně družiny z `data.sheet` (`byEntity`). |
 | Generátor místností dungeonu přes AI | panel s formulářem („nový dungeon“, popis, zadání místnosti); stav dungeonu a místnosti v datech kampaně modulu; routa modulu poskládá prompt z `ctx.storage` (scéna, shrnutí, postavy) a vlastních dat, zavolá `ctx.ai.chat(game, 'rooms', …)`. |
-| Narativní generátor scén | jako výše; výsledek vloží do scény hráč tlačítkem (viz §11 – vkládání textu do scény). |
+| Narativní generátor scén | generátor (`manifest.generators` + dialog v `ClientModule.generators`), běh přes `ctx.generation.run`; výsledek vloží do scény hráč přes `actions.insertIntoScene` (docs/ARCHITECTURE_AI_GENERATION.md). |
 | Mythic GME 2e | data kampaně (chaos faktor, seznamy), statické tabulky v modulu, panel s hody; volitelně hook `beforeGenerate` (sekce `direction` s výsledkem věštby). |
 | Dva moduly nad stejnými pravidly | `requires` + import `shared/` druhého modulu (např. generátor encounterů vyžaduje `dnd-5-5`). |
 
@@ -681,9 +707,9 @@ vypravěče, vlastní použití AI, `Provider`, čtyři sloty, události editoru
 - **Vlastní druhy entit modulů** v tabulce `entities` (s vazbami `links` a místem v grafu kampaně). Kolekce v
   `module_data` pro začátek stačí; až bude modul potřebovat entitu, na kterou se odkazují scény či questy, navrhne se
   registrace `kind` z manifestu.
-- **Vkládání textu do scény z modulu** (návrh přes stávající Suggestion → Accept u hraných scén, vložení do editoru
-  prózy). Plánovaná podoba: `ctx.narrator.propose(game, sceneId, entries)` na serveru a `actions.insertProse(markdown)`
-  na klientu. Zavést s prvním generátorem scén.
+- ~~**Vkládání textu do scény z modulu**~~ – hotovo jinak, než bylo plánováno: `actions.insertIntoScene(content)` na
+  klientu vloží text, který hráč v dialogu generátoru přijal (docs/ARCHITECTURE_AI_GENERATION.md §8.2).
+  `ctx.narrator.propose` ani `actions.insertProse` nebudou.
 - **Hooky mimo vypravěče hraných scén** (próza, shrnutí, korekce, export hry do Markdownu).
 - **Export modulových dat do Obsidianu** a import zpět.
 - **Globální data per uživatel v DB** (mimo kampaň) – zatím jen soubory v `DATA_DIR/modules/<id>/`.
@@ -694,7 +720,9 @@ vypravěče, vlastní použití AI, `Provider`, čtyři sloty, události editoru
 
 ## 12. Kontrolní seznam pro nový modul
 
-1. `modules/<id>/manifest.ts` – id (kebab-case, napořád), název, popis, ikona, `settings`, `data`, `aiUsages`.
+1. `modules/<id>/manifest.ts` – id (kebab-case, napořád), název, popis, ikona, `settings`, `data`, `aiUsages`,
+   případně `generators` / `contextBuilder` (AI generování: postup a pravidla v `docs/ARCHITECTURE_AI_GENERATION.md`;
+   generátor = položka v manifestu + dialog v `ClientModule.generators` + běh přes `ctx.generation.run` ve vlastní routě).
 2. `shared/` – Zod schémata dat a DTO. Nic z toho do `packages/shared`.
 3. `server/index.ts` (je‑li potřeba) – `defineServerModule`; stav jen přes `ctx.data` / `ctx.events`.
 4. `client/index.tsx` – `defineClientModule`; UI jen přes sloty, panely a `Settings`; Tailwind, texty česky.

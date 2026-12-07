@@ -35,6 +35,8 @@ interface InputAreaProps {
   onCreateNarrator: () => void
   /** Scéna řízená AI: tlačítko 🤖 vpravo od vypravěče nechá AI napsat další text; undefined = AI ve scéně vypnutá */
   onGenerateAi?: () => void
+  /** Odeslání prázdného políčka, když AI vypravěč ve scéně není (akce modulu); true = akce se spustila */
+  onEmptySubmit?: () => boolean
   /** Otevře dialog „Zadat prompt“ – jednorázový pokyn pro další text AI; undefined = bez tlačítka */
   onPromptAi?: () => void
   /** AI právě generuje – tlačítko je neaktivní a pulzuje */
@@ -45,7 +47,7 @@ interface InputAreaProps {
   correctionBusy?: boolean
 }
 
-export default function InputArea({ sceneId, characters, showShortcutNumbers, onAddEntry, darkBackground = false, onDarkBackgroundChange, onOpenBackground, onInsertBackground, onToggleInteractive, interactive = false, narratorName, onCreateNarrator, onGenerateAi, onPromptAi, aiBusy = false, onCorrectScene, correctionBusy = false }: InputAreaProps) {
+export default function InputArea({ sceneId, characters, showShortcutNumbers, onAddEntry, darkBackground = false, onDarkBackgroundChange, onOpenBackground, onInsertBackground, onToggleInteractive, interactive = false, narratorName, onCreateNarrator, onGenerateAi, onEmptySubmit, onPromptAi, aiBusy = false, onCorrectScene, correctionBusy = false }: InputAreaProps) {
   const [text, setText] = useState('')
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null)
   const [quoteMode, setQuoteMode] = useState(false)
@@ -160,18 +162,21 @@ export default function InputArea({ sceneId, characters, showShortcutNumbers, on
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    let finalText = text
+    // Prázdné políčko (nebo jen předvyplněná uvozovka) + odeslání = „🤖 AI pokračuje“, pokud je AI ve scéně zapnutá;
+    // jinak akce prázdného Enteru z modulu (pokud nějaká je)
+    const isEmpty = finalText.trim() === '' || (quoteMode && finalText.trim() === '"')
+    if (isEmpty && onGenerateAi) {
+      if (!aiBusy) onGenerateAi()
+      return
+    }
+    if (isEmpty && onEmptySubmit?.()) return
     // Text vypravěče nelze zadat, dokud hra žádného vypravěče nemá
     if (activeCharacterId === null && !hasNarrator) {
       onCreateNarrator()
       return
     }
-    let finalText = text
-    // Prázdné políčko (nebo jen předvyplněná uvozovka) + odeslání = „🤖 AI pokračuje“, pokud je AI ve scéně zapnutá
-    const isEmpty = finalText.trim() === '' || (quoteMode && finalText.trim() === '"')
-    if (isEmpty) {
-      if (onGenerateAi && !aiBusy) onGenerateAi()
-      return
-    }
+    if (isEmpty) return
     if (quoteMode) {
       // Lichý počet uvozovek → automaticky uzavřít na konci
       const quoteCount = (finalText.match(/"/g) || []).length

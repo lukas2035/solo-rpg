@@ -65,6 +65,9 @@ import type {
   GameModulesState,
   ModuleStateUpdate,
   ModuleDataInfo,
+  GenerationRun,
+  GenerationRunSummary,
+  SceneMemoryItem,
 } from '@solo-rpg/shared'
 import { isRemoteImage } from '@solo-rpg/shared'
 import { useSyncExternalStore } from 'react'
@@ -154,6 +157,27 @@ export const listAiModels = (provider: AiProviderId) => request<AiModelInfo[]>('
 /** Historie požadavků na AI od nejnovějšího (`before` = id, od kterého pokračovat ke starším) + souhrny spotřeby */
 export const listAiRequests = (options: { limit?: number; before?: number } = {}) =>
   request<AiRequestsResponse>('GET', `/api/ai/requests?limit=${options.limit ?? 100}${options.before ? `&before=${options.before}` : ''}`)
+
+// ---------- AI generování: běhy a skrytá paměť scény (docs/ARCHITECTURE_AI_GENERATION.md §6.4, §7.3) ----------
+
+/** Metadata běhů generování kampaně (volitelně jedné scény) od nejnovějšího */
+export const listGenerationRuns = (game: string, options: { scene?: string; limit?: number } = {}) => {
+  const query = new URLSearchParams()
+  if (options.scene) query.set('scene', options.scene)
+  if (options.limit) query.set('limit', String(options.limit))
+  const qs = query.toString()
+  return request<GenerationRunSummary[]>('GET', `${gamePath(game)}/generation/runs${qs ? `?${qs}` : ''}`)
+}
+/** Běh generování; tajný běh má `input`, `output` a `trace` jen s `reveal` */
+export const getGenerationRun = (game: string, runId: string, reveal = false) =>
+  request<GenerationRun>('GET', `${gamePath(game)}/generation/runs/${encodeURIComponent(runId)}${reveal ? '?reveal=1' : ''}`)
+const sceneMemoryPath = (game: string, sceneId: string) => `${gamePath(game)}/scenes/${encodeURIComponent(sceneId)}/memory`
+/** Skrytá paměť scény; obsah (`markdown`, `data`) jen u odkrytých položek */
+export const listSceneMemory = (game: string, sceneId: string) => request<SceneMemoryItem[]>('GET', sceneMemoryPath(game, sceneId))
+export const revealSceneMemory = (game: string, sceneId: string, itemId: string) =>
+  request<SceneMemoryItem>('POST', `${sceneMemoryPath(game, sceneId)}/${encodeURIComponent(itemId)}/reveal`)
+export const deleteSceneMemory = (game: string, sceneId: string, itemId: string) =>
+  request<void>('DELETE', `${sceneMemoryPath(game, sceneId)}/${encodeURIComponent(itemId)}`)
 
 // ---------- záloha hry ----------
 

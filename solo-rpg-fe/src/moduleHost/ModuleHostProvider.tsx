@@ -8,7 +8,8 @@ import {
 import type { GameModulesState } from '@solo-rpg/shared'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as api from '../utils/api'
-import { ModuleHostInternalContext, PanelElements, SlotStore, panelKey, type ModuleHostInternal, type PanelRef } from './context'
+import { ModuleHostInternalContext, PanelElements, SlotStore, panelKey, type ModuleHostInternal, type OpenGenerator, type PanelRef } from './context'
+import { GenerationRunModal, GenerationRunsModal } from './GenerationRunModal'
 import { ModuleRoot } from './ModuleRoot'
 import ModulesModal from './ModulesModal'
 import { MAIN_WINDOW, loadPanelLayout, savePanelLayout, type PanelLayout } from './panelLayout'
@@ -22,7 +23,7 @@ interface ModuleHostProviderProps {
   modules: GameModulesState
   onModulesChange: (modules: GameModulesState) => void
   snapshot: CampaignSnapshot
-  actions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify'>
+  actions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify' | 'insertIntoScene'>
   runtime: ModuleRuntime
   children: ReactNode
 }
@@ -36,6 +37,16 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
   const [elements] = useState(() => new PanelElements())
   const [modalOpen, setModalOpen] = useState(false)
   const [focused, setFocused] = useState<string | null>(null)
+  const [generator, setGenerator] = useState<OpenGenerator | null>(null)
+  const [generationVersion, setGenerationVersion] = useState(0)
+  const [runModal, setRunModal] = useState<{ game: string; runId: string } | null>(null)
+  const [runsModal, setRunsModal] = useState<{ game: string; sceneId: string } | null>(null)
+  const currentSceneId = snapshot.currentScene?.id ?? null
+  // Přepnutí scény (nebo kampaně) zavře dialog generátoru – generoval by do jiné scény, než pro kterou byl otevřen
+  if (generator && generator.sceneId !== currentSceneId) {
+    setGenerator(null)
+    setGenerationVersion(v => v + 1)
+  }
   const [layoutState, setLayoutState] = useState(() => ({ game: gameName, layout: loadPanelLayout(gameName) }))
   if (layoutState.game !== gameName) setLayoutState({ game: gameName, layout: loadPanelLayout(gameName) })
   const layout = layoutState.layout
@@ -69,6 +80,8 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
       reload: () => latest.current.actions.reload(),
       generateNarrator: prompt => latest.current.actions.generateNarrator(prompt),
       notify: (message, kind) => latest.current.actions.notify(message, kind),
+      insertIntoScene: content => latest.current.actions.insertIntoScene(content),
+      showGenerationRun: runId => setRunModal({ game: gameName, runId }),
     },
     openPanel(moduleId, panelId) {
       const key = panelKey(moduleId, panelId)
@@ -93,7 +106,13 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
     assetUrl: ref => api.assetUrl(gameName, ref, assetVersion),
     subscribe: (name, handler) => runtime.subscribe(name, handler),
     addGuard: guard => runtime.addGuard(guard),
+    addEmptySubmitAction: (moduleId, action) => runtime.addEmptySubmitAction(moduleId, action),
   }), [gameName, runtime, updateLayout, assetVersion])
+
+  const closeGenerator = useCallback(() => {
+    setGenerator(null)
+    setGenerationVersion(v => v + 1)
+  }, [])
 
   const panelsOpen = layout.open && panels.length > 0
   const internal = useMemo<ModuleHostInternal>(() => ({
@@ -110,7 +129,14 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
     },
     modulesModalOpen: modalOpen,
     openModulesModal: () => setModalOpen(true),
-  }), [gameName, modules, enabled, manifests, slots, panels, panelsOpen, modalOpen, updateLayout])
+    openGenerator: (moduleId, generatorId) => {
+      if (currentSceneId) setGenerator({ moduleId, generatorId, sceneId: currentSceneId })
+    },
+    openGenerationRuns: () => {
+      if (currentSceneId) setRunsModal({ game: gameName, sceneId: currentSceneId })
+    },
+    generationVersion,
+  }), [gameName, modules, enabled, manifests, slots, panels, panelsOpen, modalOpen, updateLayout, currentSceneId, generationVersion])
 
   const reportError = useCallback((message: string) => latest.current.actions.notify(message, 'error'), [])
 
@@ -126,6 +152,9 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
               settings={settingsById.get(module.manifest.id)}
               slots={slots}
               elements={elements}
+              generator={generator?.moduleId === module.manifest.id
+                ? { generatorId: generator.generatorId, sceneId: generator.sceneId, close: closeGenerator }
+                : null}
               onError={reportError}
             />
           ))}
@@ -143,6 +172,15 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
           {modalOpen && (
             <ModulesModal gameName={gameName} modules={modules} onModulesChange={onModulesChange} onClose={() => setModalOpen(false)} />
           )}
+          {runsModal && (
+            <GenerationRunsModal
+              game={runsModal.game}
+              sceneId={runsModal.sceneId}
+              onOpenRun={runId => setRunModal({ game: runsModal.game, runId })}
+              onClose={() => setRunsModal(null)}
+            />
+          )}
+          {runModal && <GenerationRunModal key={`${runModal.game}:${runModal.runId}`} game={runModal.game} runId={runModal.runId} onClose={() => setRunModal(null)} />}
         </ModuleHostInternalContext.Provider>
       </ModuleHostBridgeContext.Provider>
     </CampaignSnapshotContext.Provider>

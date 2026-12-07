@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AI_USAGES, usagesOfAi, type AiProviderInfo, type AiUsage, type GameAi, type GameAiConfig } from '@solo-rpg/shared'
 import { moduleAiUsageId } from '@solo-rpg/module-sdk'
 import * as api from '../utils/api'
 import { useEnabledModuleManifests } from '../moduleHost/context'
-import { moduleAiLabel } from '../moduleHost/registry'
+import { MODULE_MANIFESTS, manifestById, moduleAiLabel } from '../moduleHost/registry'
 import { inputClass } from '../utils/forms'
 import AiEditModal from './AiEditModal'
 import AiRequestHistory from './AiRequestHistory'
@@ -22,6 +22,49 @@ const TABS: readonly (readonly [Tab, string])[] = [
   ['providers', '🔌 Provideři'],
   ['history', '📊 Historie a spotřeba'],
 ]
+
+/** Sekce pro generátory se ukazují, jen když je registr modulů nabízí (docs/ARCHITECTURE_AI_GENERATION.md §5.2, §5a) */
+const HAS_GENERATORS = MODULE_MANIFESTS.some(m => (m.generators?.length ?? 0) > 0)
+const HAS_CONTEXT_BUILDERS = MODULE_MANIFESTS.some(m => m.contextBuilder)
+const GENERATION_BRIEF_MAX = 20000
+
+/** Zadání kampaně pro generátory – ukládá se chvíli po psaní, při opuštění pole a při zavření dialogu */
+function GenerationBriefField({ value, onSave }: { value: string; onSave: (value: string) => void }) {
+  const [draft, setDraft] = useState(value)
+  const pending = useRef<{ draft: string; value: string; onSave: (value: string) => void }>({ draft, value, onSave })
+  useEffect(() => { pending.current = { draft, value, onSave } })
+  const flush = () => {
+    const { draft: text, value: saved, onSave: save } = pending.current
+    if (text !== saved) save(text)
+  }
+  useEffect(() => {
+    if (draft === value) return
+    const timer = window.setTimeout(flush, 1500)
+    return () => window.clearTimeout(timer)
+  }, [draft, value])
+  // Zavření dialogu (Esc, klik mimo) nemusí vyvolat blur – rozepsaný text uložit i při odpojení
+  useEffect(() => flush, [])
+  return (
+    <label className="rounded-lg border border-[var(--accent)]/30 px-3 py-2 flex flex-col gap-2">
+      <div>
+        <div className="font-semibold text-[var(--accent)]">Zadání pro generátory</div>
+        <div className="text-xs opacity-70">
+          Co platí po celou kampaň: jaká hra a edice se hraje, svět a jeho fakta, jazyk a forma psaní, co AI nemá dělat nikdy.
+          Atmosféra a typ scény sem nepatří – ty se zadávají u scény. Přikládá se ke každému generování.
+        </div>
+      </div>
+      <textarea
+        rows={6}
+        value={draft}
+        maxLength={GENERATION_BRIEF_MAX}
+        onChange={e => setDraft(e.target.value)}
+        onBlur={flush}
+        placeholder="Např. „Hrajeme Vampire: the Masquerade 5. edice, současná Praha. Piš česky, v minulém čase, ve 3. osobě.“"
+        className={`${inputClass} text-sm resize-y whitespace-pre-wrap`}
+      />
+    </label>
+  )
+}
 
 const USAGE_LABELS: Record<AiUsage, { label: string; hint: string }> = {
   narrator: { label: '🎭 Vypravěč ve scénách typu hra', hint: 'Píše další text do hrané scény (tlačítka „AI pokračuje“ a „Zadat prompt“).' },
@@ -225,6 +268,52 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
                 })}
               </div>
             ))}
+            {(HAS_GENERATORS || HAS_CONTEXT_BUILDERS) && (
+              <div className="flex flex-col gap-2">
+                <h3 className="font-bold text-[var(--accent)] mt-2">✨ Generátory</h3>
+                {HAS_CONTEXT_BUILDERS && (() => {
+                  const builders = moduleManifests.filter(m => m.contextBuilder)
+                  const selected = config.contextBuilder
+                  const unavailable = selected !== null && !builders.some(m => m.id === selected)
+                  return (
+                    <div className="rounded-lg border border-[var(--accent)]/30 px-3 py-2 flex flex-col gap-2">
+                      <div className="flex items-center gap-3 flex-wrap">
+                        <div className="flex-1 min-w-[260px]">
+                          <div className="font-semibold text-[var(--accent)]">Kontext pro generátory</div>
+                          <div className="text-xs opacity-70">Modul, který generátorům sestavuje kontext kampaně (co se dosud stalo, postavy, místa…). Bez něj dostanou jen zadání a aktuální scénu.</div>
+                        </div>
+                        <select
+                          value={selected ?? ''}
+                          disabled={saving}
+                          onChange={e => persistQuietly({ ...config, contextBuilder: e.target.value || null })}
+                          title="Sestavovač kontextu pro generátory"
+                          className={`${inputClass} w-[300px] max-w-full`}
+                        >
+                          <option value="">Žádný</option>
+                          {builders.map(m => (
+                            <option key={m.id} value={m.id}>{m.icon} {m.contextBuilder!.label}</option>
+                          ))}
+                          {unavailable && <option value={selected}>⚠️ {manifestById(selected)?.name ?? selected} (nedostupný)</option>}
+                        </select>
+                      </div>
+                      {unavailable ? (
+                        <div className="text-xs text-amber-300">
+                          ⚠️ Vybraný modul je v kampani vypnutý nebo neexistuje – generátory teď poběží bez kontextu. Zapni ho, nebo vyber jiný.
+                        </div>
+                      ) : selected && (
+                        <div className="text-xs opacity-70">{builders.find(m => m.id === selected)?.contextBuilder?.hint}</div>
+                      )}
+                    </div>
+                  )
+                })()}
+                {HAS_GENERATORS && (
+                  <GenerationBriefField
+                    value={config.generationBrief}
+                    onSave={generationBrief => persistQuietly({ ...config, generationBrief })}
+                  />
+                )}
+              </div>
+            )}
           </>
         )}
 

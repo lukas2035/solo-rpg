@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Note, SceneMeta, SceneMode, StoryLocation } from '@solo-rpg/shared'
 import type { ModuleForm } from '@solo-rpg/module-sdk/client'
 import ModuleSlot from '../moduleHost/ModuleSlot'
+import { MODULE_MANIFESTS } from '../moduleHost/registry'
 import { DEFAULT_PROSE_BACKGROUND, isDefaultSceneTitle } from '@solo-rpg/shared'
 import ProseBackgroundModal, { type ProseBackgroundDraft } from './ProseBackgroundModal'
 import CharacterPicker from './CharacterPicker'
@@ -30,7 +31,12 @@ export interface SceneFormValues {
   adult: boolean
   /** Názvy poznámkových listů připnutých ke scéně (výchozí v poznámkách, přikládají se k exportu) */
   notes: string[]
+  /** Zadání scény pro generátory AI; undefined = pole se nenabízí (žádný modul nemá generátor), hodnota beze změny */
+  aiPrompt?: string
 }
+
+/** Zadání scény pro AI má smysl jen s generátory modulů (docs/ARCHITECTURE_AI_GENERATION.md §5b) */
+const HAS_GENERATORS = MODULE_MANIFESTS.some(m => (m.generators?.length ?? 0) > 0)
 
 /** Postava hry nabízená ve výběru postav scény */
 export type SceneCharacterOption = CharacterOption
@@ -93,6 +99,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
   const [adult, setAdult] = useState(scene?.adult ?? defaultAdult)
   const [order, setOrder] = useState(currentPosition)
   const [description, setDescription] = useState(scene?.description ?? '')
+  const [aiPrompt, setAiPrompt] = useState(scene?.aiPrompt ?? '')
   const [summary, setSummary] = useState(scene?.summary ?? '')
   const [summarizing, setSummarizing] = useState(false)
   const [selected, setSelected] = useState<string[]>(scene?.characters ?? defaultCharacters)
@@ -182,6 +189,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
         mode,
         adult,
         notes: notesSelected.map(n => n.title),
+        ...(HAS_GENERATORS ? { aiPrompt } : {}),
       })
       onClose()
     } catch (err) {
@@ -305,6 +313,19 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
                 className={`${inputClass} font-mono text-sm resize-y whitespace-pre-wrap flex-1`}
               />
             </label>
+            {HAS_GENERATORS && (
+              <label className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">
+                Zadání scény pro AI <span className="opacity-60">(co mají generátory v této scéně vědět nebo dodržet)</span>
+                <textarea
+                  rows={3}
+                  value={aiPrompt}
+                  maxLength={5000}
+                  onChange={(e) => setAiPrompt(e.target.value)}
+                  placeholder="Např. „Scéna má vyvrcholit soubojem na mostě, tón temný.“"
+                  className={`${inputClass} text-sm resize-y whitespace-pre-wrap`}
+                />
+              </label>
+            )}
           </div>
 
           <div className="flex flex-col gap-1 sm:w-56 text-left text-sm text-[var(--text)]">

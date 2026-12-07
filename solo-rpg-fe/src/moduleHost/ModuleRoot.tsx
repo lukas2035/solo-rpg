@@ -43,6 +43,8 @@ interface ModuleRootProps {
   settings: unknown
   slots: SlotStore
   elements: PanelElements
+  /** Otevřený dialog generátoru tohoto modulu (null = žádný) */
+  generator: { generatorId: string; sceneId: string; close(): void } | null
   onError: (message: string) => void
 }
 
@@ -50,14 +52,20 @@ interface ModuleRootProps {
  * Kořen zapnutého modulu: kontext modulu, jeho `Provider` a portály do slotů a panelů. Obsah modulu se tak připojuje
  * a odpojuje se zapnutím / vypnutím modulu, aniž by se znovu připojoval strom editoru.
  */
-export function ModuleRoot({ module, settings, slots, elements, onError }: ModuleRootProps) {
+export function ModuleRoot({ module, settings, slots, elements, generator, onError }: ModuleRootProps) {
   const { id, name } = module.manifest
   const scope = useMemo(() => ({ id, settings }), [id, settings])
   const Provider = module.Provider
+  const Generator = generator ? module.generators?.[generator.generatorId] : undefined
   const content = (
     <>
       <SlotPortals module={module} store={slots} />
       <PanelPortals module={module} elements={elements} />
+      {generator && Generator && (
+        <ModuleErrorBoundary key={`${generator.generatorId}:${generator.sceneId}`} label={name} fallback="none" onError={onError}>
+          <Generator sceneId={generator.sceneId} close={generator.close} />
+        </ModuleErrorBoundary>
+      )}
     </>
   )
   return (

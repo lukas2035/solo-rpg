@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import type { AiRequest, AiRequestsResponse, AiUsageTotals } from '@solo-rpg/shared'
 import * as api from '../utils/api'
 import { moduleAiLabel } from '../moduleHost/registry'
+import { GenerationRunModal } from '../moduleHost/GenerationRunModal'
 
 const PAGE_SIZE = 100
 
@@ -49,6 +50,8 @@ export default function AiRequestHistory() {
   const [error, setError] = useState<string | null>(null)
   /** Rozbalený neúspěšný požadavek (chyba + celá odpověď AI) */
   const [expandedId, setExpandedId] = useState<number | null>(null)
+  /** Otevřená stopa běhu generování, ke kterému požadavek patří */
+  const [run, setRun] = useState<{ game: string; runId: string } | null>(null)
 
   const load = (before?: number) => {
     setLoading(true)
@@ -162,7 +165,22 @@ export default function AiRequestHistory() {
                   onClick={failed ? () => setExpandedId(open ? null : r.id) : undefined}
                 >
                   <td className="py-1 pr-3">{failed ? (open ? '▼ ' : '▶ ') : ''}{formatTime(r.createdAt)}</td>
-                  <td className="py-1 px-2">{PURPOSE_LABELS[r.purpose] ?? moduleAiLabel(r.purpose) ?? r.purpose}{r.status === 'error' ? ' ⚠️ chyba' : r.status === 'rejected' ? ' ⚠️ nepoužito' : ''}</td>
+                  <td className="py-1 px-2">
+                    {PURPOSE_LABELS[r.purpose] ?? moduleAiLabel(r.purpose) ?? r.purpose}{r.status === 'error' ? ' ⚠️ chyba' : r.status === 'rejected' ? ' ⚠️ nepoužito' : ''}
+                    {r.generationRunId && r.game && (
+                      <button
+                        type="button"
+                        onClick={e => {
+                          e.stopPropagation()
+                          setRun({ game: r.game!, runId: r.generationRunId! })
+                        }}
+                        title="Zobrazit stopu běhu generování (co odešlo AI a co přišlo zpět)"
+                        className="ml-1 px-1 rounded border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors cursor-pointer"
+                      >
+                        🔍
+                      </button>
+                    )}
+                  </td>
                   <td className="py-1 px-2 max-w-[220px] truncate" title={[r.game, r.scene].filter(Boolean).join(' / ')}>
                     {r.game ?? '—'}{r.scene ? <span className="opacity-70"> / {r.scene}</span> : null}
                   </td>
@@ -209,6 +227,7 @@ export default function AiRequestHistory() {
           Načíst starší
         </button>
       )}
+      {run && <GenerationRunModal key={`${run.game}:${run.runId}`} game={run.game} runId={run.runId} onClose={() => setRun(null)} />}
     </div>
   )
 }

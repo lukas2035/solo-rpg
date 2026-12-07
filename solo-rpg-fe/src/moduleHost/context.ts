@@ -86,6 +86,19 @@ export interface ModuleHostInternal {
   togglePanels(): void
   modulesModalOpen: boolean
   openModulesModal(): void
+  /** Otevře dialog generátoru modulu pro aktuální scénu (spouštěč ✨) */
+  openGenerator(moduleId: string, generatorId: string): void
+  /** Otevře seznam běhů generování aktuální scény */
+  openGenerationRuns(): void
+  /** Zvyšuje se po zavření dialogu generátoru – podnět k novému načtení skryté paměti scény */
+  generationVersion: number
+}
+
+/** Otevřený dialog generátoru */
+export interface OpenGenerator {
+  moduleId: string
+  generatorId: string
+  sceneId: string
 }
 
 export const ModuleHostInternalContext = createContext<ModuleHostInternal | null>(null)

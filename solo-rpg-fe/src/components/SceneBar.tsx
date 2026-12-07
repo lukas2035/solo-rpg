@@ -1,4 +1,6 @@
 import type { SceneMeta } from '@solo-rpg/shared'
+import GeneratorLauncher from '../moduleHost/GeneratorLauncher'
+import SceneMemoryButton from '../moduleHost/SceneMemoryButton'
 import { needsSummary, sceneBadges } from '../utils/scenes'
 
 interface SceneBarProps {
@@ -59,6 +61,8 @@ export default function SceneBar({ scenes, currentSceneId, onSelect, onCreate, o
           ✏️
         </button>
       )}
+      {current && <GeneratorLauncher scene={current} />}
+      {current && <SceneMemoryButton scene={current} />}
       {onShowSummaries && scenes.length > 0 && (
         <button
           type="button"

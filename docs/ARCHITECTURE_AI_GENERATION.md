@@ -5,7 +5,9 @@ Výstup rozhovoru Lukáš ↔ Copilot (Claude Fable 5.2) ze 7. 12. 2026. Psáno 
 **rozšiřuje** o nové rozšiřující body) a na `docs/ARCHITECTURE_V2.md` §4 (AI v jádru). Zadání práce po fázích je
 v `docs/TASK_AI_GENERATION_PHASE1.md`.
 
-Stav: **návrh, nic z toho není v kódu.** Co je v textu označené „neověřeno“, je potřeba při implementaci ověřit.
+Stav: **jádro je v kódu** (fáze 1 – server, fáze 2 – klient; `docs/TASK_AI_GENERATION_PHASE1.md`). Moduly
+s generátory (§9) zatím nejsou, proto se bez nich UI nemění. Upřesnění z implementace jsou u příslušných oddílů
+(§4.2, §8.5). Co je v textu označené „neověřeno“, je potřeba při implementaci ověřit.
 
 ---
 
@@ -607,12 +609,27 @@ Tím se nahrazuje plán `ctx.narrator.propose` / `actions.insertProse` z `ARCHIT
 Dnes v hrané scéně Enter v prázdném políčku pro psaní spustí vestavěného vypravěče („AI pokračuje“), je‑li ve scéně
 zapnutý. Modul, který pokračuje ve scéně, musí umět totéž – obecně, bez podmínky na konkrétní modul:
 
-- SDK: hook `useEmptySubmitAction(fn: (request: { sceneId: string }) => void)` – modul jím zaregistruje akci pro
-  odeslání prázdného políčka hrané scény.
+- SDK: hook `useEmptySubmitAction(fn: (request: { sceneId: string }) => void | Promise<void>)` – modul jím
+  zaregistruje akci pro odeslání prázdného políčka hrané scény.
 - Jádro (`InputArea` / `StoryEditor`): při odeslání prázdného políčka **(1)** má‑li scéna zapnutého vestavěného
   vypravěče, spustí se on (dnešní chování, dokud existuje); **(2)** jinak se zavolá akce prvního zapnutého modulu,
   který nějakou zaregistroval (pořadí registrace modulů); **(3)** jinak se nestane nic, jako dnes.
 - Po odstranění vestavěného vypravěče (§11) zůstane jen (2) a (3).
+
+### 8.5 Upřesnění z implementace (fáze 2)
+- **Dialog generátoru** dostane props `{ sceneId, close }` (`GeneratorDialogProps`). Při přepnutí scény ho host
+  zavře. Otevírá se jen generátor, který má v manifestu režim aktuální scény a v `ClientModule.generators`
+  komponentu; položka bez komponenty se v nabídce ✨ neukáže.
+- **Historie generování** (poslední položka ✨) je seznam posledních 100 běhů scény (generátor, čas, stav, 🔒);
+  kliknutí otevře prohlížeč stopy. Prohlížeč a seznam jsou nad ostatními dialogy (i nad dialogem generátoru).
+- **🔒 skrytá paměť** se načítá jen tehdy, když registr obsahuje modul s generátorem, a znovu po zavření dialogu
+  generátoru (generátor do paměti typicky právě zapsal). „Smazat“ se také potvrzuje.
+- **Zadání pro generátory** (🧠, §5a) se ukládá samo – chvíli po psaní, při opuštění pole a při zavření dialogu.
+- **`insertIntoScene` v hrané scéně** ukládá repliky stejnou cestou jako hráčovy (`persistStory`): selhání uložení
+  na serveru se jen zaloguje, promise se nezamítne. Zamítne se při chybě, kterou jde poznat předem (scéna bez
+  vypravěče, postava, která ve scéně není, repliky do prózy, editor prózy ještě nenačtený).
+- **Prázdný Enter** (§8.4): chybu akce modulu (výjimku i zamítnutou promise) ukáže editor v pruhu hlášek.
+- **🔍 v historii AI požadavků** (`AiRequestHistory`) otevře stopu i mimo editor kampaně (dialog 🧠).
 
 ---
 

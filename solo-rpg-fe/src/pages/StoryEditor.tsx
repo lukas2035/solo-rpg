@@ -7,7 +7,7 @@ import type { CampaignPreferences } from '@solo-rpg/shared'
 import CharacterBar from '../components/CharacterBar'
 import StoryPanel from '../components/StoryPanel'
 import InputArea from '../components/InputArea'
-import ProseEditor from '../components/ProseEditor'
+import ProseEditor, { type ProseEditorHandle } from '../components/ProseEditor'
 import AudioPlayerWindow from '../components/AudioPlayerWindow'
 import PortraitModal from '../components/PortraitModal'
 import FloatingPortrait from '../components/FloatingPortrait'
@@ -59,7 +59,8 @@ import { assetUrl, useAssetVersion } from '../utils/api'
 import ModuleHostProvider from '../moduleHost/ModuleHostProvider'
 import ModuleSlot from '../moduleHost/ModuleSlot'
 import { useModuleFormHost, useModuleRuntime } from '../moduleHost/runtime'
-import type { CampaignActions, CampaignSnapshot } from '@solo-rpg/module-sdk/client'
+import { enabledClientModules } from '../moduleHost/registry'
+import type { CampaignActions, CampaignSnapshot, SceneInsert } from '@solo-rpg/module-sdk/client'
 import type { GameModulesState } from '@solo-rpg/shared'
 import { FACTION_TYPE_ICONS } from '../utils/factions'
 import { LOCATION_TYPE_ICONS } from '../utils/locations'
@@ -1042,6 +1043,8 @@ export default function StoryEditor() {
   const [sceneCorrection, setSceneCorrection] = useState<{ sceneId: string; busy: boolean; message: string; error?: boolean } | null>(null)
   const storyEntriesRef = useRef(storyEntries)
   useEffect(() => { storyEntriesRef.current = storyEntries })
+  /** Editor prózy aktuální scény – vkládání textu od generátorů modulů */
+  const proseEditorRef = useRef<ProseEditorHandle>(null)
   const handleCorrectScene = async () => {
     const sceneId = currentSceneId
     if (!sceneId || sceneCorrection?.busy) return
@@ -1411,6 +1414,7 @@ export default function StoryEditor() {
       mode: values.mode,
       adult: values.adult,
       notes: values.notes,
+      ...(values.aiPrompt !== undefined ? { aiPrompt: values.aiPrompt } : {}),
     }
 
     // Nejdřív scéna (kontrola duplicitního názvu), teprve pak obrázek pojmenovaný podle ní
@@ -1745,12 +1749,68 @@ export default function StoryEditor() {
 
   useEffect(() => { moduleRuntime.emit('scene.changed', { sceneId: currentSceneId }) }, [moduleRuntime, currentSceneId])
 
-  const moduleActions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify'> = {
+  const moduleActions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify' | 'insertIntoScene'> = {
     reload: async () => {
       if (!(await reloadFromVault())) throw new Error('Kampaň se nepodařilo znovu načíst.')
     },
     generateNarrator: prompt => { void (prompt === undefined ? handleGenerateAi() : handlePromptAi(prompt)) },
     notify: (message, kind = 'info') => setModuleNotice({ message, kind }),
+    insertIntoScene: content => insertIntoScene(content),
+  }
+
+  /** Vložení textu od generátoru modulu do aktuální scény (docs/ARCHITECTURE_AI_GENERATION.md §8.2) */
+  const insertIntoScene = async (content: SceneInsert): Promise<void> => {
+    const scene = currentScene
+    if (!scene) throw new Error('Není otevřená žádná scéna.')
+    if (scene.mode === 'prose') {
+      if (!('markdown' in content)) throw new Error('Do prózy jde vložit jen souvislý text, ne repliky postav.')
+      const editor = proseEditorRef.current
+      if (!editor) throw new Error('Editor prózy není otevřený.')
+      editor.insertMarkdown(content.markdown)
+      return
+    }
+    const items = ('markdown' in content ? [{ character: null, text: content.markdown }] : content.entries)
+      .map(item => ({ ...item, text: item.text.trim() }))
+      .filter(item => item.text)
+    const now = Date.now()
+    const newEntries = items.map((item, i): StoryEntry => {
+      let character: Character | null = null
+      if (item.character !== null) {
+        character = scene.characters.includes(item.character) ? characters.find(c => c.name === item.character) ?? null : null
+        if (!character) throw new Error(`Postava „${item.character}“ ve scéně není.`)
+      } else if (!currentNarrator) {
+        throw new Error('Scéna nemá vypravěče – text vypravěče do ní nejde vložit.')
+      }
+      return {
+        id: (now + i).toString(),
+        character,
+        narrator: character ? null : currentNarrator,
+        text: item.text,
+        timestamp: now,
+        markdown: item.text.includes('\n') || undefined,
+        ai: true,
+      }
+    })
+    if (newEntries.length === 0) return
+    const next = [...storyEntriesRef.current, ...newEntries]
+    setStoryEntries(next)
+    await persistStory(next)
+  }
+
+  /** Prázdný Enter v hrané scéně bez AI vypravěče: akce prvního zapnutého modulu, který ji má; false = žádná */
+  const handleEmptySubmit = (): boolean => {
+    const sceneId = currentSceneId
+    if (!sceneId) return false
+    const action = moduleRuntime.emptySubmitAction(enabledClientModules(modules).map(m => m.manifest.id))
+    if (!action) return false
+    const fail = (error: unknown) => setModuleNotice({ message: `Akce modulu selhala: ${error instanceof Error ? error.message : String(error)}`, kind: 'error' })
+    try {
+      const result = action({ sceneId })
+      if (result instanceof Promise) result.catch(fail)
+    } catch (error) {
+      fail(error)
+    }
+    return true
   }
 
   /** Rozpracovaný návrh AI patřící aktuální scéně, který má ještě co schvalovat */
@@ -1942,6 +2002,7 @@ export default function StoryEditor() {
             <NotesView variant="inplace" {...notesViewProps} />
           ) : isProse && currentScene ? (
             <ProseEditor
+              ref={proseEditorRef}
               game={gameName}
               sceneId={currentScene.id}
               doc={proseDoc?.sceneId === currentScene.id ? proseDoc.doc : undefined}
@@ -2061,6 +2122,7 @@ export default function StoryEditor() {
             onCreateNarrator={() => setNarratorModal({ mode: 'create' })}
             onAddEntry={handleAddEntry}
             onGenerateAi={currentScene?.ai && currentNarrator ? handleGenerateAi : undefined}
+            onEmptySubmit={handleEmptySubmit}
             onPromptAi={currentScene?.ai && currentNarrator ? () => setAiPromptModal('') : undefined}
             aiBusy={aiBusy}
             darkBackground={darkBackground}

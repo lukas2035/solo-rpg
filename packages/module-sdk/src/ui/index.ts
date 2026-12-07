@@ -3,5 +3,6 @@ export { FloatingWindow, type FloatingBox, type FloatingWindowProps } from './Fl
 export { NestedDialog } from './NestedDialog.js'
 export { ChipGroup } from './ChipGroup.js'
 export { ToolbarButton, type ToolbarButtonProps } from './ToolbarButton.js'
+export { GenerationTraceButton, type GenerationTraceButtonProps } from './GenerationTraceButton.js'
 export { inputClass, selectAll } from './forms.js'
 export { useEscapeKey } from './escapeKey.js'

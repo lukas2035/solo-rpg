@@ -7,13 +7,25 @@ Rozšíření aplikace, která se zapínají **per kampaň**. Závazný návrh j
 
 ```
 modules/<id>/
-  manifest.ts        id, název, popis, nastavení, data, použití AI – izomorfní (bez Reactu a Node API)
+  manifest.ts        id, název, popis, nastavení, data, použití AI, generátory – izomorfní (bez Reactu a Node API)
   shared/            Zod schémata a typy modulu – izomorfní
-  server/index.ts    defineServerModule({...}) – služby, routy, hooky AI vypravěče
-  client/index.tsx   defineClientModule({...}) – komponenty do slotů, panely, nastavení
+  server/index.ts    defineServerModule({...}) – služby, routy, hooky AI vypravěče, sestavovač kontextu
+  client/index.tsx   defineClientModule({...}) – komponenty do slotů, panely, nastavení, dialogy generátorů
   test/              testy modulu (běží v `npm.cmd run test -w solo-rpg-be`)
   README.md          co modul dělá, jaká data drží, které sloty a hooky používá
 ```
+
+## AI generování
+Úzké AI úlohy spouštěné hráčem ze scény (začátek scény, náhodná tabulka…) jsou **generátory** a souvislosti
+z kampaně pro ně dodává **sestavovač kontextu**. Návrh a pravidla:
+[`docs/ARCHITECTURE_AI_GENERATION.md`](../docs/ARCHITECTURE_AI_GENERATION.md). Ve zkratce:
+
+- manifest: `generators: [{ id, label, icon, hint, sceneModes, aiUsage, aiUsageAdult? }]` (+ odpovídající `aiUsages`);
+- klient: `generators: { [id]: Dialog }` – jádro ho otevře z nabídky ✨ ve scéně; přijatý výsledek vloží
+  `useCampaignActions().insertIntoScene(...)`, stopu běhu ukáže `GenerationTraceButton` z `@solo-rpg/module-sdk/ui`;
+- server: vlastní routa zavolá `ctx.generation.run({...})` – jádro přiloží zadání kampaně, zadání scény, kontext
+  a skrytou paměť scény a běh uloží se stopou; tajemství pro vypravěče zapisuje `ctx.memory.add(...)`;
+- sestavovač kontextu: `manifest.contextBuilder` + `contextBuilder.build(request)` na serveru; vybírá se v 🧠.
 
 ## Registrace
 Založ složku a doplň **tři řádky** – po jednom do `manifests.ts`, `server.ts` a `client.ts` v této složce.
