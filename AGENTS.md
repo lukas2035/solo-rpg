@@ -11,8 +11,9 @@ Správce sólového hraní RPG (kampaně, scény, postavy, AI vypravěč), běž
 ## Než začneš
 1. `docs/ARCHITECTURE_V2.md` – platná architektura jádra, cíle a plán.
 2. `docs/ARCHITECTURE_MODULES.md` – architektura modulů (závazná pro cokoli, co se modulů týká).
-3. `docs/TASK_MODULES_PHASE1.md` – aktuální zadání (framework modulů + modul „Experimentální AI vypravěč“);
-   navazuje `docs/TASK_MODULE_DND.md` (modul D&D 5.5).
+3. `docs/ARCHITECTURE_AI_GENERATION.md` – architektura AI generování (generátory, sestavovač kontextu, skrytá paměť
+   scény); **aktuální zadání** je `docs/TASK_AI_GENERATION_PHASE1.md`.
+   Starší zadání: `docs/TASK_MODULES_PHASE1.md` (framework modulů), `docs/TASK_MODULE_DND.md` (modul D&D 5.5).
 4. `COPILOT_HANDOFF.md` – podrobný popis stavu a historie; je dlouhý, hledej v něm cíleně.
 
 Složka `reference/` obsahuje Lukášovy podklady (exporty knih pravidel apod.). Necommituje se; smíš z ní číst, ale
