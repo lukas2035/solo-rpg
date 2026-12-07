@@ -1,0 +1,223 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`sestavení zpráv > hraná scéna 1`] = `
+[
+  {
+    "content": "SYSTÉM ÚVODU
+
+SYSTÉM TAJNÉHO POZADÍ",
+    "role": "system",
+  },
+  {
+    "content": "## Kampaň
+Temná fantasy.
+
+## Zadání scény
+Hororová scéna, pomalé tempo.
+
+## Kontext
+### Minulá scéna
+Hrdinové utekli z vesnice.
+
+## Scéna: Noc na hřbitově
+Lokace: Hřbitov
+Popis lokace:
+Starý hřbitov za vsí.
+Popis scény:
+Postavy hledají ztracený hrob.
+
+## Postavy hráče (za ty nemluv ani nejednej)
+- **Klára (Klára Nová)**
+  Mladá kněžka.
+- **Bran (Bran Stín)**
+
+## Další postavy ve scéně
+- **Hrobník (Hrobník Josef)**
+  Shrbený stařec.
+
+## Úkol
+Napiš úvod této scény.
+Středně dlouhý úvod: 2–3 odstavce, zhruba 150–250 slov.
+Text bude replikou vypravěče na začátku hrané scény; hráč na něj odpoví jednáním svých postav.
+Za oddělovač \`=== TAJNÉ POZADÍ ===\` připoj tajné pozadí scény.",
+    "role": "user",
+  },
+]
+`;
+
+exports[`sestavení zpráv > hraná scéna bez kontextu 1`] = `
+[
+  {
+    "content": "SYSTÉM ÚVODU
+
+SYSTÉM TAJNÉHO POZADÍ",
+    "role": "system",
+  },
+  {
+    "content": "## Kampaň
+Temná fantasy.
+
+## Zadání scény
+Hororová scéna, pomalé tempo.
+
+## Scéna: Noc na hřbitově
+Lokace: Hřbitov
+Popis lokace:
+Starý hřbitov za vsí.
+Popis scény:
+Postavy hledají ztracený hrob.
+
+## Postavy hráče (za ty nemluv ani nejednej)
+- **Klára (Klára Nová)**
+  Mladá kněžka.
+- **Bran (Bran Stín)**
+
+## Další postavy ve scéně
+- **Hrobník (Hrobník Josef)**
+  Shrbený stařec.
+
+## Úkol
+Napiš úvod této scény.
+Středně dlouhý úvod: 2–3 odstavce, zhruba 150–250 slov.
+Text bude replikou vypravěče na začátku hrané scény; hráč na něj odpoví jednáním svých postav.
+Za oddělovač \`=== TAJNÉ POZADÍ ===\` připoj tajné pozadí scény.",
+    "role": "user",
+  },
+]
+`;
+
+exports[`sestavení zpráv > navázání na dosavadní text scény 1`] = `
+"## Kampaň
+Temná fantasy.
+
+## Zadání scény
+Hororová scéna, pomalé tempo.
+
+## Scéna: Noc na hřbitově
+Lokace: Hřbitov
+Popis lokace:
+Starý hřbitov za vsí.
+Popis scény:
+Postavy hledají ztracený hrob.
+
+## Postavy hráče (za ty nemluv ani nejednej)
+- **Klára (Klára Nová)**
+  Mladá kněžka.
+- **Bran (Bran Stín)**
+
+## Další postavy ve scéně
+- **Hrobník (Hrobník Josef)**
+  Shrbený stařec.
+
+## Dosavadní text scény (konec)
+(začátek vynechán)
+
+Vypravěč: Brána zavrzala.
+
+## Úkol
+Napiš úvod této scény tak, aby plynule navázal na její dosavadní text.
+Krátký úvod: jeden odstavec, zhruba 60–100 slov.
+Text bude replikou vypravěče na začátku hrané scény; hráč na něj odpoví jednáním svých postav."
+`;
+
+exports[`sestavení zpráv > prompt obrázku vychází z textu úvodu, ne z kontextu ani paměti 1`] = `
+[
+  {
+    "content": "SYSTÉM OBRÁZKU",
+    "role": "system",
+  },
+  {
+    "content": "## Kampaň
+Temná fantasy.
+
+## Zadání scény
+Hororová scéna, pomalé tempo.
+
+## Scéna: Noc na hřbitově
+Lokace: Hřbitov
+
+## Úvod scény
+Mlha leží nad hřbitovem.
+
+## Úkol
+Napiš prompt pro Midjourney.",
+    "role": "user",
+  },
+]
+`;
+
+exports[`sestavení zpráv > próza 1`] = `
+[
+  {
+    "content": "SYSTÉM ÚVODU",
+    "role": "system",
+  },
+  {
+    "content": "## Kampaň
+Temná fantasy.
+
+## Zadání scény
+Hororová scéna, pomalé tempo.
+
+## Kontext
+### Minulá scéna
+Hrdinové utekli z vesnice.
+
+## Scéna: Noc na hřbitově
+Lokace: Hřbitov
+Popis lokace:
+Starý hřbitov za vsí.
+Popis scény:
+Postavy hledají ztracený hrob.
+
+## Postavy ve scéně
+- **Klára (Klára Nová)**
+  Mladá kněžka.
+- **Bran (Bran Stín)**
+- **Hrobník (Hrobník Josef)**
+  Shrbený stařec.
+
+## Úkol
+Napiš úvod této scény.
+Středně dlouhý úvod: 2–3 odstavce, zhruba 150–250 slov.
+Scéna je psaná jako souvislá próza; text bude jejím úvodem.",
+    "role": "user",
+  },
+]
+`;
+
+exports[`sestavení zpráv > próza bez kontextu 1`] = `
+[
+  {
+    "content": "SYSTÉM ÚVODU",
+    "role": "system",
+  },
+  {
+    "content": "## Kampaň
+Temná fantasy.
+
+## Zadání scény
+Hororová scéna, pomalé tempo.
+
+## Scéna: Noc na hřbitově
+Lokace: Hřbitov
+Popis lokace:
+Starý hřbitov za vsí.
+Popis scény:
+Postavy hledají ztracený hrob.
+
+## Postavy ve scéně
+- **Klára (Klára Nová)**
+  Mladá kněžka.
+- **Bran (Bran Stín)**
+- **Hrobník (Hrobník Josef)**
+  Shrbený stařec.
+
+## Úkol
+Napiš úvod této scény.
+Středně dlouhý úvod: 2–3 odstavce, zhruba 150–250 slov.
+Scéna je psaná jako souvislá próza; text bude jejím úvodem.",
+    "role": "user",
+  },
+]
+`;

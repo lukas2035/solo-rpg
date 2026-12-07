@@ -5,9 +5,9 @@ Výstup rozhovoru Lukáš ↔ Copilot (Claude Fable 5.2) ze 7. 12. 2026. Psáno 
 **rozšiřuje** o nové rozšiřující body) a na `docs/ARCHITECTURE_V2.md` §4 (AI v jádru). Zadání práce po fázích je
 v `docs/TASK_AI_GENERATION_PHASE1.md`.
 
-Stav: **jádro je v kódu** (fáze 1 – server, fáze 2 – klient; `docs/TASK_AI_GENERATION_PHASE1.md`). Moduly
-s generátory (§9) zatím nejsou, proto se bez nich UI nemění. Upřesnění z implementace jsou u příslušných oddílů
-(§4.2, §8.5). Co je v textu označené „neověřeno“, je potřeba při implementaci ověřit.
+Stav: **jádro je v kódu** (fáze 1 – server, fáze 2 – klient; `docs/TASK_AI_GENERATION_PHASE1.md`), z modulů §9 je
+hotový `scene-opening` (fáze 3). Upřesnění z implementace jsou u příslušných oddílů (§4.2, §8.5, §9.1). Co je
+v textu označené „neověřeno“, je potřeba při implementaci ověřit.
 
 ---
 
@@ -669,6 +669,23 @@ Ověření, že kontrakt stačí. Závazné jsou první tři (zadání ve fází
 - **AI:** použití `text` + `text-adult` (`aiUsageAdult`, fallback `narrator`) – explicitní scény píše jiná AI.
 - **Data:** žádná. Nastavení modulu: poslední volby dialogu a `adultStyle` (text stylu pro 🔞 scény).
 - **Později:** varianta „začátek přes tabulku“ (vyžaduje `random-table`), přímé generování obrázku (Venice AI).
+
+Upřesnění z implementace (fáze 3; modul `modules/scene-opening/`, podrobnosti v jeho `README.md`):
+- **Oddělovač tajného pozadí** je řádek `=== TAJNÉ POZADÍ ===` (ne JSON – próza v JSON hůř drží formát). Parsování
+  toleruje drobné odchylky modelu (`**TAJNÉ POZADÍ**`, `## Tajné pozadí`, bez diakritiky). Když model oddělovač
+  nevrátí, běh se neodmítá: celý text je úvod a tajné pozadí nevznikne (`hasSecret: false`; dialog to hráči řekne).
+- **Zadání scény a příznak 🔞 ukládá routa `generate` na serveru** (`ctx.storage.updateScene`) a vrací
+  `sceneUpdated`; klient pak kampaň znovu načte.
+- **`accept` je idempotentní** (podle `runId` položky paměti) a přijme jen úspěšný běh úvodu z téže scény. Položka
+  paměti má titulek „Tajné pozadí scény“ (vidí ho hráč v 🔒, nesmí nic prozradit).
+- **Prompt obrázku** se spouští automaticky po textu (je‑li zaškrtnutý) a ručně tlačítkem z upraveného textu; jeho
+  zpráva obsahuje jen zadání kampaně, zadání scény, název a lokaci scény a text úvodu.
+- **Materiál scény:** lokace s popisem, ale **bez tajemství lokace**; postavy v hrané scéně rozdělené na hráčovy
+  a ostatní (`aiCharacters`). Konec dosavadního textu: hraná scéna ~1500 tokenů přepisu, próza posledních
+  5000 znaků (obojí oříznuté na hranici repliky / odstavce).
+- **Prompty** jsou tři soubory v `server/prompts/` (úvod, tajné pozadí, prompt obrázku) a čtou se při každém běhu.
+- **Ikona** 🌅 (🎬 už má `experimental-narrator`).
+- Snapshoty zpráv testují čisté `buildOpeningMessages` s testovacími prompty – úprava promptů snapshot nemění.
 
 ### 9.2 `random-table` – „Náhodná tabulka“
 - **Co dělá:** podle zadání („co vidí detektiv s pracovnicí skladu v noci ve skladu“) vyrobí tabulku **6 / 10 / 20**

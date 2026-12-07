@@ -1,0 +1,124 @@
+/** Typy a čisté funkce modulu „Začátek scény“ sdílené serverovou a klientskou částí */
+import { z } from 'zod'
+
+export const MODULE_ID = 'scene-opening'
+export const GENERATOR_ID = 'opening'
+
+/** Délka úvodu scény */
+export const OpeningLengthSchema = z.enum(['short', 'medium', 'long'])
+export type OpeningLength = z.infer<typeof OpeningLengthSchema>
+
+/** Pevný první řádek bloku stylu pro 🔞 scény – podle něj dialog pozná, že zadání scény styl obsahuje. Neměnit. */
+export const ADULT_STYLE_MARKER = '**Styl scény (🔞):**'
+
+/** Výchozí text stylu pro 🔞 scény (docs/TASK_AI_GENERATION_PHASE1.md, příloha A) – hráč si ho upraví v nastavení modulu */
+export const DEFAULT_ADULT_STYLE = `**Styl scény (🔞):**
+Tohle je erotická scéna pro dospělé, silně explicitní. Všechny postavy jsou dospělé a jednají dobrovolně.
+- Piš otevřeně a bez obalu. Nic nezamlžuj, nepřeskakuj, nestříhej pryč a nenahrazuj náznakem ani metaforou.
+- Používej expresivní, vulgární výrazy – záměrně, v popisu i v přímé řeči. Věci nazývej pravými jmény,
+  vyhni se eufemismům, lékařským termínům a květnatým opisům.
+- Soustřeď se na fyzické detaily a na to, co je vidět: těla, dotyky, pohyb, polohy, výrazy tváře, reakce těla.
+  K tomu zvuky, dech, teplo, vůně a chuť.
+- Popisuj konkrétně a postupně, krok za krokem. Nespěchej k vyvrcholení a neshrnuj.
+- Postavy mluví a reagují po svém – přímá řeč je stejně syrová jako popis.
+- Nemoralizuj, neomlouvej se, nepřidávej varování ani komentáře mimo příběh.
+
+Příklady:
+(doplní Lukáš)`
+
+/** Nastavení modulu per kampaň: poslední volby dialogu a text stylu pro 🔞 scény */
+export const OpeningSettingsSchema = z.object({
+  length: OpeningLengthSchema.default('medium'),
+  secret: z.boolean().default(true),
+  imagePrompt: z.boolean().default(false),
+  adultStyle: z.string().max(4000).default(DEFAULT_ADULT_STYLE),
+})
+export type OpeningSettings = z.infer<typeof OpeningSettingsSchema>
+
+export const DEFAULT_SETTINGS: OpeningSettings = { length: 'medium', secret: true, imagePrompt: false, adultStyle: DEFAULT_ADULT_STYLE }
+
+/** Maximální délka zadání scény – stejná jako `SceneInputSchema.aiPrompt` v jádru */
+export const BRIEF_MAX_LENGTH = 5000
+
+// ---------- API modulu ----------
+
+/** POST /scenes/:scene/generate */
+export const GenerateRequestSchema = z.object({
+  /** Zadání scény pro AI – před během se uloží do scény (`SceneMeta.aiPrompt`) */
+  brief: z.string().max(BRIEF_MAX_LENGTH),
+  length: OpeningLengthSchema,
+  /** Vytvořit tajné pozadí (jen hraná scéna; v próze se ignoruje) */
+  secret: z.boolean(),
+})
+export type GenerateRequest = z.infer<typeof GenerateRequestSchema>
+
+export interface GenerateResponse {
+  runId: string
+  /** Viditelný úvod scény – tajné pozadí klient nikdy nedostane */
+  text: string
+  /** Běh obsahuje tajné pozadí, které se při `accept` zapíše do skryté paměti scény */
+  hasSecret: boolean
+  /** Generování změnilo scénu (zadání nebo příznak 🔞) – klient má kampaň znovu načíst */
+  sceneUpdated: boolean
+}
+
+/** POST /scenes/:scene/image-prompt */
+export const ImagePromptRequestSchema = z.object({
+  /** Běh úvodu, ze kterého text vzešel */
+  parentRunId: z.string().min(1),
+  /** Hotový (případně hráčem upravený) text úvodu */
+  text: z.string().trim().min(1).max(20000),
+})
+export type ImagePromptRequest = z.infer<typeof ImagePromptRequestSchema>
+
+export interface ImagePromptResponse {
+  runId: string
+  prompt: string
+}
+
+/** POST /scenes/:scene/accept – hráč text vložil do scény */
+export const AcceptRequestSchema = z.object({ runId: z.string().min(1) })
+export type AcceptRequest = z.infer<typeof AcceptRequestSchema>
+
+export interface AcceptResponse {
+  /** Id položky skryté paměti; null = běh tajné pozadí nemá */
+  memoryItemId: string | null
+}
+
+/** Výstup běhu úvodu uložený v záznamu běhu (`GenerationRun.output`) */
+export const OpeningOutputSchema = z.object({
+  text: z.string(),
+  /** Tajné pozadí scény; null = nevzniklo (próza, vypnuto, model ho nevrátil) */
+  secret: z.string().nullable(),
+})
+export type OpeningOutput = z.infer<typeof OpeningOutputSchema>
+
+// ---------- Styl pro 🔞 scény v zadání scény ----------
+
+/** Zadání obsahuje blok stylu pro 🔞 scény (= zaškrtávátko je zaškrtnuté) */
+export const hasAdultStyle = (brief: string): boolean => brief.includes(ADULT_STYLE_MARKER)
+
+/** Blok stylu vždy začíná pevnou značkou, i když ji hráč v nastavení smazal */
+export function adultStyleBlock(style: string): string {
+  const text = style.trim()
+  return text.startsWith(ADULT_STYLE_MARKER) ? text : `${ADULT_STYLE_MARKER}\n${text}`.trim()
+}
+
+/** Připíše blok stylu na konec zadání (je‑li už v zadání, nic nemění) */
+export function addAdultStyle(brief: string, style: string): string {
+  if (hasAdultStyle(brief)) return brief
+  const base = brief.trimEnd()
+  return base ? `${base}\n\n${adultStyleBlock(style)}` : adultStyleBlock(style)
+}
+
+/** Smaže zadání od značky stylu do konce */
+export function removeAdultStyle(brief: string): string {
+  const index = brief.indexOf(ADULT_STYLE_MARKER)
+  return index < 0 ? brief : brief.slice(0, index).trimEnd()
+}
+
+/** Zadání do dialogu: co scéna má; prázdné zadání scény 🔞 dostane rovnou styl (výchozí stav zaškrtávátka) */
+export function initialBrief(scene: { aiPrompt: string; adult: boolean }, style: string): string {
+  if (scene.aiPrompt.trim()) return scene.aiPrompt
+  return scene.adult ? addAdultStyle('', style) : scene.aiPrompt
+}

@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest'
+import type { GenerationMaterial } from '@solo-rpg/module-sdk/server'
+import type { Character, ProseDoc, StoryEntry } from '@solo-rpg/shared'
+import {
+  ADULT_STYLE_MARKER,
+  DEFAULT_ADULT_STYLE,
+  addAdultStyle,
+  hasAdultStyle,
+  initialBrief,
+  removeAdultStyle,
+} from '../shared/index.js'
+import { buildImagePromptMessages, buildOpeningMessages, parseImagePrompt, parseOpening, sceneTextFromEntries, sceneTextFromProse } from '../server/opening.js'
+
+const STYLE = `${ADULT_STYLE_MARKER}\nPiš otevřeně.`
+
+describe('styl pro 🔞 scény v zadání', () => {
+  it('zaškrtnutí připíše blok na konec zadání, odškrtnutí ho odebere', () => {
+    const brief = 'Noční klub, pomalé tempo.'
+    const checked = addAdultStyle(brief, STYLE)
+    expect(checked).toBe(`${brief}\n\n${STYLE}`)
+    expect(removeAdultStyle(checked)).toBe(brief)
+  })
+
+  it('stav zaškrtávátka se pozná ze zadání', () => {
+    expect(hasAdultStyle('Noční klub.')).toBe(false)
+    expect(hasAdultStyle(addAdultStyle('Noční klub.', STYLE))).toBe(true)
+    expect(hasAdultStyle(DEFAULT_ADULT_STYLE)).toBe(true)
+  })
+
+  it('opakované zaškrtnutí blok nezdvojí; odškrtnutí smaže vše od značky do konce', () => {
+    const once = addAdultStyle('A', STYLE)
+    expect(addAdultStyle(once, STYLE)).toBe(once)
+    expect(removeAdultStyle(`${once}\n\nDoplněno hráčem pod stylem.`)).toBe('A')
+    expect(removeAdultStyle('Bez stylu.')).toBe('Bez stylu.')
+  })
+
+  it('blok vždy začíná značkou, i když ji hráč v nastavení smazal', () => {
+    const checked = addAdultStyle('', 'Piš otevřeně.')
+    expect(checked).toBe(`${ADULT_STYLE_MARKER}\nPiš otevřeně.`)
+    expect(hasAdultStyle(checked)).toBe(true)
+  })
+
+  it('prázdné zadání scény 🔞 má styl předvyplněný, jinak se zadání scény převezme', () => {
+    expect(initialBrief({ aiPrompt: '', adult: true }, STYLE)).toBe(STYLE)
+    expect(initialBrief({ aiPrompt: '', adult: false }, STYLE)).toBe('')
+    expect(initialBrief({ aiPrompt: 'Vlastní zadání.', adult: true }, STYLE)).toBe('Vlastní zadání.')
+  })
+
+  it('výchozí styl je text přílohy A', () => {
+    expect(DEFAULT_ADULT_STYLE.startsWith(`${ADULT_STYLE_MARKER}\n`)).toBe(true)
+    expect(DEFAULT_ADULT_STYLE).toContain('Nemoralizuj, neomlouvej se')
+  })
+})
+
+describe('parsování odpovědi', () => {
+  it('oddělí tajné pozadí podle oddělovače (tolerantně k formátování)', () => {
+    for (const separator of ['=== TAJNÉ POZADÍ ===', '**TAJNÉ POZADÍ**', '## Tajné pozadí', '=== TAJNE POZADI ===']) {
+      expect(parseOpening(`Mlha leží nad hřbitovem.\n\n${separator}\nHrobník je upír.`, true)).toEqual({
+        text: 'Mlha leží nad hřbitovem.',
+        secret: 'Hrobník je upír.',
+      })
+    }
+  })
+
+  it('bez oddělovače nebo bez žádosti tajné pozadí nevznikne', () => {
+    expect(parseOpening('Jen úvod.', true)).toEqual({ text: 'Jen úvod.', secret: null })
+    expect(parseOpening('Úvod.\n=== TAJNÉ POZADÍ ===\nTajemství.', false)).toEqual({ text: 'Úvod.', secret: null })
+    expect(parseOpening('Úvod.\n\n---\n=== TAJNÉ POZADÍ ===\n', true)).toEqual({ text: 'Úvod.', secret: null })
+  })
+
+  it('prázdný úvod je chyba', () => {
+    expect(() => parseOpening('  \n=== TAJNÉ POZADÍ ===\nTajemství.', true)).toThrow('úvodu')
+  })
+
+  it('prompt obrázku bez bloku kódu a uvozovek', () => {
+    expect(parseImagePrompt('```\nfoggy graveyard --ar 16:9\n```')).toBe('foggy graveyard --ar 16:9')
+    expect(parseImagePrompt('"foggy graveyard --ar 16:9"')).toBe('foggy graveyard --ar 16:9')
+    expect(() => parseImagePrompt('```\n```')).toThrow()
+  })
+})
+
+const character = (name: string, nickname: string, notes = ''): Character => ({ name, nickname, notes }) as unknown as Character
+
+const characters = [character('Klára Nová', 'Klára', 'Mladá kněžka.'), character('Bran Stín', 'Bran'), character('Hrobník Josef', 'Hrobník', 'Shrbený stařec.')]
+
+const material = (mode: 'play' | 'prose', withContext: boolean): GenerationMaterial =>
+  ({
+    detail: {
+      setup: { characters },
+      locations: [{ title: 'Hřbitov', description: 'Starý hřbitov za vsí.', secrets: 'Pod kaplí je krypta.' }],
+    },
+    scene: {
+      title: 'Noc na hřbitově',
+      mode,
+      location: 'Hřbitov',
+      description: 'Postavy hledají ztracený hrob.',
+      characters: ['Klára Nová', 'Bran Stín', 'Hrobník Josef'],
+      aiCharacters: ['Hrobník Josef'],
+    },
+    context: { sections: [], sources: [], builderId: withContext ? 'ctx' : null },
+    memory: [],
+    briefMarkdown: '## Kampaň\nTemná fantasy.',
+    sceneBriefMarkdown: '## Zadání scény\nHororová scéna, pomalé tempo.',
+    contextMarkdown: withContext ? '## Kontext\n### Minulá scéna\nHrdinové utekli z vesnice.' : '',
+    memoryMarkdown: '',
+  }) as unknown as GenerationMaterial
+
+const prompts = { system: 'SYSTÉM ÚVODU', secret: 'SYSTÉM TAJNÉHO POZADÍ' }
+
+describe('sestavení zpráv', () => {
+  it.each([
+    ['hraná scéna', 'play', true],
+    ['hraná scéna bez kontextu', 'play', false],
+    ['próza', 'prose', true],
+    ['próza bez kontextu', 'prose', false],
+  ] as const)('%s', (_label, mode, withContext) => {
+    const messages = buildOpeningMessages(material(mode, withContext), { length: 'medium', secret: mode === 'play', sceneText: null, prompts })
+    expect(messages).toMatchSnapshot()
+    const user = messages[1].content
+    expect(user).not.toContain('Pod kaplí je krypta.')
+    expect(user.includes('## Kontext')).toBe(withContext)
+    expect(messages[0].content.includes(prompts.secret)).toBe(mode === 'play')
+  })
+
+  it('navázání na dosavadní text scény', () => {
+    const messages = buildOpeningMessages(material('play', false), {
+      length: 'short',
+      secret: false,
+      sceneText: { text: 'Vypravěč: Brána zavrzala.', omitted: true },
+      prompts,
+    })
+    expect(messages[1].content).toMatchSnapshot()
+  })
+
+  it('prompt obrázku vychází z textu úvodu, ne z kontextu ani paměti', () => {
+    const messages = buildImagePromptMessages(material('play', true), 'Mlha leží nad hřbitovem.', 'SYSTÉM OBRÁZKU')
+    expect(messages).toMatchSnapshot()
+    expect(messages[1].content).not.toContain('## Kontext')
+  })
+})
+
+describe('dosavadní text scény', () => {
+  it('hraná scéna: přepis replik, prázdná scéna nic', () => {
+    const entries: StoryEntry[] = [
+      { id: 'e1', characterName: null, narratorName: 'Vypravěč', text: 'Brána zavrzala.', timestamp: 1 },
+      { id: 'e2', characterName: 'Klára Nová', text: 'Je tu někdo?', timestamp: 2 },
+    ]
+    const text = sceneTextFromEntries(entries, characters, 'Vypravěč')
+    expect(text?.omitted).toBe(false)
+    expect(text?.text).toContain('Brána zavrzala.')
+    expect(text?.text).toContain('Je tu někdo?')
+    expect(sceneTextFromEntries([], characters, 'Vypravěč')).toBeNull()
+  })
+
+  it('próza: konec textu oříznutý na hranici odstavce', () => {
+    const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const doc = { type: 'doc', content: Array.from({ length: 60 }, (_, i) => paragraph(`Odstavec ${i} ${'x'.repeat(100)}`)) } as unknown as ProseDoc
+    const text = sceneTextFromProse(doc)!
+    expect(text.omitted).toBe(true)
+    expect(text.text.startsWith('Odstavec ')).toBe(true)
+    expect(text.text).toContain('Odstavec 59')
+    expect(text.text).not.toContain('Odstavec 0 ')
+    expect(sceneTextFromProse(null)).toBeNull()
+  })
+})
