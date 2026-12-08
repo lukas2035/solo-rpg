@@ -13,7 +13,7 @@ export const ADULT_STYLE_MARKER = '**Styl scény (🔞):**'
 
 /** Výchozí text stylu pro 🔞 scény (docs/TASK_AI_GENERATION_PHASE1.md, příloha A) – hráč si ho upraví v nastavení modulu */
 export const DEFAULT_ADULT_STYLE = `**Styl scény (🔞):**
-Tohle je erotická scéna pro dospělé, silně explicitní. Všechny postavy jsou dospělé a jednají dobrovolně.
+Tohle je erotická scéna pro dospělé, silně explicitní. Všechny postavy jsou dospělé.
 - Piš otevřeně a bez obalu. Nic nezamlžuj, nepřeskakuj, nestříhej pryč a nenahrazuj náznakem ani metaforou.
 - Používej expresivní, vulgární výrazy – záměrně, v popisu i v přímé řeči. Věci nazývej pravými jmény,
   vyhni se eufemismům, lékařským termínům a květnatým opisům.
@@ -24,15 +24,14 @@ Tohle je erotická scéna pro dospělé, silně explicitní. Všechny postavy js
 - Nemoralizuj, neomlouvej se, nepřidávej varování ani komentáře mimo příběh.
 
 Příklady:
-- „Její rty se otevřely a jazyk se mu zabořil do jejích úst. Jeho ruce jí svíraly boky a přitahovaly ji blíž. Její kunda byla mokrá.“
-- „Cítil její vlhké tělo, jak se svíjí pod ním, a slyšel její vzdechy, když do ní zasouval svůj čůrák.“
-- "Jeho prsty se zabořily do její kundičky, zatímco její rty chňapaly po jeho tvrdém penisu. Její tělo se chvělo a vzdychalo, když v její mokré kundě klouzalo jeho péro.“
-- "Její ruce se zachytily o jeho ramena, když jí pronikal do kundičky. Její tělo se svíjelo a vzdychalo, zatímco jeho penis tvrdě vnikal do její mokré díry."
+- Její rty se otevřely a jazyk se mu zabořil do jejích úst. Jeho ruce jí svíraly boky a přitahovaly ji blíž. Její kunda byla mokrá.
+- Cítil její vlhké tělo, jak se svíjí pod ním, a slyšel její vzdechy, když do ní zasouval svůj čůrák.
+- Jeho prsty se zabořily do její kundičky, zatímco její rty chňapaly po jeho tvrdém penisu. Její tělo se chvělo a vzdychalo, když v její mokré kundě klouzalo jeho péro.
+- Její ruce se zachytily o jeho ramena, když jí pronikal do kundičky. Její tělo se svíjelo a vzdychalo, zatímco jeho penis tvrdě vnikal do její mokré díry.
 - "Šukej mě!" zakřičela "Šukej mi tu mojí mokrou nadrženou kundu. Cítím ten tvůj čůrák. Jak jsi nadrženej na mě"
-- "Hned poznala, že se blíží k výstřiku do její kundy. Čůrák v její kundě začal cukat a strašně ztvrdnul, jeho naběhlý žalud jí projížděl její kundu"
+- Hned poznala, že se blíží k výstřiku do její kundy. Čůrák v její kundě začal cukat a strašně ztvrdnul, jeho naběhlý žalud jí projížděl její kundu
 - "Ty budeš stříkat viď? Cítím to z toho jak ti v něm cuká, tak mě vystříkej, pořádně uvnitř tu mojí kundu nadrženou."
-- "Šukal tu nadrženou kurvu až se při tom strašně vzrušil a začal stříkat do její kundy, cítil jak mu to vystříkává do ní a ona se svíjela a vzdychala, jak jí v ní tvrdě šuká a stříká do ní."
-`
+- Šukal tu nadrženou kurvu až se při tom strašně vzrušil a začal stříkat do její kundy, cítil jak mu to vystříkává do ní a ona se svíjela a vzdychala, jak jí v ní tvrdě šuká a stříká do ní.`
 
 /** Nastavení modulu per kampaň: poslední volby dialogu a text stylu pro 🔞 scény */
 export const OpeningSettingsSchema = z.object({
