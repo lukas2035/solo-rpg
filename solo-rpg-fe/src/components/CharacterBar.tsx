@@ -82,6 +82,8 @@ interface CharacterBarProps {
   onOpenBackground?: () => void
   /** Ikona 🗂 → knihovna obrázků kampaně (prohlížení, filtry podle použití, nahrazení a mazání obrázků) */
   onOpenImageLibrary?: () => void
+  /** Ikona 🎧 → knihovna zvuků kampaně (přehrání libovolného zvuku nezávisle na scéně, správa zvuků) */
+  onOpenSoundLibrary?: () => void
   /** Ikona 📺 → interaktivní pohled (obrázek celý vlevo, scéna ve sloupci vpravo) */
   onToggleInteractive?: () => void
   onShowBackground?: () => void
@@ -136,6 +138,7 @@ export default function CharacterBar({
   onImportTranscript,
   onOpenBackground,
   onOpenImageLibrary,
+  onOpenSoundLibrary,
   onToggleInteractive,
   onShowBackground,
   onFloatBackground,
@@ -469,6 +472,16 @@ export default function CharacterBar({
               className="w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
             >
               🗂️
+            </button>
+          )}
+          {onOpenSoundLibrary && (
+            <button
+              type="button"
+              onClick={onOpenSoundLibrary}
+              title="Knihovna zvuků kampaně – přehrání libovolného zvuku v kterékoli scéně, nahrání, nahrazení, mazání"
+              className="w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
+            >
+              🎧
             </button>
           )}
           {onOpenBackground && (

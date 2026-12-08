@@ -20,6 +20,7 @@ import AiSceneModal, { type AiSceneSettings } from '../components/AiSceneModal'
 import AiPromptModal from '../components/AiPromptModal'
 import AiSettingsModal from '../components/AiSettingsModal'
 import ProseImageLibraryModal from '../components/ProseImageLibraryModal'
+import ProseSoundLibraryModal from '../components/ProseSoundLibraryModal'
 import InteractiveBackdrop from '../components/InteractiveBackdrop'
 import { clampInteractiveTextWidth, useViewportWidth } from '../utils/interactiveView'
 import AiSuggestionPanel from '../components/AiSuggestionPanel'
@@ -305,6 +306,7 @@ export default function StoryEditor() {
   const [interactiveImage, setInteractiveImage] = useState<{ sceneId: string; url: string } | null>(null)
   /** Knihovna obrázků kampaně otevřená tlačítkem 🗂 v horní liště */
   const [imageLibraryOpen, setImageLibraryOpen] = useState(false)
+  const [soundLibraryOpen, setSoundLibraryOpen] = useState(false)
   /** Dialog výběru obrázku pro změnu pozadí: nový záznam na konec scény, nebo úprava existujícího */
   const [backgroundEntryModal, setBackgroundEntryModal] = useState<{ mode: 'create' } | { mode: 'edit'; id: string } | null>(null)
   const handleProseFontPresets = async (presets: ProseFontPreset[]) => {
@@ -1908,6 +1910,7 @@ export default function StoryEditor() {
         onOpenAiProviders={() => setShowAiProvidersModal(true)}
         onOpenBackground={currentScene ? () => setSceneBackgroundOpen(true) : undefined}
         onOpenImageLibrary={() => setImageLibraryOpen(true)}
+        onOpenSoundLibrary={() => setSoundLibraryOpen(true)}
         aiEnabled={currentScene?.ai ?? false}
         aiBusy={aiBusy}
         onOpenSession={() => setShowSessionModal(true)}
@@ -2548,6 +2551,10 @@ export default function StoryEditor() {
       {/* Knihovna obrázků kampaně otevřená z horní lišty (jen prohlížení a správa, bez výběru) */}
       {imageLibraryOpen && (
         <ProseImageLibraryModal game={gameName} onChanged={handleProseLibraryChanged} onClose={() => setImageLibraryOpen(false)} />
+      )}
+      {/* Knihovna zvuků z horní lišty: přehrání kteréhokoli zvuku v libovolné scéně (přehrávač je globální) */}
+      {soundLibraryOpen && (
+        <ProseSoundLibraryModal game={gameName} onChanged={handleProseLibraryChanged} onClose={() => setSoundLibraryOpen(false)} />
       )}
       {backgroundEntryModal && currentScene && !isProse && (
         <ProseBackgroundModal
