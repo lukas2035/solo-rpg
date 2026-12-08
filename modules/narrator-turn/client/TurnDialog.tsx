@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useCampaign, useCampaignActions, useModule, type GeneratorDialogProps } from '@solo-rpg/module-sdk/client'
+import { useCampaign, useModule, type GeneratorDialogProps } from '@solo-rpg/module-sdk/client'
 import { NestedDialog, inputClass } from '@solo-rpg/module-sdk/ui'
 import { PROMPT_MAX_LENGTH, type TurnSettings } from '../shared/index.js'
 import { buttonClass, parseSettings, primaryButtonClass } from './labels.js'
@@ -13,7 +13,6 @@ export function TurnDialog({ sceneId, close }: GeneratorDialogProps) {
   const turnModule = useModule<TurnSettings>()
   const turn = useTurn()
   const { scenes } = useCampaign()
-  const { notify } = useCampaignActions()
   const scene = scenes.find(s => s.id === sceneId)
   const saved = parseSettings(turnModule.settings)
 
@@ -23,8 +22,6 @@ export function TurnDialog({ sceneId, close }: GeneratorDialogProps) {
   const [error, setError] = useState<string | null>(null)
 
   const changed = JSON.stringify(settings) !== JSON.stringify(saved)
-  const reasons = turn.sceneId === sceneId ? turn.state?.rejectedReasons ?? [] : []
-  const hasDraft = turn.sceneId === sceneId && !!turn.state?.draft
 
   /** Server čte nastavení při běhu – musí být uložené dřív, než se tah spustí */
   const save = async (): Promise<boolean> => {
@@ -45,10 +42,7 @@ export function TurnDialog({ sceneId, close }: GeneratorDialogProps) {
   const start = async () => {
     if (turn.busy || saving || turn.sceneId !== sceneId) return
     if (!(await save())) return
-    if (await turn.run(prompt)) {
-      notify('Návrh tahu je nad vstupem scény.')
-      close()
-    }
+    if (await turn.run(prompt)) close()
   }
 
   return (
@@ -70,22 +64,7 @@ export function TurnDialog({ sceneId, close }: GeneratorDialogProps) {
             <textarea value={prompt} onChange={e => setPrompt(e.target.value)} rows={3} maxLength={PROMPT_MAX_LENGTH} className={`${inputClass} resize-y`} />
           </label>
 
-          {reasons.length > 0 && (
-            <div className="flex flex-col gap-1">
-              <span className="font-semibold">Důvody odmítnutí, které AI dostane</span>
-              <ul className="list-disc pl-5 text-xs opacity-80">
-                {reasons.map((r, i) => <li key={i}>{r}</li>)}
-              </ul>
-              <div>
-                <button type="button" onClick={() => void turn.clearReasons()} disabled={turn.busy} className={buttonClass}>
-                  Vymazat důvody
-                </button>
-              </div>
-            </div>
-          )}
-
-          {hasDraft && <p className="text-xs text-amber-300">Scéna má rozpracovaný návrh – nový tah ho nahradí.</p>}
-          {error && <div className="px-3 py-2 rounded-lg bg-red-900/70 border border-red-500 text-red-100">{error}</div>}
+          {error &&  <div className="px-3 py-2 rounded-lg bg-red-900/70 border border-red-500 text-red-100">{error}</div>}
 
           <div className="flex items-center gap-2 justify-end">
             <button type="button" onClick={close} className={buttonClass}>

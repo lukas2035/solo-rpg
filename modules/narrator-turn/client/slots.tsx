@@ -1,8 +1,7 @@
 import { useState, type KeyboardEvent } from 'react'
-import { campaignNarratorName } from '@solo-rpg/shared'
-import { useCampaign, type SlotProps } from '@solo-rpg/module-sdk/client'
-import { GenerationTraceButton, inputClass } from '@solo-rpg/module-sdk/ui'
-import { PROMPT_MAX_LENGTH, REASON_MAX_LENGTH, type DraftEntry, type TurnDraft } from '../shared/index.js'
+import type { SlotProps } from '@solo-rpg/module-sdk/client'
+import { inputClass } from '@solo-rpg/module-sdk/ui'
+import { PROMPT_MAX_LENGTH } from '../shared/index.js'
 import { buttonClass, primaryButtonClass, toolbarButtonClass } from './labels.js'
 import { useTurn } from './turnContext.js'
 
@@ -34,18 +33,33 @@ export function TurnToolbar({ sceneId }: SlotProps['scene.inputToolbar']) {
   )
 }
 
-/** Slot `scene.dock`: pole pokynu a panel rozpracovaného návrhu */
+/** Slot `scene.dock`: pole pokynu a indikátor psaní */
 export function TurnDock({ sceneId }: SlotProps['scene.dock']) {
   const turn = useTurn()
   if (turn.sceneId !== sceneId) return null
-  const draft = turn.state?.draft ?? null
-  if (!turn.promptOpen && !draft && !turn.busy) return null
+  if (!turn.promptOpen && !turn.busy) return null
   return (
     <div className="flex flex-col gap-2">
       {turn.promptOpen && <PromptForm />}
-      {turn.busy && !draft && <div className="px-4 py-2 rounded-lg border border-[var(--accent)]/40 bg-black/80 text-sm animate-pulse">🗣️ Vypravěč píše…</div>}
-      {draft && <DraftPanel key={draft.runId} draft={draft} />}
+      {turn.busy && <div className="px-4 py-2 rounded-lg border border-[var(--accent)]/40 bg-black/80 text-sm animate-pulse">🗣️ Vypravěč píše…</div>}
     </div>
+  )
+}
+
+/** Slot `scene.entryActions`: přegenerování repliky, kterou napsal tah */
+export function EntryActions({ sceneId, entryId }: SlotProps['scene.entryActions']) {
+  const turn = useTurn()
+  if (turn.sceneId !== sceneId || !turn.state?.written.some(w => w.entryId === entryId)) return null
+  return (
+    <button
+      type="button"
+      onClick={() => turn.openRegenerate(entryId)}
+      disabled={turn.busy}
+      title="Přegenerovat repliku: AI ji napíše znovu podle tvého pokynu (dostane scénu jen po ni)"
+      className="px-2 py-0.5 rounded-md border border-[var(--accent)]/50 bg-black/90 text-xs text-[var(--text)] hover:border-[var(--accent)] cursor-pointer disabled:opacity-50 disabled:cursor-default"
+    >
+      🔁 Přegenerovat
+    </button>
   )
 }
 
@@ -86,99 +100,6 @@ function PromptForm() {
           {turn.busy ? 'Píše…' : 'Spustit tah'}
         </button>
       </div>
-    </div>
-  )
-}
-
-function DraftPanel({ draft }: { draft: TurnDraft }) {
-  const turn = useTurn()
-  const { setup, currentScene } = useCampaign()
-  const [entries, setEntries] = useState<DraftEntry[]>(draft.entries)
-  const [rejecting, setRejecting] = useState(false)
-  const [reason, setReason] = useState('')
-
-  const narratorName = campaignNarratorName(setup.narratorName)
-  const sceneNames = currentScene?.characters ?? []
-  const speakers = [...sceneNames, ...entries.map(e => e.character).filter((c): c is string => !!c && !sceneNames.includes(c))]
-  const label = (name: string) => {
-    const character = setup.characters.find(c => c.name === name)
-    return character ? (character.nickname === name ? name : `${character.nickname} (${name})`) : name
-  }
-  const update = (index: number, patch: Partial<DraftEntry>) => setEntries(list => list.map((e, i) => (i === index ? { ...e, ...patch } : e)))
-  const remove = (index: number) => setEntries(list => list.filter((_, i) => i !== index))
-  const confirmReject = () => void turn.reject(reason)
-
-  return (
-    <div className="flex flex-col gap-2 p-3 rounded-lg border border-[var(--accent)]/60 bg-black/85 text-sm text-[var(--text)] max-h-[50vh] overflow-y-auto">
-      <div className="flex items-center gap-2">
-        <span className="font-semibold text-[var(--accent)]">🗣️ Návrh tahu</span>
-        {draft.prompt && <span className="text-xs opacity-60 truncate" title={draft.prompt}>· pokyn: {draft.prompt}</span>}
-        <span className="ml-auto" />
-        <GenerationTraceButton runId={draft.runId} />
-      </div>
-
-      {entries.map((entry, index) => (
-        <div key={index} className="flex gap-2 items-start">
-          <select
-            value={entry.character ?? ''}
-            onChange={e => update(index, { character: e.target.value || null })}
-            disabled={turn.busy}
-            title="Mluvčí repliky"
-            className={`${inputClass} w-40 shrink-0 text-xs py-1`}
-          >
-            <option value="">{narratorName}</option>
-            {speakers.map(name => (
-              <option key={name} value={name}>{label(name)}</option>
-            ))}
-          </select>
-          <textarea
-            value={entry.text}
-            onChange={e => update(index, { text: e.target.value })}
-            disabled={turn.busy}
-            rows={Math.min(8, Math.max(2, Math.ceil(entry.text.length / 90)))}
-            className={`${inputClass} flex-1 resize-y`}
-          />
-          <button type="button" onClick={() => remove(index)} disabled={turn.busy} title="Odebrat repliku z návrhu" className="opacity-60 hover:opacity-100 cursor-pointer disabled:cursor-default px-1">
-            ✕
-          </button>
-        </div>
-      ))}
-      {entries.length === 0 && <p className="text-xs opacity-60">Všechny repliky jsou odebrané – návrh odmítni, nebo nech AI napsat nový.</p>}
-
-      {rejecting ? (
-        <div className="flex gap-2 items-center">
-          <input
-            autoFocus
-            value={reason}
-            onChange={e => setReason(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter') confirmReject()
-              else if (e.key === 'Escape') setRejecting(false)
-            }}
-            maxLength={REASON_MAX_LENGTH}
-            placeholder="Proč návrh nesedí (nepovinné) – AI to dostane v dalším tahu"
-            className={`${inputClass} flex-1`}
-          />
-          <button type="button" onClick={() => setRejecting(false)} disabled={turn.busy} className={buttonClass}>
-            Zpět
-          </button>
-          <button type="button" onClick={confirmReject} disabled={turn.busy} className={primaryButtonClass}>
-            Odmítnout
-          </button>
-        </div>
-      ) : (
-        <div className="flex gap-2 justify-end">
-          <button type="button" onClick={() => setRejecting(true)} disabled={turn.busy} className={buttonClass}>
-            Odmítnout…
-          </button>
-          <button type="button" onClick={() => void turn.run(draft.prompt)} disabled={turn.busy} title="Napsat návrh znovu se stejným pokynem" className={buttonClass}>
-            {turn.busy ? 'Píše…' : 'Znovu'}
-          </button>
-          <button type="button" onClick={() => void turn.accept(entries)} disabled={turn.busy || entries.length === 0} className={primaryButtonClass}>
-            Přijmout
-          </button>
-        </div>
-      )}
     </div>
   )
 }

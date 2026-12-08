@@ -45,7 +45,8 @@ obsah knih nekopíruj do repozitáře.
 - Typy sdílené BE a FE patří do `packages/shared` se Zod schématem. Typy patřící jednomu modulu tam **nepatří**.
 - Tvar `entities.fields` se mění jen se zvýšením verze a migrací ve stejném commitu (`solo-rpg-be/src/storage/kinds.ts`);
   `fields` se nikdy nečtou bez průchodu Zodem.
-- AI nikdy nezapisuje do kampaně přímo – výstup je návrh, který hráč přijme nebo odmítne.
+- AI nikdy nezapisuje do kampaně přímo – výstup je návrh, který hráč přijme nebo odmítne. Výjimka: modul „Tah
+  vypravěče“ (`narrator-turn`) vkládá tah rovnou do scény (hráč ho upraví, smaže nebo přegeneruje; rozhodl Lukáš).
 - Komentuj jen to, co vyžaduje vysvětlení.
 - V pracovním stromu bývají Lukášovy rozdělané změny – nepřepisuj je a nepřibaluj je do svých commitů.
 

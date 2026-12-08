@@ -151,8 +151,10 @@ export interface GeneratorDialogProps {
 
 export interface CampaignActions {
   // … stávající akce …
-  /** Vloží text od AI do aktuální scény jako přijatý hráčem (§8.2) */
-  insertIntoScene(content: SceneInsert): Promise<void>
+  /** Vloží text od AI do aktuální scény jako přijatý hráčem (§8.2); vrací id vložených replik */
+  insertIntoScene(content: SceneInsert): Promise<SceneInsertResult>
+  /** Nahradí text repliky aktuální hrané scény (přegenerování, §8.2) */
+  updateSceneEntry(entryId: string, change: { text: string }): Promise<void>
   /** Otevře prohlížeč stopy běhu (§8.3) */
   showGenerationRun(runId: string): void
 }
@@ -173,8 +175,9 @@ Modul s `manifest.generators`, routami pro svůj dialog a dialogem v `ClientModu
 3. Routa vrátí dialogu výsledek – **jen to, co hráč smí vidět** (u skryté tabulky jen `runId` a počet řádků).
 4. Hráč výsledek upraví, přijme (`insertIntoScene`), nechá vygenerovat znovu, nebo zahodí.
 
-Platí zásady jádra: AI nic nezapisuje do kampaně sama; dialog generátoru je místo, kde hráč návrh přijímá. Jedinou
-výjimkou je **skrytá paměť** – tu hráč z principu nevidí, takže ji generátor zapisuje bez potvrzení (§7.3).
+Platí zásady jádra: AI nic nezapisuje do kampaně sama; dialog generátoru je místo, kde hráč návrh přijímá. Výjimky:
+**skrytá paměť** – tu hráč z principu nevidí, takže ji generátor zapisuje bez potvrzení (§7.3) – a **Tah vypravěče**
+(§9.3), který repliky vkládá rovnou do scény; hráč je pak upraví, smaže nebo přegeneruje (rozhodl Lukáš).
 
 ### 4.2 Běh generování
 
@@ -592,6 +595,12 @@ export type SceneInsert =
   postava → chyba (promise se zamítne, UI generátoru zůstane otevřené).
 - **Próza:** `{ markdown }` vloží do dokumentu editoru – na pozici kurzoru, bez kurzoru na konec (`ProseEditor` už
   vkládání markdownu od AI umí: `insertContentAt(…, { contentType: 'markdown' })`). `{ entries }` v próze → chyba.
+- **Výsledek** `{ entryIds }` – id vložených replik hrané scény (v próze prázdné). Modul si je může zapamatovat
+  a později repliku změnit.
+
+`actions.updateSceneEntry(entryId, { text })` nahradí text repliky aktuální hrané scény (`ai: true`, `markdown` podle
+počtu řádků) stejnou cestou ukládání. Prázdný text, próza, neexistující replika nebo záznam s `kind` → chyba.
+Mluvčího nemění.
 
 Tím se nahrazuje plán `ctx.narrator.propose` / `actions.insertProse` z `ARCHITECTURE_MODULES.md` §11.
 
@@ -732,9 +741,10 @@ Upřesnění z implementace (fáze 4; modul `modules/random-table/`, podrobnosti
 - **Je to nástupce vestavěného vypravěče 🤖**, ale psaný znovu jako generátor – ne přestěhovaný kód (§11).
 - **Režimy:** `play`.
 - **UI:** dvě tlačítka ve slotu `scene.inputToolbar` – **„Tah vypravěče“** a **„Tah s pokynem“** (jednorázový
-  pokyn hráče) – plus položka ve spouštěči ✨. Návrh se ukáže v panelu ve slotu `scene.dock`: repliky s mluvčími,
-  úprava textu a mluvčího, Přijmout / Znovu / Odmítnout s důvodem, 🔍. Dialog generátoru (`generators`) slouží
-  jako nastavení a ruční spuštění.
+  pokyn hráče) – plus položka ve spouštěči ✨. Tah se **vloží rovnou do scény** (výjimka ze zásady „AI nezapisuje
+  sama“, rozhodl Lukáš); repliky jde upravit a smazat jako jakékoli jiné. U replik napsaných tahem je ve slotu
+  `scene.entryActions` tlačítko **🔁 Přegenerovat** (§9.3 níže). Dialog generátoru (`generators`) slouží jako
+  nastavení a ruční spuštění.
 - **Kdy jsou tlačítka vidět:** v každé hrané scéně, dokud je modul v kampani zapnutý; žádný vypínač po scénách
   (rozhodl Lukáš). Nemá‑li scéna vybraného vypravěče jako mluvčího (`SceneMeta.narrator`; běžně se dědí z předchozí
   scény), tlačítka zůstávají a po kliknutí řeknou „Scéna nemá vypravěče – vyber ho v pásu kampaně.“
@@ -743,25 +753,28 @@ Upřesnění z implementace (fáze 4; modul `modules/random-table/`, podrobnosti
 - **Vstup z jádra:** postavy scény a kdo je hraje (`SceneMeta.characters`, `aiCharacters`), vypravěč scény jen jako
   mluvčí (jeho `aiPrompt` se nečte), přepis přes `formatTranscript` ořezaný na rozpočet, volitelně pravidla hry.
 - **Výstup:** řádky `Jméno: text` → `parseSpeakerLines` → `insertIntoScene({ entries })`.
-- **Stav:** důvody odmítnutí (posledních 5) a rozpracovaný návrh drží modul v `ctx.data` u scény.
+- **Stav:** id replik napsaných tahem (a běh, který napsal jejich aktuální text) drží modul v `ctx.data` u scény.
 - **Nastavení modulu:** posílat pravidla hry (ano/ne), délka odpovědi, vlastní doplněk promptu.
 - **AI:** použití `turn` + `turn-adult` (`aiUsageAdult`) – explicitní scény píše jiná AI.
 - **Vyměnitelnost:** jiný modul se stejnou rolí (jiná tlačítka, jiný postup, dialogy navíc) se prostě zapne místo
   tohoto. Jádro žádnou „roli pokračování“ nezná a nic nevynucuje – zapnout oba najednou je hráčova volba.
 - **Záměrně chybí oproti vestavěnému vypravěči (v1):** záznamy `kind: 'prompt'` ve scéně (pokyn je v záznamu běhu),
-  režimy schvalování `inline` / `auto`, přijetí po částech. Doplní se, jen když budou při hraní chybět.
+  režimy schvalování `inline` / `auto`, důvody odmítnutí. Doplní se, jen když budou při hraní chybět.
 
 Upřesnění z implementace (fáze 5; modul `modules/narrator-turn/`, podrobnosti v jeho `README.md`):
-- **Routy:** `turn` (vygeneruje a uloží návrh, předchozí přepíše – tak funguje i „Znovu“), `accept`, `reject`,
-  `DELETE reasons` a `GET` stavu. Repliky do scény vkládá klient (`insertIntoScene`) **před** voláním `accept`; když
-  vložení selže, návrh zůstane. `accept` s jiným `runId` nic nezmění (opakování je neškodné), `reject` s jiným
-  `runId` → 400.
-- **Návrh v `ctx.data`** drží repliky tak, jak je vrátila AI; úpravy textu a mluvčích drží jen klient do přijetí.
-  Důvod odmítnutí je volitelný (prázdný se neuloží), přijetí důvody maže – stejně jako u vestavěného vypravěče.
-- **Enter v prázdném políčku:** má‑li scéna zapnutého vestavěného 🤖, má přednost on (jádro, §8.4). Při
-  rozpracovaném návrhu Enter nic negeneruje, jen připomene návrh.
+- **Routy:** `turn` (vygeneruje tah a vrátí repliky; nic neukládá), `written` (klient repliky vložil přes
+  `insertIntoScene` a hlásí jejich id), `regenerate` (nový text jedné repliky; do scény ho dá klient přes
+  `updateSceneEntry`), `ai-characters` a `GET` stavu. `written` přijme jen úspěšný běh tahu téže scény a zapomene
+  repliky, které už ve scéně nejsou; pamatuje si posledních 500.
+- **Přegenerování** jde jen u repliky napsané tahem, napíše znovu **jen ji** a mluvčí zůstává. AI dostane scénu po
+  tuto repliku (bez ní a bez všeho za ní), pokyn původního tahu, původní znění a pokyn hráče z dialogu (prázdný =
+  „napiš ji jinak“). Z odpovědi se vezmou repliky toho mluvčího (žádná → celá odpověď). Běh má `parentRunId`
+  předchozího běhu repliky.
+- **Přepnutí scény během generování:** klient výsledek do scény nevloží (vkládá se vždy do aktuální) – zůstane jen
+  v historii generování.
+- **Enter v prázdném políčku:** má‑li scéna zapnutého vestavěného 🤖, má přednost on (jádro, §8.4).
 - **Zpráva pro AI** má strukturu vestavěného vypravěče (jméno vypravěče, postavy hráče / hrané AI, scéna, přepis,
-  důvody odmítnutí, pokyn hráče) plus bloky jádra (zadání kampaně a scény, kontext, paměť). Lokace jde s popisem, bez
+  pokyn hráče) plus bloky jádra (zadání kampaně a scény, kontext, paměť). Lokace jde s popisem, bez
   tajemství. Přepis se ořezává od nejstarších na 8000 tokenů (konstanta – stejná jako výchozí `AI_TRANSCRIPT_TOKENS`;
   konfiguraci jádra modul nevidí).
 - **Pravidla** (nastavení „posílat pravidla hry“) = vlastní kopie `rules-prompt.md` + pravidla kampaně; výchozí

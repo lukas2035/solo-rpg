@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { GenerationMaterial } from '@solo-rpg/module-sdk/server'
 import type { Character, Narrator, StoryEntry } from '@solo-rpg/shared'
 import { DEFAULT_SETTINGS, TurnSettingsSchema, TurnStateSchema, type TurnSettings } from '../shared/index.js'
-import { buildTurnMessages, parseTurn, previousNarratorNames, type TurnPromptInput } from '../server/turn.js'
+import { buildTurnMessages, parseRegenerated, parseTurn, previousNarratorNames, type TurnPromptInput } from '../server/turn.js'
 
 const character = (name: string, nickname: string, notes = ''): Character => ({ name, nickname, notes }) as unknown as Character
 const klara = character('Klára Nová', 'Klára', 'Mladá kněžka.')
@@ -42,7 +42,6 @@ const input = (patch: Partial<TurnPromptInput> = {}, settings: Partial<TurnSetti
   settings: { ...DEFAULT_SETTINGS, ...settings },
   entries: ENTRIES,
   userPrompt: '',
-  rejectedReasons: [],
   ...patch,
 })
 
@@ -73,7 +72,6 @@ describe('sestavení zpráv', () => {
     expect(user).toContain('Je tu někdo?')
     expect(user).not.toContain('Pod kaplí je krypta.')
     expect(user).not.toContain('Mluv temně a úsporně.')
-    expect(user).not.toContain('## Odmítnuté předchozí návrhy')
     expect(user).not.toContain('## Pokyn hráče')
   })
 
@@ -95,14 +93,27 @@ describe('sestavení zpráv', () => {
     expect(user).not.toContain('Záznam číslo 0.')
   })
 
-  it('důvody odmítnutí a pokyn hráče jdou před úkol', () => {
-    const { user } = messages({ rejectedReasons: ['Josef nesmí utéct.', '  '], userPrompt: '  Ať se otevře hrob.  ' })
-    expect(user).toContain('## Odmítnuté předchozí návrhy pokračování')
-    expect(user).toContain('- Josef nesmí utéct.')
-    expect(user).not.toContain('- \n')
+  it('pokyn hráče jde před úkol', () => {
+    const { user } = messages({ userPrompt: '  Ať se otevře hrob.  ' })
     expect(user).toContain('## Pokyn hráče pro tento krok\nHráč chce')
     expect(user).toContain('\nAť se otevře hrob.')
     expect(user.indexOf('## Pokyn hráče')).toBeLessThan(user.indexOf('## Úkol'))
+  })
+
+  it('přegenerování: úkol jen pro jednu repliku mluvčího s původním zněním a pokynem', () => {
+    const { user } = messages({ regenerate: { speaker: 'Hrobník', original: '  Kdo tam?  ', instruction: '  Ať je nepřátelský.  ' } })
+    const task = user.split('## Úkol')[1]
+    expect(task).toContain('napiš znovu jen další repliku mluvčího `Hrobník`')
+    expect(task).toContain('\n\nKdo tam?\n\n')
+    expect(task).toContain('Jak ji přepsat (má přednost před vším ostatním):\nAť je nepřátelský.')
+    expect(task).toContain('ve formátu `Hrobník: text`')
+    expect(task).not.toContain('3–8 řádků')
+  })
+
+  it('přegenerování bez pokynu: prostě jinak', () => {
+    const task = messages({ regenerate: { speaker: 'Vypravěč', original: 'Brána zavrzala.', instruction: ' ' } }).user.split('## Úkol')[1]
+    expect(task).toContain('Napiš ji jinak.')
+    expect(task).not.toContain('Jak ji přepsat')
   })
 
   it.each([
@@ -155,11 +166,29 @@ describe('parsování tahu', () => {
   })
 })
 
+describe('parsování přegenerované repliky', () => {
+  const parse = (raw: string, speaker: string | null) => parseRegenerated(raw, speaker, [klara, josef], narrator, ['Vypravěč'])
+
+  it('vezme jen repliky daného mluvčího a spojí je', () => {
+    const raw = ['Vypravěč: Vítr utichl.', 'Hrobník: Kdo tu straší?', 'Klára: Já.', 'Hrobník: Odejděte.'].join('\n')
+    expect(parse(raw, 'Hrobník Josef')).toBe('Kdo tu straší?\n\nOdejděte.')
+    expect(parse(raw, null)).toBe('Vítr utichl.')
+  })
+
+  it('bez repliky mluvčího vezme celou odpověď', () => {
+    expect(parse('Klára: Já.', 'Hrobník Josef')).toBe('Já.')
+  })
+
+  it('prázdná odpověď je chyba', () => {
+    expect(() => parse('  ', null)).toThrow()
+  })
+})
+
 describe('schémata', () => {
   it('výchozí nastavení a stav', () => {
     expect(TurnSettingsSchema.parse({})).toEqual(DEFAULT_SETTINGS)
     expect(DEFAULT_SETTINGS).toEqual({ rules: false, length: 'medium', extraPrompt: '' })
-    expect(TurnStateSchema.parse({})).toEqual({ draft: null, rejectedReasons: [] })
-    expect(TurnStateSchema.safeParse({ rejectedReasons: ['a', 'b', 'c', 'd', 'e', 'f'] }).success).toBe(false)
+    expect(TurnStateSchema.parse({})).toEqual({ written: [] })
+    expect(TurnStateSchema.safeParse({ written: [{ entryId: '', runId: 'r' }] }).success).toBe(false)
   })
 })

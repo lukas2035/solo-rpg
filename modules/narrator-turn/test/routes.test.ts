@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify'
-import { defaultGameAiConfig, type SceneMeta } from '@solo-rpg/shared'
+import { defaultGameAiConfig, type SceneMeta, type StoryEntry } from '@solo-rpg/shared'
 import type { ContextRequest, ServerModule } from '@solo-rpg/module-sdk/server'
 // Výjimka §3.4 pravidlo 6: testy modulu smějí sáhnout do jádra, aby ho spustily nad skutečným Postgresem
 import type { Config } from '../../../solo-rpg-be/src/config.js'
@@ -17,7 +17,7 @@ import { GenerationRepository } from '../../../solo-rpg-be/src/storage/Generatio
 import { newPrefixedId } from '../../../solo-rpg-be/src/storage/ids.js'
 import { ModuleRepository } from '../../../solo-rpg-be/src/storage/ModuleRepository.js'
 import { PostgresProvider } from '../../../solo-rpg-be/src/storage/PostgresProvider.js'
-import { MODULE_ID, NO_NARRATOR_MESSAGE, type TurnState } from '../shared/index.js'
+import { MODULE_ID, NO_NARRATOR_MESSAGE, type RegenerateResponse, type TurnResponse, type TurnState } from '../shared/index.js'
 import narratorTurn from '../server/index.js'
 
 const log = { warn() {}, info() {}, error() {}, debug() {}, trace() {}, fatal() {}, child: () => log } as unknown as FastifyBaseLogger
@@ -51,6 +51,7 @@ let database: Database
 let tmp: string
 let storage: PostgresProvider
 let generation: GenerationRepository
+let modules: ModuleRepository
 let host: ModuleHost
 let app: FastifyInstance
 let G: string
@@ -74,10 +75,10 @@ const stateOf = async (scene: SceneMeta) => (await app.inject({ method: 'GET', u
 const turn = async (scene: SceneMeta, prompt = '') => {
   const res = await post(scene, 'turn', { prompt })
   expect(res.statusCode).toBe(200)
-  const state = res.json<TurnState>()
-  expect(state.draft).not.toBeNull()
-  return state.draft!
+  return res.json<TurnResponse>()
 }
+const entry = (id: string, characterName: string | null, text: string): StoryEntry =>
+  ({ id, characterName, narratorName: characterName ? null : 'Morrigan', text, timestamp: 1 }) as StoryEntry
 const runOf = async (runId: string) => (await generation.getRun(await generation.gameId(G), runId))!
 const userMessage = async (runId: string) => (await runOf(runId)).trace!.messages[1].content
 const systemMessage = async (runId: string) => (await runOf(runId)).trace!.messages[0].content
@@ -87,9 +88,10 @@ beforeAll(async () => {
   tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'solo-rpg-narrator-turn-'))
   storage = new PostgresProvider(database.db, new FsAssetStore(path.join(tmp, 'assets')))
   generation = new GenerationRepository(database.db, name => storage.getGameRow(name))
+  modules = new ModuleRepository(database.db, name => storage.getGameRow(name))
   host = new ModuleHost([narratorTurn, contextBuilder], {
     storage,
-    repo: new ModuleRepository(database.db, name => storage.getGameRow(name)),
+    repo: modules,
     generation,
     config,
     log,
@@ -149,21 +151,18 @@ describe('tah vypravěče', () => {
     expect((await post(prose, 'turn')).statusCode).toBe(400)
   })
 
-  it('uloží návrh s replikami; GET ho vrátí; scénu nemění', async () => {
+  it('vrátí repliky tahu; scénu ani stav nemění (vkládá klient)', async () => {
     mockAi(REPLY)
-    const draft = await turn(play, 'Podívám se za roh.')
-    expect(draft).toMatchObject({
-      prompt: 'Podívám se za roh.',
-      entries: [
-        { character: null, text: 'Za rohem se něco pohnulo.' },
-        { character: 'Josef Hrobník', text: 'Kdo tam?' },
-        { character: null, text: 'Farář: Pomoc!' },
-      ],
-    })
-    expect(await stateOf(play)).toEqual({ draft, rejectedReasons: [] })
+    const result = await turn(play, 'Podívám se za roh.')
+    expect(result.entries).toEqual([
+      { character: null, text: 'Za rohem se něco pohnulo.' },
+      { character: 'Josef Hrobník', text: 'Kdo tam?' },
+      { character: null, text: 'Farář: Pomoc!' },
+    ])
+    expect(await stateOf(play)).toEqual({ written: [] })
     expect(await storage.getSceneEntries(G, play.id)).toEqual([])
-    const run = await runOf(draft.runId)
-    expect(run).toMatchObject({ status: 'ok', generatorId: 'turn', secret: false, input: { prompt: 'Podívám se za roh.', rejectedReasons: [] } })
+    const run = await runOf(result.runId)
+    expect(run).toMatchObject({ status: 'ok', generatorId: 'turn', secret: false, input: { prompt: 'Podívám se za roh.' } })
     expect(run.trace!.ai!.usage).toBe('turn')
   })
 
@@ -175,9 +174,9 @@ describe('tah vypravěče', () => {
     await generation.addMemory({ id: newPrefixedId('mem'), gameId, sceneId: play.id, moduleId: 'scene-opening', generatorId: 'opening', runId: null, title: 'Tajné pozadí scény', markdown: SECRET, data: null })
     await storage.saveSceneEntries(G, play.id, [{ id: 'e1', characterName: 'Klára Nová', narratorName: null, text: 'Podívám se za roh.', timestamp: 1 }])
 
-    const draft = await turn(play)
+    const { runId } = await turn(play)
     expect(build).toHaveBeenCalledOnce()
-    const run = await runOf(draft.runId)
+    const run = await runOf(runId)
     expect(run.secret).toBe(true)
     const user = run.trace!.messages[1].content
     expect(user).toContain('Temná fantasy ve vsi.')
@@ -190,42 +189,6 @@ describe('tah vypravěče', () => {
     expect(user).not.toContain('Mluv temně a úsporně.')
     expect(user).toContain('## Postavy hrané AI (za ty mluvíš a jednáš ty)\n- **Hrobník (Josef Hrobník)**')
     expect(user).not.toContain('Pod kaplí je krypta.')
-  })
-
-  it('odmítnutí s důvodem: důvod jde do dalšího běhu; přijetí návrh i důvody smaže', async () => {
-    mockAi(REPLY)
-    const first = await turn(play)
-    const rejected = await post(play, 'reject', { runId: first.runId, reason: '  Hrobník nesmí mluvit.  ' })
-    expect(rejected.statusCode).toBe(200)
-    expect(rejected.json<TurnState>()).toEqual({ draft: null, rejectedReasons: ['Hrobník nesmí mluvit.'] })
-
-    const second = await turn(play)
-    expect(await userMessage(second.runId)).toContain('- Hrobník nesmí mluvit.')
-    expect((await runOf(second.runId)).input).toMatchObject({ rejectedReasons: ['Hrobník nesmí mluvit.'] })
-
-    expect((await post(play, 'accept', { runId: first.runId })).json<TurnState>().draft?.runId).toBe(second.runId)
-    expect((await post(play, 'accept', { runId: second.runId })).json<TurnState>()).toEqual({ draft: null, rejectedReasons: [] })
-    expect((await post(play, 'accept', { runId: second.runId })).statusCode).toBe(200)
-  })
-
-  it('odmítnutí bez důvodu nic neuloží; neplatný návrh odmítnout nejde', async () => {
-    mockAi(REPLY)
-    const first = await turn(play)
-    const second = await turn(play)
-    expect((await post(play, 'reject', { runId: first.runId, reason: 'staré' })).statusCode).toBe(400)
-    expect((await post(play, 'reject', { runId: second.runId })).json<TurnState>()).toEqual({ draft: null, rejectedReasons: [] })
-    expect((await post(play, 'reject', { runId: second.runId })).statusCode).toBe(400)
-  })
-
-  it('drží jen posledních 5 důvodů; vymazání důvodů', async () => {
-    mockAi(REPLY)
-    for (let i = 1; i <= 6; i++) {
-      const draft = await turn(play)
-      await post(play, 'reject', { runId: draft.runId, reason: `Důvod ${i}` })
-    }
-    expect((await stateOf(play)).rejectedReasons).toEqual(['Důvod 2', 'Důvod 3', 'Důvod 4', 'Důvod 5', 'Důvod 6'])
-    const cleared = await app.inject({ method: 'DELETE', url: url(play, 'reasons') })
-    expect(cleared.json<TurnState>()).toEqual({ draft: null, rejectedReasons: [] })
   })
 
   it('nastavení modulu: pravidla, délka a doplněk promptu', async () => {
@@ -242,12 +205,130 @@ describe('tah vypravěče', () => {
     expect(await userMessage(tuned.runId)).toContain('1–3 řádky')
   })
 
-  it('nečitelná odpověď: chyba, běh je zamítnutý a návrh nevznikne', async () => {
+  it('nečitelná odpověď: chyba, běh je zamítnutý a stav beze změny', async () => {
     mockAi('```\n```')
     const res = await post(play, 'turn')
     expect(res.statusCode).toBeGreaterThanOrEqual(400)
-    expect(await stateOf(play)).toEqual({ draft: null, rejectedReasons: [] })
+    expect(await stateOf(play)).toEqual({ written: [] })
     const runs = await generation.listRuns(await generation.gameId(G), { sceneId: play.id, limit: 5 })
     expect(runs.map(r => r.status)).toEqual(['rejected'])
+  })
+})
+
+describe('repliky napsané tahem a přegenerování', () => {
+  /** Tah vložený do scény tak, jak to dělá klient: před ním replika hráče, za ním další */
+  const writtenTurn = async (prompt = '') => {
+    const { runId, entries } = await turn(play, prompt)
+    await storage.saveSceneEntries(G, play.id, [
+      entry('p1', 'Klára Nová', 'Podívám se za roh.'),
+      ...entries.map((e, i) => entry(`t${i}`, e.character, e.text)),
+      entry('p2', 'Klára Nová', 'Utíkám pryč.'),
+    ])
+    const res = await post(play, 'written', { runId, entryIds: ['t0', 't1', 't2'] })
+    expect(res.statusCode).toBe(200)
+    return runId
+  }
+
+  it('written si zapamatuje repliky tahu; repliky smazané ze scény zapomene', async () => {
+    mockAi(REPLY)
+    const first = await writtenTurn()
+    expect(await stateOf(play)).toEqual({ written: ['t0', 't1', 't2'].map(entryId => ({ entryId, runId: first })) })
+
+    const second = (await turn(play)).runId
+    await storage.saveSceneEntries(G, play.id, [entry('t0', null, 'Za rohem se něco pohnulo.'), entry('n1', null, 'Nový tah.')])
+    const res = await post(play, 'written', { runId: second, entryIds: ['n1'] })
+    expect(res.json<TurnState>()).toEqual({ written: [{ entryId: 't0', runId: first }, { entryId: 'n1', runId: second }] })
+  })
+
+  it('written: neznámý běh, běh jiné scény nebo prázdný seznam → 400', async () => {
+    mockAi(REPLY)
+    expect((await post(play, 'written', { runId: 'run_neni', entryIds: ['x'] })).statusCode).toBe(400)
+    const other = await storage.createScene(G, { title: 'Jinde', mode: 'play', narrator: 'Morrigan', characters: ['Klára Nová'] })
+    const { runId } = await turn(other)
+    expect((await post(play, 'written', { runId, entryIds: ['x'] })).statusCode).toBe(400)
+    expect((await post(other, 'written', { runId, entryIds: [] })).statusCode).toBe(400)
+    expect(await stateOf(play)).toEqual({ written: [] })
+  })
+
+  it('přegeneruje repliku: AI dostane scénu jen po ni, původní znění a pokyn; vrátí text mluvčího', async () => {
+    mockAi(REPLY, 'Morrigan: Tma houstne.\nHrobník: Ukaž se, nebo střelím!')
+    const first = await writtenTurn('Podívám se za roh.')
+
+    const res = await post(play, 'regenerate', { entryId: 't1', instruction: '  Ať je nepřátelský.  ' })
+    expect(res.statusCode).toBe(200)
+    const { runId, text } = res.json<RegenerateResponse>()
+    expect(text).toBe('Ukaž se, nebo střelím!')
+
+    const run = await runOf(runId)
+    expect(run).toMatchObject({
+      status: 'ok',
+      generatorId: 'turn',
+      parentRunId: first,
+      input: { prompt: 'Podívám se za roh.', regenerate: { entryId: 't1', instruction: 'Ať je nepřátelský.', original: 'Kdo tam?' } },
+    })
+    const user = run.trace!.messages[1].content
+    const [transcript, task] = user.split('## Úkol')
+    expect(transcript).toContain('Za rohem se něco pohnulo.')
+    expect(transcript).not.toContain('Utíkám pryč.')
+    expect(transcript).not.toContain('Farář: Pomoc!')
+    expect(transcript).toContain('## Pokyn hráče pro tento krok')
+    expect(task).toContain('mluvčího `Hrobník`')
+    expect(task).toContain('\n\nKdo tam?\n\n')
+    expect(task).toContain('Ať je nepřátelský.')
+
+    // Scénu mění klient; modul si u repliky pamatuje nový běh
+    expect(await storage.getSceneEntries(G, play.id)).toContainEqual(expect.objectContaining({ id: 't1', text: 'Kdo tam?' }))
+    expect((await stateOf(play)).written).toEqual([
+      { entryId: 't0', runId: first },
+      { entryId: 't1', runId },
+      { entryId: 't2', runId: first },
+    ])
+  })
+
+  it('přegenerování repliky vypravěče: mluvčí je vypravěč kampaně', async () => {
+    mockAi(REPLY, 'Vypravěč: Ze tmy vystoupí stín.')
+    await writtenTurn()
+    const res = await post(play, 'regenerate', { entryId: 't0' })
+    expect(res.json<RegenerateResponse>().text).toBe('Ze tmy vystoupí stín.')
+    const task = (await userMessage(res.json<RegenerateResponse>().runId)).split('## Úkol')[1]
+    expect(task).toContain('mluvčího `Vypravěč`')
+    expect(task).toContain('Napiš ji jinak.')
+  })
+
+  it('replika nenapsaná tahem nebo smazaná ze scény: 400, AI se nevolá', async () => {
+    const fetch = mockAi(REPLY)
+    await writtenTurn()
+    await storage.saveSceneEntries(G, play.id, [entry('p1', 'Klára Nová', 'Podívám se za roh.'), entry('t0', null, 'Za rohem se něco pohnulo.')])
+    fetch.mockClear()
+    expect((await post(play, 'regenerate', { entryId: 'p1' })).statusCode).toBe(400)
+    expect((await post(play, 'regenerate', { entryId: 't1' })).statusCode).toBe(400)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('stav ve staré podobě (v1: návrh a důvody) se převede na prázdný seznam', async () => {
+    const gameId = await modules.gameId(G)
+    await modules.setData(gameId, MODULE_ID, 'turn', play.id, { draft: null, rejectedReasons: ['Staré.'] }, 1)
+    expect(await stateOf(play)).toEqual({ written: [] })
+  })
+})
+
+describe('postavy hrané AI', () => {
+  it('označí postavy scény jako hrané AI; dosavadní zůstanou', async () => {
+    const scene = await storage.createScene(G, { title: 'Bez AI postav', mode: 'play', narrator: 'Morrigan', characters: ['Klára Nová', 'Josef Hrobník'], aiCharacters: [] })
+    const res = await post(scene, 'ai-characters', { characters: ['Klára Nová'] })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ aiCharacters: ['Klára Nová'] })
+
+    const again = await post(scene, 'ai-characters', { characters: ['Josef Hrobník', 'Klára Nová'] })
+    expect(new Set(again.json<{ aiCharacters: string[] }>().aiCharacters)).toEqual(new Set(['Klára Nová', 'Josef Hrobník']))
+    const saved = (await storage.listScenes(G)).find(s => s.id === scene.id)!
+    expect(new Set(saved.aiCharacters)).toEqual(new Set(['Klára Nová', 'Josef Hrobník']))
+    expect(saved).toMatchObject({ title: 'Bez AI postav', narrator: 'Morrigan', characters: ['Klára Nová', 'Josef Hrobník'] })
+  })
+
+  it('postava mimo scénu nebo prázdný výběr: 400, scéna beze změny', async () => {
+    expect((await post(silent, 'ai-characters', { characters: ['Josef Hrobník'] })).statusCode).toBe(400)
+    expect((await post(silent, 'ai-characters', { characters: [] })).statusCode).toBe(400)
+    expect((await storage.listScenes(G)).find(s => s.id === silent.id)!.aiCharacters).toEqual([])
   })
 })

@@ -11,9 +11,9 @@ export type TurnLength = z.infer<typeof TurnLengthSchema>
 
 export const EXTRA_PROMPT_MAX_LENGTH = 4000
 export const PROMPT_MAX_LENGTH = 2000
-export const REASON_MAX_LENGTH = 500
-/** Kolik posledních důvodů odmítnutí si scéna pamatuje */
-export const MAX_REASONS = 5
+export const INSTRUCTION_MAX_LENGTH = 2000
+/** Kolik posledních replik z tahů si scéna pamatuje (starší už přegenerovat nejde) */
+export const MAX_WRITTEN = 500
 
 /** Nastavení modulu per kampaň */
 export const TurnSettingsSchema = z.object({
@@ -28,31 +28,32 @@ export type TurnSettings = z.infer<typeof TurnSettingsSchema>
 
 export const DEFAULT_SETTINGS: TurnSettings = { rules: false, length: 'medium', extraPrompt: '' }
 
-/** Replika návrhu; `character` = celé jméno postavy scény, null = vypravěč */
-export const DraftEntrySchema = z.object({
+/** Replika tahu; `character` = celé jméno postavy scény, null = vypravěč */
+export const TurnEntrySchema = z.object({
   character: z.string().min(1).nullable(),
   text: z.string(),
 })
-export type DraftEntry = z.infer<typeof DraftEntrySchema>
+export type TurnEntry = z.infer<typeof TurnEntrySchema>
 
-/** Rozpracovaný návrh tahu – čeká na přijetí nebo odmítnutí */
-export const TurnDraftSchema = z.object({
+/** Replika scény, kterou napsal tah (jen takové jde přegenerovat) */
+export const WrittenEntrySchema = z.object({
+  /** `StoryEntry.id` ve scéně */
+  entryId: z.string().min(1),
+  /** Běh, který aktuální text repliky napsal (tah nebo poslední přegenerování) */
   runId: z.string().min(1),
-  /** Jednorázový pokyn hráče, podle kterého návrh vznikl (prázdný = bez pokynu) */
-  prompt: z.string(),
-  entries: z.array(DraftEntrySchema),
 })
-export type TurnDraft = z.infer<typeof TurnDraftSchema>
+export type WrittenEntry = z.infer<typeof WrittenEntrySchema>
 
-/** Stav modulu u scény (`ctx.data`, klíč `turn`) */
+/**
+ * Stav modulu u scény (`ctx.data`, klíč `turn`).
+ * v2: tahy se vkládají rovnou do scény – místo návrhu a důvodů odmítnutí seznam replik napsaných tahem.
+ */
 export const TurnStateSchema = z.object({
-  draft: TurnDraftSchema.nullable().default(null),
-  /** Důvody odmítnutí předchozích návrhů (posledních `MAX_REASONS`) – jdou do dalšího běhu */
-  rejectedReasons: z.array(z.string()).max(MAX_REASONS).default([]),
+  written: z.array(WrittenEntrySchema).max(MAX_WRITTEN).default([]),
 })
 export type TurnState = z.infer<typeof TurnStateSchema>
 
-export const EMPTY_STATE: TurnState = { draft: null, rejectedReasons: [] }
+export const EMPTY_STATE: TurnState = { written: [] }
 
 // ---------- API modulu ----------
 
@@ -63,22 +64,55 @@ export const TurnRequestSchema = z.object({
 })
 export type TurnRequest = z.infer<typeof TurnRequestSchema>
 
-/** POST /scenes/:scene/accept */
-export const AcceptRequestSchema = z.object({ runId: z.string().min(1) })
-export type AcceptRequest = z.infer<typeof AcceptRequestSchema>
+/** Odpověď `POST /scenes/:scene/turn`: repliky pro vložení do scény */
+export interface TurnResponse {
+  runId: string
+  entries: TurnEntry[]
+}
 
-/** POST /scenes/:scene/reject */
-export const RejectRequestSchema = z.object({
+/** POST /scenes/:scene/written – klient vložil repliky tahu do scény a hlásí jejich id */
+export const WrittenRequestSchema = z.object({
   runId: z.string().min(1),
-  /** Proč hráč návrh odmítl; prázdný = bez důvodu */
-  reason: z.string().trim().max(REASON_MAX_LENGTH).default(''),
+  entryIds: z.array(z.string().min(1)).min(1),
 })
-export type RejectRequest = z.infer<typeof RejectRequestSchema>
+export type WrittenRequest = z.infer<typeof WrittenRequestSchema>
+
+/** POST /scenes/:scene/regenerate – napsat jednu repliku tahu znovu */
+export const RegenerateRequestSchema = z.object({
+  entryId: z.string().min(1),
+  /** Jak repliku přepsat; prázdný = jen jinak */
+  instruction: z.string().trim().max(INSTRUCTION_MAX_LENGTH).default(''),
+})
+export type RegenerateRequest = z.infer<typeof RegenerateRequestSchema>
+
+/** Odpověď `POST /scenes/:scene/regenerate`: nový text repliky (do scény ho dá klient) */
+export interface RegenerateResponse {
+  runId: string
+  text: string
+}
+
+/** POST /scenes/:scene/ai-characters – označí postavy scény jako hrané AI (k dosavadním) */
+export const AiCharactersRequestSchema = z.object({
+  /** Celá jména postav scény */
+  characters: z.array(z.string().trim().min(1)).min(1),
+})
+export type AiCharactersRequest = z.infer<typeof AiCharactersRequestSchema>
+
+/** Odpověď `POST /scenes/:scene/ai-characters`: všechny postavy scény hrané AI po změně */
+export interface AiCharactersResponse {
+  aiCharacters: string[]
+}
 
 // ---------- Záznamy ----------
 
-/** Výstup běhu tahu (`GenerationRun.output`) */
-export const TurnOutputSchema = z.object({ entries: z.array(DraftEntrySchema) })
+/** Výstup běhu tahu i přegenerování (`GenerationRun.output`) */
+export const TurnOutputSchema = z.object({ entries: z.array(TurnEntrySchema) })
 export type TurnOutput = z.infer<typeof TurnOutputSchema>
+
+/** Vstup běhu (`GenerationRun.input`); u přegenerování navíc `regenerate` */
+export const TurnRunInputSchema = z.object({
+  /** Pokyn tahu (u přegenerování pokyn původního tahu) */
+  prompt: z.string().default(''),
+})
 
 export const NO_NARRATOR_MESSAGE = 'Scéna nemá vypravěče – vyber ho v pásu kampaně.'

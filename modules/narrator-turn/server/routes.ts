@@ -1,39 +1,48 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { AcceptRequestSchema, RejectRequestSchema, TurnRequestSchema, type TurnState } from '../shared/index.js'
+import {
+  AiCharactersRequestSchema,
+  RegenerateRequestSchema,
+  TurnRequestSchema,
+  WrittenRequestSchema,
+  type AiCharactersResponse,
+  type RegenerateResponse,
+  type TurnResponse,
+  type TurnState,
+} from '../shared/index.js'
 import type { TurnService } from './service.js'
 
 const SceneParams = z.object({ game: z.string().min(1), scene: z.string().min(1) })
 
 /** Routy modulu; prefix `/api/games/:game/modules/narrator-turn` doplní host */
 export function registerRoutes(app: FastifyInstance, service: TurnService): void {
-  /** Stav scény: rozpracovaný návrh a důvody odmítnutí */
+  /** Stav scény: repliky napsané tahem */
   app.get('/scenes/:scene', async (request): Promise<TurnState> => {
     const { game, scene } = SceneParams.parse(request.params)
     return service.state(game, scene)
   })
 
-  /** Vygeneruje tah (volitelně s jednorázovým pokynem) a uloží ho jako návrh */
-  app.post('/scenes/:scene/turn', async (request): Promise<TurnState> => {
+  /** Vygeneruje tah (volitelně s jednorázovým pokynem); do scény ho vloží klient */
+  app.post('/scenes/:scene/turn', async (request): Promise<TurnResponse> => {
     const { game, scene } = SceneParams.parse(request.params)
     return service.turn(game, scene, TurnRequestSchema.parse(request.body ?? {}))
   })
 
-  /** Návrh přijat (repliky vložil klient do scény) */
-  app.post('/scenes/:scene/accept', async (request): Promise<TurnState> => {
+  /** Klient vložil repliky tahu do scény – id replik, které půjde přegenerovat */
+  app.post('/scenes/:scene/written', async (request): Promise<TurnState> => {
     const { game, scene } = SceneParams.parse(request.params)
-    return service.accept(game, scene, AcceptRequestSchema.parse(request.body ?? {}).runId)
+    return service.written(game, scene, WrittenRequestSchema.parse(request.body ?? {}))
   })
 
-  /** Návrh odmítnut, volitelně s důvodem pro další běh */
-  app.post('/scenes/:scene/reject', async (request): Promise<TurnState> => {
+  /** Napíše znovu jednu repliku tahu podle pokynu hráče; do scény ji dá klient */
+  app.post('/scenes/:scene/regenerate', async (request): Promise<RegenerateResponse> => {
     const { game, scene } = SceneParams.parse(request.params)
-    return service.reject(game, scene, RejectRequestSchema.parse(request.body ?? {}))
+    return service.regenerate(game, scene, RegenerateRequestSchema.parse(request.body ?? {}))
   })
 
-  /** Zapomene důvody odmítnutí */
-  app.delete('/scenes/:scene/reasons', async (request): Promise<TurnState> => {
+  /** Označí postavy scény jako hrané AI (z upozornění „scéna nemá postavu hranou AI“) */
+  app.post('/scenes/:scene/ai-characters', async (request): Promise<AiCharactersResponse> => {
     const { game, scene } = SceneParams.parse(request.params)
-    return service.clearReasons(game, scene)
+    return service.addAiCharacters(game, scene, AiCharactersRequestSchema.parse(request.body ?? {}).characters)
   })
 }

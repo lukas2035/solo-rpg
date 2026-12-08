@@ -204,7 +204,8 @@ Entity {
 ### 4.1 Zásady
 - **AI dělá jednu konkrétní věc na výslovný pokyn hráče** (napiš pokračování scény, shrň scénu, oprav text, připrav
   prompt obrázku). Jádro neobsahuje nic, co by „vedlo kampaň“.
-- **AI nikdy nezapisuje přímo.** Výstup je návrh, který hráč přijme, upraví nebo odmítne.
+- **AI nikdy nezapisuje přímo.** Výstup je návrh, který hráč přijme, upraví nebo odmítne. Výjimka: modul „Tah
+  vypravěče“ vkládá tah rovnou do scény; hráč ho upraví, smaže nebo přegeneruje (rozhodl Lukáš).
 - **Stav kampaně vlastní hráč.** AI smí nanejvýš navrhnout (např. návrhy questů po shrnutí scény), nic neaplikuje sama.
 - Vše širší nebo experimentální patří do **modulu**, ne do jádra.
 
