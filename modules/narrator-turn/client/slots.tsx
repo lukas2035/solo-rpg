@@ -1,8 +1,8 @@
 import { useState, type KeyboardEvent } from 'react'
 import type { SlotProps } from '@solo-rpg/module-sdk/client'
-import { inputClass } from '@solo-rpg/module-sdk/ui'
+import { inputBarButtonClass, inputClass } from '@solo-rpg/module-sdk/ui'
 import { PROMPT_MAX_LENGTH } from '../shared/index.js'
-import { buttonClass, primaryButtonClass, toolbarButtonClass } from './labels.js'
+import { buttonClass, primaryButtonClass } from './labels.js'
 import { useTurn } from './turnContext.js'
 
 /** Slot `scene.inputToolbar`: Tah vypravěče a Tah s pokynem */
@@ -16,7 +16,7 @@ export function TurnToolbar({ sceneId }: SlotProps['scene.inputToolbar']) {
         onClick={() => void turn.run()}
         disabled={turn.busy}
         title="Tah vypravěče: AI odehraje další krok scény za vypravěče a postavy hrané AI (nebo Enter v prázdném políčku, pokud scéna nemá zapnutého vestavěného AI vypravěče)"
-        className={`${toolbarButtonClass} ${turn.busy ? 'animate-pulse' : ''}`}
+        className={`${inputBarButtonClass} ${turn.busy ? 'animate-pulse' : ''}`}
       >
         🗣️ {turn.busy ? 'Píše…' : 'Tah vypravěče'}
       </button>
@@ -25,7 +25,7 @@ export function TurnToolbar({ sceneId }: SlotProps['scene.inputToolbar']) {
         onClick={() => turn.setPromptOpen(!turn.promptOpen)}
         disabled={turn.busy}
         title="Tah vypravěče podle jednorázového pokynu (co se má v tomto kroku stát)"
-        className={`${toolbarButtonClass} ${turn.promptOpen ? 'bg-[var(--accent)]/20' : ''}`}
+        className={`${inputBarButtonClass} ${turn.promptOpen ? 'bg-[var(--accent)]/20' : ''}`}
       >
         ✍️ Tah s pokynem
       </button>

@@ -1,5 +1,6 @@
 ﻿import { useEffect, useRef, useState } from 'react'
 import { ALTGR_CLEANUP_WINDOW_MS, stripDeadKey } from '../utils/deadKeys'
+import { InputBarToggle } from '@solo-rpg/module-sdk/ui'
 import ModuleSlot from '../moduleHost/ModuleSlot'
 
 interface Character {
@@ -201,8 +202,107 @@ export default function InputArea({ sceneId, characters, showShortcutNumbers, on
         : 'bg-black/70 text-gray-400 border-2 border-[#aa3bff]/40 hover:border-[#aa3bff]/70'
     }`
 
+  const aiButtonClass =
+    'px-2.5 py-1 rounded-md text-xs font-bold whitespace-nowrap cursor-pointer transition-all bg-black/70 text-cyan-300 border border-cyan-500/60 hover:border-cyan-400 hover:bg-cyan-950/60 disabled:cursor-wait'
+  const iconButtonClass = 'text-sm cursor-pointer hover:scale-110 transition-transform'
+
   return (
-    <div className="flex-shrink-0 border-t-2 border-[#aa3bff]/50 bg-black/90 p-4 flex flex-col gap-3">
+    <div className="flex-shrink-0 border-t-2 border-[#aa3bff]/50 bg-black/90 px-4 pt-3 pb-4 flex flex-col gap-2.5">
+      {/* Horní řádek: vlevo akce (AI, moduly), vpravo přepínače a ikonky */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {hasNarrator && onGenerateAi && (
+            <button
+              type="button"
+              onClick={onGenerateAi}
+              disabled={aiBusy}
+              title={aiBusy ? `${narratorName} píše…` : `Nechat AI (${narratorName}) napsat další text do scény (nebo Enter v prázdném políčku)`}
+              className={`${aiButtonClass} ${aiBusy ? 'animate-pulse border-cyan-400' : ''}`}
+            >
+              🤖 {aiBusy ? 'Píše…' : 'AI pokračuje'}
+            </button>
+          )}
+          {hasNarrator && onGenerateAi && onPromptAi && (
+            <button
+              type="button"
+              onClick={onPromptAi}
+              disabled={aiBusy}
+              title={`Zadat jednorázový pokyn, podle kterého má AI (${narratorName}) napsat další text`}
+              className={`${aiButtonClass} disabled:opacity-60`}
+            >
+              ✍️ Zadat prompt
+            </button>
+          )}
+          {sceneId && <ModuleSlot name="scene.inputToolbar" sceneId={sceneId} />}
+        </div>
+
+        <div className="ml-auto flex items-center gap-3">
+          {sceneId && <ModuleSlot name="scene.inputOptions" sceneId={sceneId} />}
+          {onCorrectScene && (
+            <button
+              type="button"
+              onClick={onCorrectScene}
+              disabled={correctionBusy}
+              title="Korekce celé scény: AI opraví text podle druhu korekce v ⚙️ Nastavení kampaně – jazyk, případně i narativní konzistenci (opravy se rovnou uloží)"
+              className={`${iconButtonClass} disabled:cursor-wait disabled:hover:scale-100 ${correctionBusy ? 'animate-pulse' : ''}`}
+            >
+              🩹
+            </button>
+          )}
+          {onToggleInteractive && (
+            <button
+              type="button"
+              onClick={onToggleInteractive}
+              title={interactive ? 'Ukončit interaktivní pohled' : 'Interaktivní pohled: obrázek pozadí celý vlevo, scéna v úzkém sloupci vpravo'}
+              className={`${iconButtonClass} rounded-md px-1 ${interactive ? 'bg-cyan-500/30 ring-1 ring-cyan-400' : ''}`}
+            >
+              📺
+            </button>
+          )}
+          {onOpenBackground && (
+            <button
+              type="button"
+              onClick={onOpenBackground}
+              title="Pozadí scény: obrázek ze souboru, z URL nebo z knihovny obrázků kampaně"
+              className={iconButtonClass}
+            >
+              🖼
+            </button>
+          )}
+          {onInsertBackground && (
+            <button
+              type="button"
+              onClick={onInsertBackground}
+              title="Vložit změnu pozadí: od tohoto místa scény dál bude na pozadí jiný obrázek"
+              className={iconButtonClass}
+            >
+              🎞️
+            </button>
+          )}
+          <InputBarToggle
+            icon="🌙"
+            title="Ztmavit obrázek na pozadí (platí pro tuto scénu, nová scéna ho převezme)"
+            checked={darkBackground}
+            disabled={!onDarkBackgroundChange}
+            onChange={checked => onDarkBackgroundChange?.(checked)}
+          />
+          <InputBarToggle
+            icon="📝"
+            title="Víceřádkový markdown mód (zapnutí: Ctrl+Enter, odeslání pak Ctrl+Enter)"
+            checked={multilineMode}
+            disabled={multilineLocked}
+            onChange={handleMultilineToggle}
+          />
+          <InputBarToggle
+            icon="💬"
+            title="Režim přímé řeči – automatické uvozovky"
+            checked={quoteMode}
+            onChange={handleQuoteModeToggle}
+          />
+        </div>
+      </div>
+
+      {/* Postavy a vypravěč – za koho se píše */}
       <div className="flex gap-2 overflow-x-auto pb-1">
         {characters.map((char, index) => (
           <button
@@ -233,114 +333,7 @@ export default function InputArea({ sceneId, characters, showShortcutNumbers, on
             Zadat vypravěče
           </button>
         )}
-        {hasNarrator && onGenerateAi && (
-          <button
-            type="button"
-            onClick={onGenerateAi}
-            disabled={aiBusy}
-            title={aiBusy ? `${narratorName} píše…` : `Nechat AI (${narratorName}) napsat další text do scény (nebo Enter v prázdném políčku)`}
-            className={`px-3 py-2 rounded-lg text-sm font-bold whitespace-nowrap cursor-pointer transition-all bg-black/70 text-cyan-300 border-2 border-cyan-500/60 hover:border-cyan-400 hover:bg-cyan-950/60 disabled:cursor-wait ${
-              aiBusy ? 'animate-pulse border-cyan-400' : ''
-            }`}
-          >
-            🤖 {aiBusy ? 'Píše…' : 'AI pokračuje'}
-          </button>
-        )}
-        {hasNarrator && onGenerateAi && onPromptAi && (
-          <button
-            type="button"
-            onClick={onPromptAi}
-            disabled={aiBusy}
-            title={`Zadat jednorázový pokyn, podle kterého má AI (${narratorName}) napsat další text`}
-            className="px-3 py-2 rounded-lg text-sm font-bold whitespace-nowrap cursor-pointer transition-all bg-black/70 text-cyan-300 border-2 border-cyan-500/60 hover:border-cyan-400 hover:bg-cyan-950/60 disabled:cursor-wait disabled:opacity-60"
-          >
-            ✍️ Zadat prompt
-          </button>
-        )}
-        {sceneId && <ModuleSlot name="scene.inputToolbar" sceneId={sceneId} />}
-
-        <div className="ml-auto flex items-center gap-3 flex-shrink-0">
-          {onCorrectScene && (
-            <button
-              type="button"
-              onClick={onCorrectScene}
-              disabled={correctionBusy}
-              title="Korekce celé scény: AI opraví text podle druhu korekce v ⚙️ Nastavení kampaně – jazyk, případně i narativní konzistenci (opravy se rovnou uloží)"
-              className={`text-sm cursor-pointer hover:scale-110 transition-transform disabled:cursor-wait disabled:hover:scale-100 ${correctionBusy ? 'animate-pulse' : ''}`}
-            >
-              🩹
-            </button>
-          )}
-          {onToggleInteractive && (
-            <button
-              type="button"
-              onClick={onToggleInteractive}
-              title={interactive ? 'Ukončit interaktivní pohled' : 'Interaktivní pohled: obrázek pozadí celý vlevo, scéna v úzkém sloupci vpravo'}
-              className={`text-sm cursor-pointer hover:scale-110 transition-transform rounded-md px-1 ${interactive ? 'bg-cyan-500/30 ring-1 ring-cyan-400' : ''}`}
-            >
-              📺
-            </button>
-          )}
-          {onOpenBackground && (
-            <button
-              type="button"
-              onClick={onOpenBackground}
-              title="Pozadí scény: obrázek ze souboru, z URL nebo z knihovny obrázků kampaně"
-              className="text-sm cursor-pointer hover:scale-110 transition-transform"
-            >
-              🖼
-            </button>
-          )}
-          {onInsertBackground && (
-            <button
-              type="button"
-              onClick={onInsertBackground}
-              title="Vložit změnu pozadí: od tohoto místa scény dál bude na pozadí jiný obrázek"
-              className="text-sm cursor-pointer hover:scale-110 transition-transform"
-            >
-              🎞️
-            </button>
-          )}
-          <label
-            title="Ztmavit obrázek na pozadí (platí pro tuto scénu, nová scéna ho převezme)"
-            className={`flex items-center gap-1 text-[#aa3bff] ${onDarkBackgroundChange ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'}`}
-          >
-            <span className="text-sm select-none">🌙</span>
-            <input
-              type="checkbox"
-              checked={darkBackground}
-              disabled={!onDarkBackgroundChange}
-              onChange={(e) => onDarkBackgroundChange?.(e.target.checked)}
-              className="w-4 h-4 accent-[#aa3bff] cursor-pointer"
-            />
-          </label>
-          <label
-            title="Víceřádkový markdown mód (zapnutí: Ctrl+Enter, odeslání pak Ctrl+Enter)"
-            className={`flex items-center gap-1 text-[#aa3bff] ${multilineLocked ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}
-          >
-            <span className="text-sm select-none">📝</span>
-            <input
-              type="checkbox"
-              checked={multilineMode}
-              disabled={multilineLocked}
-              onChange={handleMultilineToggle}
-              className={`w-4 h-4 accent-[#aa3bff] ${multilineLocked ? 'cursor-not-allowed' : 'cursor-pointer'}`}
-            />
-          </label>
-          <label
-            title="Režim přímé řeči – automatické uvozovky"
-            className="flex items-center gap-1 cursor-pointer text-[#aa3bff]"
-          >
-            <span className="text-sm select-none">💬</span>
-            <input
-              type="checkbox"
-              checked={quoteMode}
-              onChange={(e) => handleQuoteModeToggle(e.target.checked)}
-              className="w-4 h-4 accent-[#aa3bff] cursor-pointer"
-            />
-          </label>
         </div>
-      </div>
 
       <form onSubmit={handleSubmit} className="flex gap-3">
         <textarea

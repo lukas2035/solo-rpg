@@ -89,7 +89,7 @@ packages/
       index.ts                 izomorfní část: ModuleManifest, defineManifest, ModuleDataSpec, stav modulů (Zod), id slotů
       server.ts                ServerModule, ModuleServerContext, NarratorHooks, StorageProvider (interface) + chybové třídy
       client.tsx               ClientModule, sloty a jejich props, hooky (useCampaign, useModule, …), ModuleSlot
-      ui/                      sdílené UI prvky: FloatingWindow, NestedDialog, ChipGroup, inputClass, ToolbarButton
+      ui/                      sdílené UI prvky: FloatingWindow, NestedDialog, ChipGroup, inputClass, ToolbarButton, InputBar…
 modules/                       workspace @solo-rpg/modules (jeden package.json pro všechny moduly)
   package.json
   manifests.ts                 export const MODULE_MANIFESTS = [...]            ← agregace (izomorfní)
@@ -579,7 +579,8 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
 | Slot | Kde | Props | K čemu |
 |---|---|---|---|
 | `campaign.toolbar` | `CharacterBar` – pás tlačítek kampaně | – (`Record<never, never>`) | rychlá akce modulu v pásu kampaně (např. otevření jeho panelu) |
-| `scene.inputToolbar` | `InputArea` – tlačítka u psaní hrané scény (jen když je otevřená scéna) | `{ sceneId }` | akce nad aktuální scénou (dnes 🎬 Režie) |
+| `scene.inputToolbar` | `InputArea` – horní řádek u psaní hrané scény, vlevo (jen když je otevřená scéna) | `{ sceneId }` | akce nad aktuální scénou (🎬 Režie, Tah vypravěče, 🔊 Hromadně); tlačítka s textem stylem `inputBarButtonClass` |
+| `scene.inputOptions` | `InputArea` – horní řádek u psaní hrané scény, vpravo před ikonkami jádra | `{ sceneId }` | přepínače a ikonky modulu (▶️ značky namluvených replik); přepínač přes `InputBarToggle` |
 | `scene.dock` | `StoryEditor` – nad vstupem hrané scény, kde je dnes `DirectorPanel` | `{ sceneId }` | panel modulu ukotvený ke scéně |
 | `scene.entryActions` | `StoryPanel` – u každé repliky hrané scény, vpravo nahoře na textu vedle 🤖 AI; vidět jen u repliky rozkliknuté k editaci, aby tlačítka nerušila čtení (ne u pokynů pro AI, změn pozadí a čekajícího návrhu); klik na akci editaci neukončí | `{ sceneId, entryId }` | akce modulu nad jednou replikou (🔁 Přegenerovat u `narrator-turn`, 🔊 Namluvit u `entry-voice`) |
 | `scene.entryBadges` | `StoryPanel` – u každé repliky hrané scény, vpravo nahoře na textu (za akcemi a 🤖 AI); vidět pořád (ne u pokynů pro AI, změn pozadí a čekajícího návrhu); klik na značku repliku nerozklikne ani neukončí editaci | `{ sceneId, entryId }` | malá trvalá značka stavu repliky (▶️ namluveno u `entry-voice`) – drobná, ať neruší čtení |
@@ -589,7 +590,8 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
 | `sidePanel.tab` *(zatím nevloženo)* | `SidePanel` – záložky Nitě / Frakce / … | – | vlastní záložka modulu |
 
 - Tlačítka: SDK dodá `ToolbarButton` (ikona, title, aktivní stav, tečka „něco čeká“) ve stylu stávajících tlačítek, aby
-  moduly vypadaly jako aplikace. Styl = Tailwind + CSS proměnné aplikace (`var(--accent)`).
+  moduly vypadaly jako aplikace. Styl = Tailwind + CSS proměnné aplikace (`var(--accent)`). Pro horní řádek u psaní
+  scény dodá `inputBarButtonClass` (menší tlačítko s textem) a `InputBarToggle` (ikona + zaškrtávátko).
 - **Sloty ve formulářích** dostanou `form: { onSubmit(fn: (entityId: string) => Promise<void>): () => void }`
   (vrací odhlášení; v komponentě stačí `useFormSubmit(form, fn)`). Sekce modulu
   si drží rozpracovanou hodnotu sama a uloží ji (typicky `useModuleData().save`), až když hráč formulář jádra potvrdí –

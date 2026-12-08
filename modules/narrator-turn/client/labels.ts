@@ -22,6 +22,3 @@ export const buttonClass =
 export const primaryButtonClass =
   'px-4 py-1.5 rounded-lg bg-[var(--accent)] text-white font-semibold hover:opacity-80 transition-opacity disabled:opacity-40 cursor-pointer disabled:cursor-default'
 
-/** Tlačítka u vstupu scény – vzhledem jako tlačítka vypravěče jádra, barvou modulu */
-export const toolbarButtonClass =
-  'px-3 py-2 rounded-lg text-sm font-bold whitespace-nowrap cursor-pointer transition-all bg-black/70 text-[var(--accent)] border-2 border-[var(--accent)]/60 hover:border-[var(--accent)] disabled:cursor-wait disabled:opacity-60'

@@ -23,8 +23,10 @@ import type { FloatingBox } from './ui/FloatingWindow.js'
 export type SlotId =
   /** `CharacterBar` – pás tlačítek kampaně; rychlá akce modulu. Props: žádné */
   | 'campaign.toolbar'
-  /** `InputArea` – tlačítka u psaní hrané scény; akce nad aktuální scénou. Props: `{ sceneId }` */
+  /** `InputArea` – horní řádek u psaní hrané scény, vlevo; akce nad aktuální scénou. Props: `{ sceneId }` */
   | 'scene.inputToolbar'
+  /** `InputArea` – horní řádek u psaní hrané scény, vpravo; přepínače a ikonky. Props: `{ sceneId }` */
+  | 'scene.inputOptions'
   /** `StoryEditor` – nad vstupem hrané scény; panel ukotvený ke scéně. Props: `{ sceneId }` */
   | 'scene.dock'
   /** `StoryPanel` – akce u jedné repliky hrané scény (vidět po rozkliknutí repliky). Props: `{ sceneId, entryId }` */
@@ -49,6 +51,7 @@ export interface ModuleForm {
 interface SlotPropsBySlot {
   'campaign.toolbar': Record<never, never>
   'scene.inputToolbar': { sceneId: string }
+  'scene.inputOptions': { sceneId: string }
   'scene.dock': { sceneId: string }
   /** `entryId` = id repliky (`StoryEntry.id`); pokyny pro AI a změny pozadí slot nemají */
   'scene.entryActions': { sceneId: string; entryId: string }

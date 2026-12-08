@@ -1,4 +1,5 @@
 import { useAssetUrl, type SlotProps } from '@solo-rpg/module-sdk/client'
+import { InputBarToggle, inputBarButtonClass } from '@solo-rpg/module-sdk/ui'
 import { useVoice } from './voiceContext.js'
 
 const actionClass =
@@ -57,41 +58,39 @@ function PlayButton({ entryId, assetRef, className, compact, stale }: { entryId:
   )
 }
 
-const toolbarButtonClass =
-  'px-3 py-2 rounded-lg text-sm font-bold whitespace-nowrap cursor-pointer transition-all bg-black/70 text-[var(--accent)] border-2 border-[var(--accent)]/60 hover:border-[var(--accent)] disabled:cursor-wait disabled:opacity-60'
 const panelButtonClass =
   'px-3 py-1.5 rounded-lg border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors disabled:opacity-40 disabled:hover:border-[var(--accent)]/40 cursor-pointer disabled:cursor-default'
 const primaryButtonClass =
   'px-4 py-1.5 rounded-lg bg-[var(--accent)] text-white font-semibold hover:opacity-80 transition-opacity disabled:opacity-40 cursor-pointer disabled:cursor-default'
 
-/**
- * Slot `scene.inputToolbar`: 🔊 Hromadně (otevře / zavře panel hromadného namlouvání) a zaškrtávátko „ukazovat značky
- * namluvených replik“ – to platí pro celou kampaň
- */
+/** Slot `scene.inputToolbar`: 🔊 Hromadně – otevře / zavře panel hromadného namlouvání */
 export function VoiceToolbar({ sceneId }: SlotProps['scene.inputToolbar']) {
   const voice = useVoice()
   if (voice.sceneId !== sceneId) return null
   const open = !!voice.bulk
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => (open ? voice.closeBulk() : voice.openBulk())}
-        title="Hromadné namlouvání: vyber kliknutím repliky scény a namluv je najednou"
-        className={`${toolbarButtonClass} ${open ? 'bg-[var(--accent)]/20' : ''}`}
-      >
-        🔊 Hromadně
-      </button>
-      <label title="Ukazovat u namluvených replik značku ▶️ (platí pro celou kampaň)" className="flex items-center gap-1 text-[var(--accent)] cursor-pointer">
-        <span className="text-sm select-none">▶️</span>
-        <input
-          type="checkbox"
-          checked={voice.settings.showBadges}
-          onChange={e => void voice.setShowBadges(e.target.checked)}
-          className="w-4 h-4 accent-[var(--accent)] cursor-pointer"
-        />
-      </label>
-    </>
+    <button
+      type="button"
+      onClick={() => (open ? voice.closeBulk() : voice.openBulk())}
+      title="Hromadné namlouvání: vyber kliknutím repliky scény a namluv je najednou"
+      className={`${inputBarButtonClass} ${open ? 'bg-[var(--accent)]/20' : ''}`}
+    >
+      🔊 Hromadně
+    </button>
+  )
+}
+
+/** Slot `scene.inputOptions`: zaškrtávátko „ukazovat značky namluvených replik“ – platí pro celou kampaň */
+export function VoiceOptions({ sceneId }: SlotProps['scene.inputOptions']) {
+  const voice = useVoice()
+  if (voice.sceneId !== sceneId) return null
+  return (
+    <InputBarToggle
+      icon="▶️"
+      title="Ukazovat u namluvených replik značku ▶️ (platí pro celou kampaň)"
+      checked={voice.settings.showBadges}
+      onChange={checked => void voice.setShowBadges(checked)}
+    />
   )
 }
 
