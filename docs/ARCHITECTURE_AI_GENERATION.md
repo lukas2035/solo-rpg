@@ -6,8 +6,8 @@ Výstup rozhovoru Lukáš ↔ Copilot (Claude Fable 5.2) ze 7. 12. 2026. Psáno 
 v `docs/TASK_AI_GENERATION_PHASE1.md`.
 
 Stav: **jádro je v kódu** (fáze 1 – server, fáze 2 – klient; `docs/TASK_AI_GENERATION_PHASE1.md`), z modulů §9 jsou
-hotové `scene-opening` (fáze 3) a `random-table` (fáze 4). Upřesnění z implementace jsou u příslušných oddílů (§4.2,
-§8.5, §9.1, §9.2). Co je
+hotové `scene-opening` (fáze 3), `random-table` (fáze 4) a `narrator-turn` (fáze 5). Upřesnění z implementace jsou
+u příslušných oddílů (§4.2, §8.5, §9.1, §9.2, §9.3). Co je
 v textu označené „neověřeno“, je potřeba při implementaci ověřit.
 
 ---
@@ -750,6 +750,27 @@ Upřesnění z implementace (fáze 4; modul `modules/random-table/`, podrobnosti
   tohoto. Jádro žádnou „roli pokračování“ nezná a nic nevynucuje – zapnout oba najednou je hráčova volba.
 - **Záměrně chybí oproti vestavěnému vypravěči (v1):** záznamy `kind: 'prompt'` ve scéně (pokyn je v záznamu běhu),
   režimy schvalování `inline` / `auto`, přijetí po částech. Doplní se, jen když budou při hraní chybět.
+
+Upřesnění z implementace (fáze 5; modul `modules/narrator-turn/`, podrobnosti v jeho `README.md`):
+- **Routy:** `turn` (vygeneruje a uloží návrh, předchozí přepíše – tak funguje i „Znovu“), `accept`, `reject`,
+  `DELETE reasons` a `GET` stavu. Repliky do scény vkládá klient (`insertIntoScene`) **před** voláním `accept`; když
+  vložení selže, návrh zůstane. `accept` s jiným `runId` nic nezmění (opakování je neškodné), `reject` s jiným
+  `runId` → 400.
+- **Návrh v `ctx.data`** drží repliky tak, jak je vrátila AI; úpravy textu a mluvčích drží jen klient do přijetí.
+  Důvod odmítnutí je volitelný (prázdný se neuloží), přijetí důvody maže – stejně jako u vestavěného vypravěče.
+- **Enter v prázdném políčku:** má‑li scéna zapnutého vestavěného 🤖, má přednost on (jádro, §8.4). Při
+  rozpracovaném návrhu Enter nic negeneruje, jen připomene návrh.
+- **Zpráva pro AI** má strukturu vestavěného vypravěče (jméno vypravěče, postavy hráče / hrané AI, scéna, přepis,
+  důvody odmítnutí, pokyn hráče) plus bloky jádra (zadání kampaně a scény, kontext, paměť). Lokace jde s popisem, bez
+  tajemství. Přepis se ořezává od nejstarších na 8000 tokenů (konstanta – stejná jako výchozí `AI_TRANSCRIPT_TOKENS`;
+  konfiguraci jádra modul nevidí).
+- **Pravidla** (nastavení „posílat pravidla hry“) = vlastní kopie `rules-prompt.md` + pravidla kampaně; výchozí
+  vypnuto. **Délka** (krátká / střední / delší, výchozí střední) určuje pokyn v úkolu i `maxTokens`.
+- **Parsování:** `parseSpeakerLines` s `unknownSpeaker: 'narrator'`; aliasy vypravěče = název vypravěče kampaně
+  a dřívější vypravěči scény (`previousNarratorNames`, kopie z jádra). Prázdný výsledek → `rejected`.
+- **Jazyková korekce** vestavěného vypravěče modul nemá.
+- `characterBlock` a sestavení scény jsou třetí kopií (jádro, `scene-opening`, `narrator-turn`) – kandidát na přesun
+  do `module-sdk`.
 
 ### 9.4 `context-notes` – „Kontext podle poznámkových listů“ (výhled, první builder)
 Vezme scény, které mají s aktuální scénou společný aspoň jeden připnutý poznámkový list (`SceneMeta.notes`) a jsou
