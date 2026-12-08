@@ -1,5 +1,5 @@
 import { Node, mergeAttributes, ReactNodeViewRenderer } from '@tiptap/react'
-import { PROSE_AUDIO_NODE, parseProseAudioMarkdown, proseAudioAttrs, proseAudioToMarkdown, type ProseAudioAttrs, type ProseNode } from '@solo-rpg/shared'
+import { PROSE_AUDIO_NODE, parseProseAudioMarkdown, proseAudioAttrs, proseAudioToMarkdown, soundKindOf, type ProseAudioAttrs, type ProseNode } from '@solo-rpg/shared'
 import ProseAudioView from '../components/ProseAudioView'
 
 /**
@@ -26,7 +26,7 @@ export const ProseAudio = Node.create({
       src: { default: null, parseHTML: el => el.getAttribute('data-src'), renderHTML: attrs => ({ 'data-src': attrs.src }) },
       kind: {
         default: 'narration',
-        parseHTML: el => (el.getAttribute('data-kind') === 'ambient' ? 'ambient' : 'narration'),
+        parseHTML: el => soundKindOf(el.getAttribute('data-kind')),
         renderHTML: attrs => ({ 'data-kind': attrs.kind }),
       },
       title: { default: '', parseHTML: el => el.getAttribute('data-title') ?? '', renderHTML: attrs => ({ 'data-title': attrs.title }) },

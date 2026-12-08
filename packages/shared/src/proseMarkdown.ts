@@ -1,4 +1,4 @@
-import { PROSE_AUDIO_NODE, proseAudioAttrs, type ProseAudioAttrs, type ProseDoc, type ProseNode } from './index'
+import { PROSE_AUDIO_NODE, proseAudioAttrs, soundKindOf, type ProseAudioAttrs, type ProseDoc, type ProseNode } from './index'
 
 /**
  * Převod dokumentu prózy (TipTap/ProseMirror JSON) na markdown – export do Obsidianu (BE), textový export hry
@@ -34,7 +34,7 @@ export function parseProseAudioMarkdown(line: string): ProseAudioAttrs | null {
   }
   let src = m[2]
   try { src = decodeURI(src) } catch { /* ponechat */ }
-  return { src, kind: attr('kind') === 'ambient' ? 'ambient' : 'narration', title: m[1].trim(), start: seconds(attr('start')), end: seconds(attr('end')) }
+  return { src, kind: soundKindOf(attr('kind')), title: m[1].trim(), start: seconds(attr('start')), end: seconds(attr('end')) }
 }
 
 /** `resolveImage` přemapuje `src` obrázku (ImageRef z DB) na cestu ve vaultu; vrací null = obrázek vynechat */

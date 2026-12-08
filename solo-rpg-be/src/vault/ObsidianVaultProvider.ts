@@ -998,13 +998,14 @@ export class ObsidianVaultProvider implements StorageProvider {
 
   async saveAsset(name: string, asset: AssetInput): Promise<string> {
     const dir = await this.requireGameDir(name)
-    const sound = asset.kind === 'narration' || asset.kind === 'ambient'
+    const sound = asset.kind === 'narration' || asset.kind === 'ambient' || asset.kind === 'music'
     const ext = sound ? audioExtension(asset.filename, asset.mimeType) : imageExtension(asset.filename, asset.mimeType)
     let relPath: string
 
     switch (asset.kind) {
       case 'narration':
-      case 'ambient': {
+      case 'ambient':
+      case 'music': {
         const original = safeFileName(path.basename(asset.filename, path.extname(asset.filename)), 'zvuk')
         relPath = await this.uniquePath(dir, SOUND_DIR, original, ext)
         break

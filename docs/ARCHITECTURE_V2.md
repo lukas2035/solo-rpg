@@ -143,7 +143,7 @@ scene_documents ( scene_id PK, game_id, doc jsonb, updated_at )  -- próza: text
     (ilustrace v textu, pozadí stránky prózy, obrázky = pozadí hraných scén):
     `GET/PUT/DELETE /api/games/:game/prose-images[/:asset]` (nahrazení přemapuje odkazy ve scénách i dokumentech, smazání je odstraní);
   v Obsidian vaultu není knihovna podporována. Do Obsidian vaultu se próza exportuje jednosměrně jako markdown (`vault/proseMarkdown.ts`).
-  Knihovna zvuků je per kampaň nad `assets` kind `narration`/`ambient` (soubory v `AssetStore` jako obrázky, ne v DB):
+  Knihovna zvuků je per kampaň nad `assets` kind `narration`/`ambient`/`music` (soubory v `AssetStore` jako obrázky, ne v DB):
     `GET/POST/PUT/PATCH/DELETE /api/games/:game/prose-sounds[/:asset]` (POST multipart `kind` + soubory, limit 300 MB; PATCH mění druh
     i u ikonek v textech, `name` přejmenuje jen zobrazovaný název v knihovně – `original_name`, soubor ani ikonky se nemění). Assety se servírují s podporou HTTP Range (přetáčení). V próze je zvuk blokový uzel `audio`
     (`ProseAudioAttrs`: src, kind, title, volitelný úsek start/end v sekundách), v markdownu `![🔊 název](cesta) <!-- sound kind="…" start="…" end="…" -->`;

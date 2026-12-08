@@ -3,7 +3,7 @@ import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react'
 import { proseAudioAttrs, type ProseAudioAttrs, type ProseNode } from '@solo-rpg/shared'
 import { assetUrl, useAssetVersion } from '../utils/api'
 import { formatTimeInput, parseTime, playSound, useAudioTracks } from '../utils/audioPlayer'
-import { ProseAudioContext, rangeLabel } from '../utils/proseAudio'
+import { ProseAudioContext, rangeLabel, SOUND_KIND_LABELS, SOUND_KIND_STYLES } from '../utils/proseAudio'
 
 export default function ProseAudioView({ node, updateAttributes, deleteNode, selected, editor }: NodeViewProps) {
   const { game } = useContext(ProseAudioContext)
@@ -12,7 +12,7 @@ export default function ProseAudioView({ node, updateAttributes, deleteNode, sel
   const audio = proseAudioAttrs(node.toJSON() as ProseNode)
   const url = audio ? assetUrl(game, audio.src, version) : null
   const [editing, setEditing] = useState(false)
-  const ambient = audio?.kind === 'ambient'
+  const kindLabel = audio ? SOUND_KIND_LABELS[audio.kind] : null
   const range = audio ? rangeLabel(audio.start, audio.end) : ''
   // Ikonka, jejíž zvuk je právě v přehrávači, svítí
   const inPlayer = !!url && tracks.some(t =>
@@ -30,15 +30,15 @@ export default function ProseAudioView({ node, updateAttributes, deleteNode, sel
           type="button"
           onClick={play}
           disabled={!url}
-          title={url
-            ? `${ambient ? 'Ambientní zvuk' : 'Namluvený příběh'}${range ? ` (${range})` : ''} – kliknutím přehrát`
+          title={url && kindLabel
+            ? `${kindLabel.label}${range ? ` (${range})` : ''} – kliknutím přehrát`
             : 'Zvuk chybí v knihovně'}
           className={`inline-flex items-center gap-1.5 max-w-[28rem] pl-2 pr-3 h-7 rounded-full border text-sm leading-none text-white shadow transition-colors disabled:opacity-50 ${
-            ambient ? 'bg-emerald-950/80 border-emerald-400/60 hover:bg-emerald-800/80' : 'bg-cyan-950/80 border-cyan-400/60 hover:bg-cyan-800/80'
+            SOUND_KIND_STYLES[audio?.kind ?? 'narration'].chip
           } ${selected || inPlayer ? 'ring-2 ring-[var(--accent)]' : ''}`}
         >
           <span aria-hidden>{inPlayer ? '🔉' : '🔊'}</span>
-          <span className="truncate">{audio?.title || (ambient ? 'Ambient' : 'Příběh')}</span>
+          <span className="truncate">{audio?.title || kindLabel?.label || 'Zvuk'}</span>
           {range && <span className="opacity-70 text-xs whitespace-nowrap">{range}</span>}
         </button>
         {editor.isEditable && (
@@ -108,7 +108,7 @@ function AudioEditPopover({ audio, onSave, onDelete, onClose }: {
       className="absolute left-0 top-full mt-1 z-30 w-80 p-3 rounded-lg bg-neutral-900 border border-white/15 shadow-xl text-white text-sm flex flex-col gap-2"
     >
       <div className="text-xs opacity-70">
-        {audio.kind === 'ambient' ? '🌧 Ambientní zvuk' : '🎙 Namluvený příběh'} · druh se mění v 🎧 knihovně zvuků
+        {SOUND_KIND_LABELS[audio.kind].icon} {SOUND_KIND_LABELS[audio.kind].label} · druh se mění v 🎧 knihovně zvuků
       </div>
       <label className="flex flex-col gap-1">
         <span className="text-xs opacity-70">Popisek</span>

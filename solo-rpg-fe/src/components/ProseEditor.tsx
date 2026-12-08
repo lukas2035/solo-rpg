@@ -1067,7 +1067,7 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
           🗂️ Knihovna
         </button>
         {soundsEnabled && (
-          <button type="button" title="Knihovna zvuků kampaně: nahrání (namluvený příběh / ambient), přehrání, nahrazení, mazání" onClick={() => setSoundLibrary('browse')} className={toolButton}>
+          <button type="button" title="Knihovna zvuků kampaně: nahrání (namluvený příběh / ambient / hudba), přehrání, nahrazení, mazání" onClick={() => setSoundLibrary('browse')} className={toolButton}>
             🎧 Zvuky
           </button>
         )}

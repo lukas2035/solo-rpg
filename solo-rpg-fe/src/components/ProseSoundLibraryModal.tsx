@@ -24,7 +24,7 @@ function formatSize(bytes: number): string {
 
 /**
  * Knihovna zvuků kampaně (soubory leží vedle obrázků v úložišti assetů, ne v DB). Při nahrání autor zvolí druh
- * (výchozí namluvený příběh, nebo ambientní zvuk); druh jde později změnit – přepíše se i u ikonek v textech.
+ * (výchozí namluvený příběh, ambientní zvuk nebo hudba); druh jde později změnit – přepíše se i u ikonek v textech.
  * Zvuk jde přehrát na zkoušku, vložit do textu, nahradit jiným souborem nebo smazat (s varováním, kde se používá).
  */
 export default function ProseSoundLibraryModal({ game, onSelect, onChanged, onClose }: ProseSoundLibraryModalProps) {

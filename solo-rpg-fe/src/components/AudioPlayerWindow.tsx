@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import FloatingWindow from './FloatingWindow'
 import { closePlayer, formatTime, removeTrack, updateTrack, useAudioTracks, type AudioTrack } from '../utils/audioPlayer'
+import { SOUND_KIND_LABELS, SOUND_KIND_STYLES } from '../utils/proseAudio'
 
 /**
  * Plovoucí přehrávač zvuků z prózy (výchozí poloha vlevo nahoře, jde přetáhnout a zvětšit). Každá stopa má
@@ -130,11 +131,11 @@ function TrackRow({ track }: { track: AudioTrack }) {
     }
   }
 
-  const ambient = track.kind === 'ambient'
+  const kindLabel = SOUND_KIND_LABELS[track.kind]
   const button = 'h-7 min-w-7 px-1.5 rounded-md text-sm hover:bg-white/15 disabled:opacity-40 transition-colors'
 
   return (
-    <div className={`rounded-lg border p-2 flex flex-col gap-1 ${ambient ? 'border-emerald-400/40 bg-emerald-950/40' : 'border-cyan-400/40 bg-cyan-950/40'}`}>
+    <div className={`rounded-lg border p-2 flex flex-col gap-1 ${SOUND_KIND_STYLES[track.kind].card}`}>
       <audio
         ref={audioRef}
         data-prose-audio-track
@@ -149,7 +150,7 @@ function TrackRow({ track }: { track: AudioTrack }) {
         onError={() => setError(true)}
       />
       <div className="flex items-center gap-2 text-sm">
-        <span title={ambient ? 'Ambientní zvuk' : 'Namluvený příběh'}>{ambient ? '🌧' : '🎙'}</span>
+        <span title={kindLabel.label}>{kindLabel.icon}</span>
         <span className="flex-1 min-w-0 truncate font-semibold" title={track.title}>{track.title}</span>
         {(track.start !== null || track.end !== null) && (
           <span className="text-xs opacity-60 whitespace-nowrap" title="Přehrává se jen tento úsek nahrávky">
@@ -173,7 +174,7 @@ function TrackRow({ track }: { track: AudioTrack }) {
               disabled={duration === null}
               onChange={e => seek(Number(e.target.value))}
               title="Posunout v nahrávce"
-              className={`flex-1 min-w-0 ${ambient ? 'accent-emerald-400' : 'accent-cyan-400'}`}
+              className={`flex-1 min-w-0 ${SOUND_KIND_STYLES[track.kind].accent}`}
             />
             <span className="text-xs tabular-nums opacity-60 w-12" title={track.end !== null ? 'Konec úseku' : 'Délka nahrávky'}>
               {duration === null ? '…' : formatTime(rangeEnd)}

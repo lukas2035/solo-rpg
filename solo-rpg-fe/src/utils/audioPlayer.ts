@@ -5,10 +5,11 @@ import type { SoundKind } from '@solo-rpg/shared'
  * Stav přehrávače zvuků z prózy (plovoucí okno). Drží se mimo React strom editoru, aby přehrávání přežilo
  * přepnutí scény i výměnu editoru; samotné <audio> prvky vlastní okno přehrávače (AudioPlayerWindow).
  *
- * Namluvený příběh hraje vždy jen jeden (nový vystřídá předchozí), ambientních zvuků může hrát víc naráz.
+ * Namluvený příběh a hudba hrají vždy jen jednou (nová stopa vystřídá předchozí téhož druhu), ambientních zvuků
+ * může hrát víc naráz.
  */
 export interface AudioTrack {
-  /** Namluvený příběh má vždy id `narration`; ambient = odkaz + úsek (jiný úsek téhož souboru je další stopa) */
+  /** Namluvený příběh má vždy id `narration`, hudba `music`; ambient = odkaz + úsek (jiný úsek téhož souboru je další stopa) */
   id: string
   url: string
   title: string
@@ -40,22 +41,28 @@ function set(next: AudioTrack[]): void {
   listeners.forEach(listener => listener())
 }
 
-/** Spustí zvuk z ikonky v textu (namluvený příběh nahradí ten předchozí, ambient přidá / spustí znovu) */
+/** Spustí zvuk z ikonky v textu (příběh / hudba nahradí předchozí stopu téhož druhu, ambient přidá / spustí znovu) */
 export function playSound(req: PlaySoundRequest): void {
   const file = req.url.replace(/\?.*$/, '')
-  const id = req.kind === 'narration' ? 'narration' : `ambient|${file}|${req.start ?? ''}|${req.end ?? ''}`
+  const id = req.kind === 'ambient' ? `ambient|${file}|${req.start ?? ''}|${req.end ?? ''}` : req.kind
   const existing = tracks.find(t => t.id === id)
   const same = !!existing && existing.url.replace(/\?.*$/, '') === file && existing.start === req.start && existing.end === req.end
   const track: AudioTrack = {
     id,
     ...req,
-    // Namluvený příběh výchozí bez opakování, ambient s opakováním; nastavení hlasitosti se drží
-    loop: same ? existing.loop : req.kind === 'ambient',
+    // Namluvený příběh výchozí bez opakování, hudba a ambient s opakováním; nastavení hlasitosti se drží
+    loop: same ? existing.loop : req.kind !== 'narration',
     volume: existing?.volume ?? 1,
     nonce: ++nonce,
   }
-  // Namluvený příběh vždy nahoře, ambienty pod ním v pořadí spuštění
-  set(existing ? tracks.map(t => (t.id === id ? track : t)) : req.kind === 'narration' ? [track, ...tracks] : [...tracks, track])
+  // Pořadí v přehrávači: namluvený příběh, hudba, ambienty v pořadí spuštění
+  const insert = (): AudioTrack[] => {
+    if (req.kind === 'narration') return [track, ...tracks]
+    if (req.kind === 'ambient') return [...tracks, track]
+    const at = tracks[0]?.kind === 'narration' ? 1 : 0
+    return [...tracks.slice(0, at), track, ...tracks.slice(at)]
+  }
+  set(existing ? tracks.map(t => (t.id === id ? track : t)) : insert())
 }
 
 export function updateTrack(id: string, patch: Partial<Pick<AudioTrack, 'loop' | 'volume'>>): void {

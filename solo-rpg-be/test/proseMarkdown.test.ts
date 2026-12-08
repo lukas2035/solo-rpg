@@ -70,4 +70,12 @@ describe('proseDocToMarkdown', () => {
     expect(parseProseAudioMarkdown('![obrázek](assets/a.png)')).toBeNull()
     expect(proseDocToMarkdown(doc, () => null)).toBe('')
   })
+
+  it('hudba si druh zachová, neznámý druh se načte jako namluvený příběh', () => {
+    const music = { src: 'assets/m.mp3', kind: 'music', title: 'Bitva', start: null, end: null } as const
+    const markdown = proseDocToMarkdown({ type: 'doc', content: [{ type: 'audio', attrs: music }] })
+    expect(markdown).toBe('![🔊 Bitva](assets/m.mp3) <!-- sound kind="music" -->\n')
+    expect(parseProseAudioMarkdown(markdown)).toEqual(music)
+    expect(parseProseAudioMarkdown('![🔊 X](assets/x.mp3) <!-- sound kind="jiny" -->')?.kind).toBe('narration')
+  })
 })

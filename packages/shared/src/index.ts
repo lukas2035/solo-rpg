@@ -211,12 +211,18 @@ export type ProseImageDeleteResponse = z.infer<typeof ProseImageDeleteResponseSc
 
 /**
  * Druh zvuku v knihovně (autor ho volí při nahrání, jde změnit): `narration` = namluvený příběh (přehrává se vždy jen
- * jeden, nový ho vystřídá), `ambient` = ambientní zvuk / podkres (může jich hrát víc naráz, výchozí opakování).
- * Ukládá se jako `kind` assetu.
+ * jeden, nový ho vystřídá), `ambient` = ambientní zvuk / podkres (může jich hrát víc naráz, výchozí opakování),
+ * `music` = hudba (hraje vždy jen jedna, nová ji vystřídá; výchozí opakování). Ukládá se jako `kind` assetu.
  */
-export const SoundKindSchema = z.enum(['narration', 'ambient'])
+export const SoundKindSchema = z.enum(['narration', 'ambient', 'music'])
 export type SoundKind = z.infer<typeof SoundKindSchema>
 export const SOUND_KINDS: readonly SoundKind[] = SoundKindSchema.options
+
+/** Druh zvuku z neověřené hodnoty (atribut uzlu, HTML, markdown); neznámý = namluvený příběh */
+export function soundKindOf(value: unknown): SoundKind {
+  const parsed = SoundKindSchema.safeParse(value)
+  return parsed.success ? parsed.data : 'narration'
+}
 
 /** Položka knihovny zvuků (`GET …/prose-sounds`); použití se počítá z aktuálních dokumentů prózy a poznámek */
 export const ProseSoundSchema = z.object({
@@ -483,7 +489,7 @@ export function proseAudioAttrs(node: ProseNode): ProseAudioAttrs | null {
   const seconds = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null)
   return {
     src: node.attrs.src,
-    kind: node.attrs.kind === 'ambient' ? 'ambient' : 'narration',
+    kind: soundKindOf(node.attrs.kind),
     title: typeof node.attrs.title === 'string' ? node.attrs.title : '',
     start: seconds(node.attrs.start),
     end: seconds(node.attrs.end),
