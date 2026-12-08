@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { AiModelInfo, AiProviderId, AiProviderInfo, GameAi } from '@solo-rpg/shared'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AI_PROVIDER_KINDS, SPEECH_TEST_MAX_CHARS, aiKindOf, type AiKind, type AiModelInfo, type AiProviderId, type AiProviderInfo, type AiVoiceInfo, type GameAi } from '@solo-rpg/shared'
 import * as api from '../utils/api'
 import { inputClass } from '../utils/forms'
 
 type ModelList = { status: 'loading' } | { status: 'ready'; models: AiModelInfo[] } | { status: 'error'; message: string }
+type VoiceList = { status: 'loading' } | { status: 'ready'; voices: AiVoiceInfo[] } | { status: 'error'; message: string }
+type Voice = NonNullable<GameAi['voice']>
 
 interface AiEditModalProps {
   providers: AiProviderInfo[]
@@ -11,6 +13,8 @@ interface AiEditModalProps {
   ai: GameAi | null
   /** Jména ostatních AI kampaně (jméno musí být unikátní) */
   takenNames: string[]
+  /** Kampaň – jen do historie AI požadavků při vyzkoušení hlasu */
+  game?: string
   /** Uloží AI do nastavení kampaně; při chybě vyhodí výjimku s hláškou pro uživatele */
   onSave: (ai: GameAi) => Promise<void>
   onClose: () => void
@@ -18,20 +22,32 @@ interface AiEditModalProps {
 
 const formatContext = (tokens: number) => `${Math.round(tokens / 1000)}k tokenů`
 
+const KIND_OPTIONS: [AiKind, string, string][] = [
+  ['text', '💬 Textová', 'Generuje text – vypravěč, shrnutí, próza, korekce…'],
+  ['speech', '🎙️ Hlasová', 'Namlouvá text zvoleným hlasem (převod textu na řeč).'],
+]
+
+const DEFAULT_TEST_TEXT = 'Noc byla tichá a teplá. Zastavila se ve dveřích, usmála se a tiše řekla: „Pojď dál.“'
+
 /**
- * Dialog jedné AI kampaně: jméno, označení „zvládne necenzurovaný obsah“ a výběr providera s modelem.
- * Provideři jsou dané natvrdo v aplikaci; u vybraného se volí model z jeho katalogu (nebo ručně zadané id).
+ * Dialog jedné AI kampaně: jméno, druh (textová / hlasová), označení „zvládne necenzurovaný obsah“ a výběr providera
+ * s modelem. Provideři jsou dané natvrdo v aplikaci; u vybraného se volí model z jeho katalogu (nebo ručně zadané id).
+ * Hlasová AI má navíc hlas z katalogu providera a jde vyzkoušet na krátkém textu.
  */
-export default function AiEditModal({ providers, ai, takenNames, onSave, onClose }: AiEditModalProps) {
+export default function AiEditModal({ providers, ai, takenNames, game, onSave, onClose }: AiEditModalProps) {
   const [name, setName] = useState(ai?.name ?? '')
+  const [kind, setKind] = useState<AiKind>(ai ? aiKindOf(ai) : 'text')
   const [uncensored, setUncensored] = useState(ai?.uncensored ?? false)
-  const [provider, setProvider] = useState<AiProviderId>(ai?.provider ?? providers[0]?.id ?? 'openrouter')
+  const firstOfKind = (k: AiKind) => providers.find(p => p.kind === k)?.id
+  const [provider, setProvider] = useState<AiProviderId>(ai?.provider ?? firstOfKind('text') ?? 'openrouter')
   // Model se pamatuje pro každého providera zvlášť – přepnutí tam a zpět nic nesmaže
   const [models, setModels] = useState<Partial<Record<AiProviderId, string>>>(() => ({
     ...Object.fromEntries(providers.map(p => [p.id, p.defaultModel])),
     ...(ai ? { [ai.provider]: ai.model } : {}),
   }))
   const [lists, setLists] = useState<Partial<Record<AiProviderId, ModelList>>>({})
+  const [voice, setVoice] = useState<Voice | null>(ai?.voice ?? null)
+  const [voiceLists, setVoiceLists] = useState<Partial<Record<AiProviderId, VoiceList>>>({})
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -53,10 +69,28 @@ export default function AiEditModal({ providers, ai, takenNames, onSave, onClose
       .catch((err: unknown) => setLists(prev => ({ ...prev, [id]: { status: 'error', message: err instanceof Error ? err.message : 'Seznam modelů se nepodařilo načíst.' } })))
   }, [])
 
-  // Katalog modelů vybraného providera
+  const loadVoices = useCallback((id: AiProviderId) => {
+    setVoiceLists(prev => ({ ...prev, [id]: { status: 'loading' } }))
+    api.listAiVoices(id)
+      .then(found => setVoiceLists(prev => ({ ...prev, [id]: { status: 'ready', voices: found } })))
+      .catch((err: unknown) => setVoiceLists(prev => ({ ...prev, [id]: { status: 'error', message: err instanceof Error ? err.message : 'Seznam hlasů se nepodařilo načíst.' } })))
+  }, [])
+
+  // Katalog modelů (a u hlasové AI i hlasů) vybraného providera
   useEffect(() => {
     if (!lists[provider]) loadModels(provider)
   }, [provider, lists, loadModels])
+  useEffect(() => {
+    if (kind === 'speech' && AI_PROVIDER_KINDS[provider] === 'speech' && !voiceLists[provider]) loadVoices(provider)
+  }, [kind, provider, voiceLists, loadVoices])
+
+  const changeKind = (next: AiKind) => {
+    setKind(next)
+    if (AI_PROVIDER_KINDS[provider] !== next) {
+      const first = firstOfKind(next)
+      if (first) setProvider(first)
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -67,10 +101,12 @@ export default function AiEditModal({ providers, ai, takenNames, onSave, onClose
     if (!trimmedName) { setError('Zadej jméno AI.'); return }
     if (takenNames.some(n => n.trim().toLocaleLowerCase('cs') === trimmedName.toLocaleLowerCase('cs'))) { setError(`AI se jménem „${trimmedName}“ už v kampani je. Zvol jiné jméno.`); return }
     if (!model) { setError('Zadej model, který má AI používat.'); return }
+    if (kind === 'speech' && !voice) { setError('Vyber hlas, kterým má AI mluvit.'); return }
     setSaving(true)
     setError(null)
     try {
-      await onSave({ id: ai?.id ?? `ai-${Date.now().toString(36)}`, name: trimmedName, uncensored, provider, model })
+      const base = { id: ai?.id ?? `ai-${Date.now().toString(36)}`, name: trimmedName, kind, uncensored, provider, model }
+      await onSave(kind === 'speech' && voice ? { ...base, voice } : base)
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Uložení AI selhalo.')
@@ -78,6 +114,8 @@ export default function AiEditModal({ providers, ai, takenNames, onSave, onClose
       setSaving(false)
     }
   }
+
+  const kindProviders = providers.filter(p => p.kind === kind)
 
   return (
     <div className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4" onClick={(e) => { e.stopPropagation(); onClose() }}>
@@ -96,10 +134,31 @@ export default function AiEditModal({ providers, ai, takenNames, onSave, onClose
             value={name}
             onChange={e => setName(e.target.value)}
             maxLength={60}
-            placeholder="např. Necenzurovaná AI"
+            placeholder={kind === 'speech' ? 'např. Vypravěčka (hlas)' : 'např. Necenzurovaná AI'}
             className={inputClass}
           />
         </label>
+
+        <div className="flex flex-col gap-1">
+          <div>Druh AI</div>
+          <div className="flex gap-2 flex-wrap">
+            {KIND_OPTIONS.map(([value, label, hint]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => changeKind(value)}
+                disabled={!providers.some(p => p.kind === value)}
+                title={hint}
+                className={`px-3 py-1.5 rounded-lg border cursor-pointer transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
+                  kind === value ? 'border-cyan-400 bg-cyan-500/15 text-cyan-200' : 'border-[var(--accent)]/30 opacity-70 hover:opacity-100'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <span className="text-xs opacity-70">{KIND_OPTIONS.find(([value]) => value === kind)?.[2]}{kind === 'speech' ? ' Hlasovou AI nejde přiřadit použitím, která generují text.' : ''}</span>
+        </div>
 
         <div className="flex flex-col gap-1">
           <label className="flex items-center gap-2 cursor-pointer select-none">
@@ -108,14 +167,16 @@ export default function AiEditModal({ providers, ai, takenNames, onSave, onClose
           </label>
           {uncensored && (
             <span className="text-xs text-amber-200/90 pl-6">
-              Aplikace to nekontroluje – níže musíš vybrat providera a model, který necenzurovaný obsah opravdu umožňuje.
+              {kind === 'speech'
+                ? 'Aplikace to nekontroluje – zkontroluj sám, že pravidla providera namlouvání takového textu povolují.'
+                : 'Aplikace to nekontroluje – níže musíš vybrat providera a model, který necenzurovaný obsah opravdu umožňuje.'}
             </span>
           )}
         </div>
 
         <div className="flex flex-col gap-2">
           <div>Provider a model</div>
-          {providers.map(p => {
+          {kindProviders.map(p => {
             const selected = provider === p.id
             const model = models[p.id] ?? ''
             const list = lists[p.id]
@@ -184,6 +245,17 @@ export default function AiEditModal({ providers, ai, takenNames, onSave, onClose
                         <span className="text-xs text-amber-300">Model „{model.trim()}“ v katalogu providera není – zkontroluj id (uložit ho přesto můžeš).</span>
                       )}
                     </label>
+                    {kind === 'speech' && (
+                      <SpeechFields
+                        provider={p.id}
+                        model={model.trim()}
+                        voice={voice}
+                        onVoiceChange={setVoice}
+                        list={voiceLists[p.id]}
+                        onReload={() => loadVoices(p.id)}
+                        game={game}
+                      />
+                    )}
                   </div>
                 )}
               </section>
@@ -203,5 +275,150 @@ export default function AiEditModal({ providers, ai, takenNames, onSave, onClose
         </div>
       </form>
     </div>
+  )
+}
+
+interface SpeechFieldsProps {
+  provider: AiProviderId
+  model: string
+  voice: Voice | null
+  onVoiceChange: (voice: Voice | null) => void
+  list: VoiceList | undefined
+  onReload: () => void
+  game?: string
+}
+
+const voiceLabels = (v: AiVoiceInfo) => Object.values(v.labels).join(', ')
+
+/** Hlas hlasové AI (z katalogu providera, s ukázkou) a vyzkoušení na krátkém textu – zkouška nic neukládá */
+function SpeechFields({ provider, model, voice, onVoiceChange, list, onReload, game }: SpeechFieldsProps) {
+  const [testText, setTestText] = useState(DEFAULT_TEST_TEXT)
+  const [testing, setTesting] = useState(false)
+  const [testError, setTestError] = useState<string | null>(null)
+  const [playing, setPlaying] = useState<'preview' | 'test' | null>(null)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const urlRef = useRef<string | null>(null)
+
+  const stop = useCallback(() => {
+    audioRef.current?.pause()
+    audioRef.current = null
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current)
+    urlRef.current = null
+    setPlaying(null)
+  }, [])
+  useEffect(() => stop, [stop])
+
+  const play = (src: string, what: 'preview' | 'test', objectUrl = false) => {
+    stop()
+    if (objectUrl) urlRef.current = src
+    const audio = new Audio(src)
+    audioRef.current = audio
+    audio.onended = () => { if (audioRef.current === audio) stop() }
+    setPlaying(what)
+    audio.play().catch((err: unknown) => {
+      if (audioRef.current === audio) stop()
+      setTestError(`Zvuk nejde přehrát: ${err instanceof Error ? err.message : String(err)}`)
+    })
+  }
+
+  const runTest = async () => {
+    if (!voice || !model || !testText.trim() || testing) return
+    setTesting(true)
+    setTestError(null)
+    try {
+      const audio = await api.testSpeech({ provider, model, voiceId: voice.id, text: testText.trim(), game })
+      play(URL.createObjectURL(audio), 'test', true)
+    } catch (err) {
+      setTestError(err instanceof Error ? err.message : 'Vyzkoušení hlasu selhalo.')
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  const voices = list?.status === 'ready' ? list.voices : []
+  const selected = voice ? voices.find(v => v.id === voice.id) : undefined
+  const buttonClass = 'text-xs px-2 py-0.5 rounded-md border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors disabled:opacity-50 cursor-pointer'
+
+  return (
+    <>
+      <div className="flex flex-col gap-1">
+        <span className="flex items-center gap-2 flex-wrap">
+          Hlas
+          {list?.status === 'loading' && <span className="text-xs opacity-60">načítám hlasy…</span>}
+          {list?.status === 'ready' && <span className="text-xs opacity-60">{voices.length} hlasů ve tvém účtu</span>}
+          <button type="button" onClick={onReload} disabled={list?.status === 'loading'} title="Načíst znovu hlasy od providera" className={buttonClass}>
+            ↻ Hlasy
+          </button>
+        </span>
+        {list?.status === 'error' ? (
+          <>
+            <span className="text-xs text-amber-300">{list.message}</span>
+            <input
+              type="text"
+              value={voice?.id ?? ''}
+              onChange={e => onVoiceChange(e.target.value.trim() ? { id: e.target.value.trim(), name: e.target.value.trim() } : null)}
+              placeholder="id hlasu (voice_id)"
+              spellCheck={false}
+              className={`${inputClass} font-mono text-sm`}
+            />
+          </>
+        ) : (
+          <div className="flex items-center gap-2">
+            <select
+              value={voice?.id ?? ''}
+              onChange={e => {
+                const found = voices.find(v => v.id === e.target.value)
+                onVoiceChange(found ? { id: found.id, name: found.name } : null)
+              }}
+              disabled={list?.status !== 'ready' && !voice}
+              className={`${inputClass} flex-1 min-w-0`}
+            >
+              <option value="">— vyber hlas —</option>
+              {voices.map(v => (
+                <option key={v.id} value={v.id}>{v.name}{voiceLabels(v) ? ` · ${voiceLabels(v)}` : ''}</option>
+              ))}
+              {voice && !selected && <option value={voice.id}>{list?.status === 'ready' ? '⚠️ ' : ''}{voice.name}</option>}
+            </select>
+            <button
+              type="button"
+              onClick={() => (playing === 'preview' ? stop() : selected?.previewUrl && play(selected.previewUrl, 'preview'))}
+              disabled={!selected?.previewUrl}
+              title={selected?.previewUrl ? 'Přehrát ukázku hlasu od providera (nic nestojí)' : 'Hlas nemá ukázku'}
+              className="px-3 py-2 rounded-lg border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors disabled:opacity-30 cursor-pointer"
+            >
+              {playing === 'preview' ? '⏹' : '🔈'} Ukázka
+            </button>
+          </div>
+        )}
+        {selected?.description && <span className="text-xs opacity-70">{selected.description}</span>}
+        {list?.status === 'ready' && voice && !selected && (
+          <span className="text-xs text-amber-300">Hlas „{voice.name}“ v tvém účtu u providera není – vyber jiný.</span>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <span>Vyzkoušet <span className="text-xs opacity-60">– namluví text vybraným modelem a hlasem; nic se neukládá, ale znaky se u providera účtují</span></span>
+        <textarea
+          value={testText}
+          onChange={e => setTestText(e.target.value)}
+          maxLength={SPEECH_TEST_MAX_CHARS}
+          rows={3}
+          className={`${inputClass} text-sm resize-y`}
+        />
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => (playing === 'test' ? stop() : void runTest())}
+            disabled={testing || (playing !== 'test' && (!voice || !model || !testText.trim()))}
+            title={!voice ? 'Nejdřív vyber hlas' : 'Namluvit text a přehrát'}
+            className="px-3 py-1.5 rounded-lg border border-cyan-400/60 text-cyan-200 hover:bg-cyan-500/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            {testing ? '⏳ Namlouvám…' : playing === 'test' ? '⏹ Zastavit' : '▶ Vyzkoušet'}
+          </button>
+          <span className="text-xs opacity-60">{testText.trim().length} / {SPEECH_TEST_MAX_CHARS} znaků</span>
+        </div>
+        {testError && <span className="text-xs text-red-300">{testError}</span>}
+      </div>
+    </>
   )
 }

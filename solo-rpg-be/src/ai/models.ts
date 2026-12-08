@@ -4,6 +4,7 @@
  */
 import type { AiModelInfo } from '@solo-rpg/shared'
 import type { AiProviderDef } from './registry.js'
+import { listElevenLabsModels } from './elevenLabs.js'
 import { AiError } from './types.js'
 
 interface RawModel {
@@ -42,6 +43,7 @@ export async function listProviderModels(def: AiProviderDef, apiKey: string | nu
   if (!apiKey && !def.publicModelList) {
     throw new AiError(503, `Seznam modelů providera ${def.label} nejde načíst bez API klíče – doplň ${def.apiKeyEnv} do solo-rpg-be/.env a restartuj server. Model můžeš zadat i ručně.`)
   }
+  if (def.id === 'elevenlabs' && apiKey) return listElevenLabsModels(apiKey)
   let response: Response
   try {
     response = await fetch(`${def.baseUrl}/models`, {

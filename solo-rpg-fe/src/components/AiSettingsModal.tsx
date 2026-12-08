@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AI_USAGES, usagesOfAi, type AiProviderInfo, type AiUsage, type GameAi, type GameAiConfig } from '@solo-rpg/shared'
+import { AI_USAGES, aiKindOf, usagesOfAi, type AiProviderInfo, type AiUsage, type GameAi, type GameAiConfig } from '@solo-rpg/shared'
 import { moduleAiUsageId } from '@solo-rpg/module-sdk'
 import * as api from '../utils/api'
 import { useEnabledModuleManifests } from '../moduleHost/context'
@@ -131,6 +131,8 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
 
   const providerLabel = (ai: GameAi) => providers.find(p => p.id === ai.provider)?.label ?? ai.provider
   const hasKey = (ai: GameAi) => providers.find(p => p.id === ai.provider)?.hasApiKey ?? true
+  /** AI, které jde přiřadit použitím – ta jsou zatím všechna textová */
+  const textAis = config?.ais.filter(ai => aiKindOf(ai) === 'text') ?? []
 
   const saveAi = async (ai: GameAi) => {
     if (!config) return
@@ -199,7 +201,7 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
                         title="AI použitá pro toto použití"
                         className={`${inputClass} w-[300px] max-w-full`}
                       >
-                        {config.ais.map(ai => (
+                        {textAis.map(ai => (
                           <option key={ai.id} value={ai.id}>{ai.uncensored ? '🔞 ' : ''}{ai.name}</option>
                         ))}
                       </select>
@@ -252,7 +254,7 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
                           className={`${inputClass} w-[300px] max-w-full`}
                         >
                           <option value="">Jako „{USAGE_LABELS[usage.fallback].label}“ ({fallbackAi?.name ?? '?'})</option>
-                          {config.ais.map(ai => (
+                          {textAis.map(ai => (
                             <option key={ai.id} value={ai.id}>{ai.uncensored ? '🔞 ' : ''}{ai.name}</option>
                           ))}
                         </select>
@@ -321,8 +323,8 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
         {tab === 'ais' && config && (
           <>
             <p className="opacity-80">
-              AI vytvořené pro kampaň <strong>{game}</strong>. Každá AI je pojmenovaná kombinace providera a modelu; k čemu se
-              která používá, nastavíš v záložce „Použití“. Smazat jde jen AI, která se nikde nepoužívá.
+              AI vytvořené pro kampaň <strong>{game}</strong>. Každá AI je pojmenovaná kombinace providera a modelu (hlasová AI
+              navíc hlasu); k čemu se která používá, nastavíš v záložce „Použití“. Smazat jde jen AI, která se nikde nepoužívá.
             </p>
             <div className="flex flex-col gap-2">
               {config.ais.map(ai => {
@@ -333,6 +335,11 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-semibold text-base text-[var(--accent)]">{ai.name}</span>
+                        {aiKindOf(ai) === 'speech' && (
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-200" title="Hlasová AI – namlouvá text, nejde přiřadit použitím, která generují text">
+                            🎙️ hlasová
+                          </span>
+                        )}
                         <span
                           className={`text-xs px-2 py-0.5 rounded-full ${ai.uncensored ? 'bg-rose-500/20 text-rose-200' : 'bg-white/10 opacity-80'}`}
                           title={ai.uncensored ? 'Označená jako AI, která zvládne necenzurovaný obsah' : 'AI s restrikcemi – nehodí se pro generování explicitního obsahu'}
@@ -341,7 +348,7 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
                         </span>
                         {!hasKey(ai) && <span className="text-xs text-amber-300">⚠️ chybí API klíč</span>}
                       </div>
-                      <div className="text-xs opacity-80 truncate">{providerLabel(ai)} / <code>{ai.model}</code></div>
+                      <div className="text-xs opacity-80 truncate">{providerLabel(ai)} / <code>{ai.model}</code>{ai.voice ? <> · hlas <strong>{ai.voice.name}</strong></> : null}</div>
                       <div className="text-xs opacity-60">
                         {usedBy.length > 0 ? `Používá se pro: ${usedBy.map(u => USAGE_LABELS[u as AiUsage]?.label ?? moduleAiLabel(u) ?? u).join(', ')}` : 'Nikde se nepoužívá'}
                       </div>
@@ -388,6 +395,7 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
               <section key={p.id} className="rounded-lg border border-[var(--accent)]/30 px-3 py-2 flex flex-col gap-2">
                 <div className="flex items-center gap-3 flex-wrap">
                   <span className="font-semibold text-base text-[var(--accent)]">{p.label}</span>
+                  {p.kind === 'speech' && <span className="text-xs px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-200">🎙️ hlasová AI</span>}
                   <span className={`text-xs ${p.hasApiKey ? 'text-emerald-300' : 'text-amber-300'}`}>{p.hasApiKey ? '🔑 klíč nastaven' : '⚠️ chybí API klíč'}</span>
                   <span className="text-xs opacity-60 ml-auto">
                     {(() => {
@@ -426,6 +434,7 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
           providers={providers}
           ai={editingAi}
           takenNames={config.ais.filter(a => a.id !== editingAi?.id).map(a => a.name)}
+          game={game}
           onSave={saveAi}
           onClose={() => setEditing(null)}
         />

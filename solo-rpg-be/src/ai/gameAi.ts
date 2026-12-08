@@ -2,7 +2,7 @@
  * AI kampaně: každá kampaň má vlastní seznam pojmenovaných „AI“ (provider + model) a přiřazení, která AI se používá
  * k čemu (`GameAiConfig`, dialog „Nastavení AI“). Tady se z něj pro konkrétní použití vybere provider, model a klíč.
  */
-import type { AiUsage, GameAi, GameAiConfig } from '@solo-rpg/shared'
+import { aiKindOf, type AiUsage, type GameAi, type GameAiConfig } from '@solo-rpg/shared'
 import type { Config } from '../config.js'
 import { AI_PROVIDER_DEFS } from './registry.js'
 import { AiError, type AiProvider } from './types.js'
@@ -17,9 +17,9 @@ export interface ResolvedAi {
   apiKey: string | null
 }
 
-/** AI přiřazená danému použití; kdyby přiřazení mířilo na neexistující AI, vezme se první v seznamu */
+/** AI přiřazená danému použití; kdyby přiřazení mířilo na neexistující AI, vezme se první textová AI v seznamu */
 export function resolveGameAi(config: Config, aiConfig: GameAiConfig, usage: AiUsage): ResolvedAi {
-  const ai: GameAi = aiConfig.ais.find(a => a.id === aiConfig.usage[usage]) ?? aiConfig.ais[0]
+  const ai: GameAi = aiConfig.ais.find(a => a.id === aiConfig.usage[usage]) ?? aiConfig.ais.find(a => aiKindOf(a) === 'text') ?? aiConfig.ais[0]
   return { name: ai.name, provider: ai.provider, model: ai.model, apiKey: config.ai.providers[ai.provider].apiKey }
 }
 

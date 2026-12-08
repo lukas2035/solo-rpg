@@ -66,6 +66,8 @@ function callProvider(provider: AiProvider, messages: ChatMessage[], options: Ch
       return openRouterChatCompletion(messages, options)
     case 'venice':
       return veniceChatCompletion(messages, options)
+    case 'elevenlabs':
+      return Promise.reject(new AiError(400, 'ElevenLabs je hlasová AI – text negeneruje. V dialogu „Nastavení AI“ (🧠) přiřaď tomuto použití textovou AI.'))
     default: {
       const unknown: never = provider
       throw new AiError(500, `Neznámý AI provider: ${String(unknown)}`)

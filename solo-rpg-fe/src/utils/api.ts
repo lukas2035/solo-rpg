@@ -1,6 +1,8 @@
 import type {
   AiModelInfo,
   AiProviderId,
+  AiVoiceInfo,
+  SpeechTestRequest,
   AiRequestsResponse,
   AiProviderInfo,
   GameAiConfig,
@@ -101,6 +103,17 @@ function vaultQuery(separator: '?' | '&'): string {
 }
 
 async function request<T>(method: string, url: string, body?: unknown, init?: { keepalive?: boolean }): Promise<T> {
+  const response = await send(method, url, body, init)
+  if (response.status === 204) return undefined as T
+  return (await response.json()) as T
+}
+
+/** Jako `request`, ale odpověď vrátí jako binární data (zvuk, obrázek…) */
+async function requestBlob(method: string, url: string, body?: unknown): Promise<Blob> {
+  return (await send(method, url, body)).blob()
+}
+
+async function send(method: string, url: string, body?: unknown, init?: { keepalive?: boolean }): Promise<Response> {
   const response = await fetch(`${API_BASE}${url}`, {
     method,
     keepalive: init?.keepalive,
@@ -120,8 +133,7 @@ async function request<T>(method: string, url: string, body?: unknown, init?: { 
     }
     throw new ApiError(response.status, message)
   }
-  if (response.status === 204) return undefined as T
-  return (await response.json()) as T
+  return response
 }
 
 const gamePath = (game: string) => `/api/games/${encodeURIComponent(game)}`
@@ -154,6 +166,10 @@ export const getGameAi = (game: string) => request<GameAiConfig>('GET', `${gameP
 export const saveGameAi = (game: string, config: GameAiConfig) => request<GameAiConfig>('PUT', `${gamePath(game)}/ai`, config)
 /** Katalog modelů providera (nápověda k výběru modelu) */
 export const listAiModels = (provider: AiProviderId) => request<AiModelInfo[]>('GET', `/api/ai/providers/${provider}/models`)
+/** Katalog hlasů hlasové AI (ElevenLabs) */
+export const listAiVoices = (provider: AiProviderId) => request<AiVoiceInfo[]>('GET', `/api/ai/providers/${provider}/voices`)
+/** Namluví krátký text hlasovou AI (nic se neukládá); vrací zvuk */
+export const testSpeech = (body: SpeechTestRequest) => requestBlob('POST', '/api/ai/speech/test', body)
 /** Historie požadavků na AI od nejnovějšího (`before` = id, od kterého pokračovat ke starším) + souhrny spotřeby */
 export const listAiRequests = (options: { limit?: number; before?: number } = {}) =>
   request<AiRequestsResponse>('GET', `/api/ai/requests?limit=${options.limit ?? 100}${options.before ? `&before=${options.before}` : ''}`)

@@ -210,10 +210,16 @@ Entity {
 - Vše širší nebo experimentální patří do **modulu**, ne do jádra.
 
 ### 4.2 AI kampaně
-- Provideři jsou dané natvrdo v kódu (`solo-rpg-be/src/ai/registry.ts`: OpenRouter, Mistral, Venice); API klíče jen
+- Provideři jsou dané natvrdo v kódu (`solo-rpg-be/src/ai/registry.ts`: OpenRouter, Mistral, Venice – textové;
+  ElevenLabs – hlasový, převod textu na řeč); druh providera je v `AI_PROVIDER_KINDS` (shared). API klíče jen
   v `solo-rpg-be/.env`, na FE se neposílají.
 - Každá kampaň má vlastní seznam pojmenovaných „AI“ (provider + model) a přiřazení AI k jednotlivým použitím –
   `GameAiConfig` (`games.ai_config`), dialog 🧠 „Nastavení AI“, výběr na serveru v `ai/gameAi.ts`.
+- AI má druh (`GameAi.kind`, čti přes `aiKindOf`; chybí = textová): **textová** generuje text, **hlasová**
+  (`kind: 'speech'`, navíc `voice`) namlouvá text. Všechna dnešní použití jádra i modulů generují text, hlasovou AI
+  jim nejde přiřadit (`validateGameAiConfig`). Převod na řeč: `ai/speech.ts synthesizeSpeech` (zapisuje do historie,
+  počet znaků místo tokenů); v dialogu AI jde hlas vyzkoušet (`POST /api/ai/speech/test`, nic se neukládá).
+  Použití hlasové AI v kampani (namlouvání scén přes modul) je další krok.
 - Každý požadavek na AI (i neúspěšný) se zapisuje do historie `ai_requests` (metadata, tokeny, cena; text odpovědi jen
   u neúspěšných, texty promptů nikdy).
 

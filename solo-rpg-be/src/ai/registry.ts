@@ -9,7 +9,7 @@ export interface AiProviderDef {
   id: AiProvider
   label: string
   description: string
-  /** Kořen API kompatibilního s OpenAI (`/chat/completions`, `/models`) */
+  /** Kořen API providera (u textových kompatibilní s OpenAI: `/chat/completions`, `/models`) */
   baseUrl: string
   /** Env proměnná s API klíčem */
   apiKeyEnv: string
@@ -59,5 +59,16 @@ export const AI_PROVIDER_DEFS: Record<AiProvider, AiProviderDef> = {
     defaultModel: 'venice-uncensored-1-2',
     modelsUrl: 'https://venice.ai/settings/api/models',
     publicModelList: true,
+  },
+  elevenlabs: {
+    id: 'elevenlabs',
+    label: 'ElevenLabs',
+    description: 'Hlasová AI – převod textu na řeč (namluvení textu zvoleným hlasem). Text negeneruje; účtuje se podle počtu znaků.',
+    baseUrl: 'https://api.elevenlabs.io',
+    apiKeyEnv: 'ELEVENLABS_API_KEY',
+    modelEnv: 'ELEVENLABS_MODEL',
+    defaultModel: 'eleven_multilingual_v2',
+    modelsUrl: 'https://elevenlabs.io/docs/overview/models',
+    publicModelList: false,
   },
 }

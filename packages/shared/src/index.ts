@@ -1494,12 +1494,25 @@ export type UiConfig = z.infer<typeof UiConfigSchema>
  * Provideři AI jsou dané natvrdo v aplikaci (připojení, formát API); API klíče zůstávají v `solo-rpg-be/.env`
  * a na FE se nikdy neposílají. Z providerů si hráč v každé kampani skládá vlastní „AI“ (viz `GameAi`).
  */
-export const AiProviderIdSchema = z.enum(['openrouter', 'mistral', 'venice'])
+export const AiProviderIdSchema = z.enum(['openrouter', 'mistral', 'venice', 'elevenlabs'])
 export type AiProviderId = z.infer<typeof AiProviderIdSchema>
+
+/** Druh AI: `text` = jazykový model (chat), `speech` = převod textu na řeč (hlas) */
+export const AiKindSchema = z.enum(['text', 'speech'])
+export type AiKind = z.infer<typeof AiKindSchema>
+
+/** Jaký druh AI který provider poskytuje */
+export const AI_PROVIDER_KINDS: Record<AiProviderId, AiKind> = {
+  openrouter: 'text',
+  mistral: 'text',
+  venice: 'text',
+  elevenlabs: 'speech',
+}
 
 /** Informace o providerovi (`GET /api/ai/providers`) */
 export const AiProviderInfoSchema = z.object({
   id: AiProviderIdSchema,
+  kind: AiKindSchema,
   label: z.string(),
   description: z.string(),
   /** Adresa API providera (daná natvrdo, jen pro zobrazení) */
@@ -1517,18 +1530,26 @@ export type AiProviderInfo = z.infer<typeof AiProviderInfoSchema>
 
 /**
  * „AI“ kampaně = pojmenovaná kombinace providera a modelu, kterou si hráč v kampani vytvoří a pak ji přiřazuje
- * jednotlivým použitím (vypravěč, shrnutí, korekce…). Zatím jen textové modely.
+ * jednotlivým použitím (vypravěč, shrnutí, korekce…). Textová AI generuje text, hlasová (`kind: 'speech'`) převádí
+ * text na řeč zvoleným hlasem; použití jádra i modulů jsou zatím všechna textová.
  */
 export const GameAiSchema = z.object({
   id: z.string().min(1).max(64),
   name: z.string().trim().min(1).max(60),
+  /** Druh AI; chybí = textová (nastavení z doby před hlasovými AI) – čti přes `aiKindOf` */
+  kind: AiKindSchema.optional(),
   /** Hráč označil, že tato AI zvládne necenzurovaný obsah – je na něm, aby zvolil model, který ho opravdu umožňuje */
   uncensored: z.boolean(),
   provider: AiProviderIdSchema,
   /** Model (id v katalogu providera) */
   model: z.string().trim().min(1).max(200),
+  /** Hlas hlasové AI (id a jméno z katalogu hlasů providera); textová AI ho nemá */
+  voice: z.object({ id: z.string().trim().min(1).max(100), name: z.string().trim().max(100) }).optional(),
 })
 export type GameAi = z.infer<typeof GameAiSchema>
+
+/** Druh AI kampaně (uložené AI bez `kind` jsou textové) */
+export const aiKindOf = (ai: Pick<GameAi, 'kind'>): AiKind => ai.kind ?? 'text'
 
 /**
  * K čemu aplikace AI používá – každému použití je v kampani přiřazena jedna AI.
@@ -1640,12 +1661,21 @@ export function validateGameAiConfig(config: GameAiConfig): string | null {
     const key = ai.name.trim().toLocaleLowerCase('cs')
     if (names.has(key)) return `AI se jménem „${ai.name.trim()}“ už existuje. Zvol jiné jméno.`
     names.add(key)
+    const kind = aiKindOf(ai)
+    if (AI_PROVIDER_KINDS[ai.provider] !== kind) {
+      return kind === 'speech' ? `Hlasová AI „${ai.name}“ potřebuje providera pro převod textu na řeč.` : `Textová AI „${ai.name}“ nemůže používat providera pro převod textu na řeč.`
+    }
+    if (kind === 'speech' && !ai.voice) return `Hlasová AI „${ai.name}“ nemá vybraný hlas.`
   }
+  const speechIds = new Set(config.ais.filter(ai => aiKindOf(ai) === 'speech').map(ai => ai.id))
   for (const usage of AI_USAGES) {
     if (!ids.has(config.usage[usage])) return 'Některé použití odkazuje na AI, která neexistuje – AI, která se používá, nejde smazat.'
+    if (speechIds.has(config.usage[usage])) return 'Hlasovou AI nejde přiřadit použití, které generuje text.'
   }
   for (const aiId of Object.values(config.moduleUsage)) {
     if (!ids.has(aiId)) return 'Některé použití modulu odkazuje na AI, která neexistuje – AI, která se používá, nejde smazat.'
+    // Použití modulů mají `fallback` na použití jádra, takže jsou zatím všechna textová
+    if (speechIds.has(aiId)) return 'Hlasovou AI nejde přiřadit použití modulu, které generuje text.'
   }
   return null
 }
@@ -1675,9 +1705,37 @@ export const AiModelInfoSchema = z.object({
 })
 export type AiModelInfo = z.infer<typeof AiModelInfoSchema>
 
+/** Hlas z katalogu hlasové AI (`GET /api/ai/providers/:id/voices`) */
+export const AiVoiceInfoSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  /** Původ hlasu u providera (ElevenLabs: `premade`, `cloned`, `generated`, `professional`…); null = neuvádí */
+  category: z.string().nullable(),
+  description: z.string().nullable(),
+  /** Štítky providera (pohlaví, věk, přízvuk, použití…) */
+  labels: z.record(z.string(), z.string()),
+  /** Ukázka hlasu (adresa u providera); null = není */
+  previewUrl: z.string().nullable(),
+})
+export type AiVoiceInfo = z.infer<typeof AiVoiceInfoSchema>
+
+/** Nejdelší text pro vyzkoušení hlasové AI – zkouška nemá zbytečně utrácet kredity */
+export const SPEECH_TEST_MAX_CHARS = 500
+
+/** Vyzkoušení hlasové AI v jejím dialogu (`POST /api/ai/speech/test`, odpověď = zvuk) – nic se neukládá */
+export const SpeechTestRequestSchema = z.object({
+  provider: AiProviderIdSchema,
+  model: z.string().trim().min(1).max(200),
+  voiceId: z.string().trim().min(1).max(100),
+  text: z.string().trim().min(1).max(SPEECH_TEST_MAX_CHARS),
+  /** Kampaň, ze které se zkouší – jen do historie AI požadavků */
+  game: z.string().optional(),
+})
+export type SpeechTestRequest = z.infer<typeof SpeechTestRequestSchema>
+
 /** K čemu požadavek na AI sloužil: účel jádra, nebo použití modulu `module:<moduleId>:<key>` */
 export const AiRequestPurposeSchema = z.union([
-  z.enum(['narrator', 'summary', 'prose', 'prose-rewrite', 'correction', 'image-prompt']),
+  z.enum(['narrator', 'summary', 'prose', 'prose-rewrite', 'correction', 'image-prompt', 'speech-test']),
   z.templateLiteral(['module:', z.string()]),
 ])
 export type AiRequestPurpose = z.infer<typeof AiRequestPurposeSchema>

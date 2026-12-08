@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react'
-import type { AiRequest, AiRequestsResponse, AiUsageTotals } from '@solo-rpg/shared'
+import { AI_PROVIDER_KINDS, type AiProviderId, type AiRequest, type AiRequestsResponse, type AiUsageTotals } from '@solo-rpg/shared'
 import * as api from '../utils/api'
 import { moduleAiLabel } from '../moduleHost/registry'
 import { GenerationRunModal } from '../moduleHost/GenerationRunModal'
@@ -15,6 +15,7 @@ const PURPOSE_LABELS: Record<string, string> = {
   'prose-rewrite': '✍️ Próza – přepis',
   correction: '🩹 Korekce textu',
   'image-prompt': '🎨 Prompt obrázku',
+  'speech-test': '🎙️ Zkouška hlasu',
 }
 
 const formatTokens = (value: number | null) => (value === null ? '—' : value.toLocaleString('cs-CZ'))
@@ -187,7 +188,10 @@ export default function AiRequestHistory() {
                   <td className="py-1 px-2 max-w-[240px] truncate" title={`${r.provider} / ${r.model}`}>
                     <span className="opacity-60">{r.provider} /</span> {r.model}
                   </td>
-                  <td className="py-1 px-2 text-right" title={`${r.promptChars.toLocaleString('cs-CZ')} znaků promptu`}>{formatTokens(r.promptTokens)}</td>
+                  <td className="py-1 px-2 text-right" title={`${r.promptChars.toLocaleString('cs-CZ')} znaků promptu`}>
+                    {/* Hlasové AI se účtují podle znaků, tokeny nemají */}
+                    {AI_PROVIDER_KINDS[r.provider as AiProviderId] === 'speech' ? `${r.promptChars.toLocaleString('cs-CZ')} zn.` : formatTokens(r.promptTokens)}
+                  </td>
                   <td className="py-1 px-2 text-right" title={`${r.responseChars.toLocaleString('cs-CZ')} znaků odpovědi, limit ${r.maxTokens.toLocaleString('cs-CZ')} tokenů`}>
                     {formatTokens(r.completionTokens)}
                     {r.reasoningTokens ? <span className="opacity-60"> ({formatTokens(r.reasoningTokens)} 💭)</span> : null}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AI_USAGES, GameAiConfigSchema, defaultGameAiConfig, upgradeGameAiConfig, usagesOfAi, validateGameAiConfig, type GameAiConfig } from '@solo-rpg/shared'
+import { AI_USAGES, GameAiConfigSchema, aiKindOf, defaultGameAiConfig, upgradeGameAiConfig, usagesOfAi, validateGameAiConfig, type GameAi, type GameAiConfig } from '@solo-rpg/shared'
 import type { Config } from '../src/config.js'
 import { missingKeyMessage, requireGameAi, resolveGameAi } from '../src/ai/gameAi.js'
 import { summaryUsage } from '../src/ai/sceneSummary.js'
@@ -88,6 +88,25 @@ describe('validateGameAiConfig', () => {
     expect(upgraded.usage).toEqual(base().usage)
   })
 
+  it('hlasová AI: potřebuje hlasového providera a hlas, textová AI hlasového providera mít nesmí', () => {
+    const speech: GameAi = { id: 'voice', name: 'Vypravěčka', kind: 'speech', uncensored: true, provider: 'elevenlabs', model: 'eleven_v3', voice: { id: 'v1', name: 'Eva' } }
+    const withAi = (ai: GameAi) => ({ ...base(), ais: [...base().ais, ai] })
+    expect(validateGameAiConfig(withAi(speech))).toBeNull()
+    expect(GameAiConfigSchema.safeParse(withAi(speech)).success).toBe(true)
+    expect(validateGameAiConfig(withAi({ ...speech, voice: undefined }))).toContain('nemá vybraný hlas')
+    expect(validateGameAiConfig(withAi({ ...speech, provider: 'venice' }))).toContain('potřebuje providera pro převod textu na řeč')
+    // AI bez `kind` (uložená před hlasovými AI) je textová
+    expect(validateGameAiConfig(withAi({ ...speech, kind: undefined }))).toContain('Textová AI')
+    expect(aiKindOf({})).toBe('text')
+  })
+
+  it('hlasovou AI nejde přiřadit použití jádra ani modulu (všechna generují text)', () => {
+    const speech: GameAi = { id: 'voice', name: 'Vypravěčka', kind: 'speech', uncensored: false, provider: 'elevenlabs', model: 'm', voice: { id: 'v1', name: 'Eva' } }
+    const ais = [...base().ais, speech]
+    expect(validateGameAiConfig({ ...base(), ais, usage: { ...base().usage, prose: 'voice' } })).toContain('Hlasovou AI nejde přiřadit')
+    expect(validateGameAiConfig({ ...base(), ais, moduleUsage: { 'gen:text': 'voice' } })).toContain('použití modulu')
+  })
+
   it('shrnutí si AI vybírá podle příznaku scény: 🔞 scéna → summary-adult, běžná → summary', () => {
     expect(summaryUsage({ adult: true })).toBe('summary-adult')
     expect(summaryUsage({ adult: false })).toBe('summary')
@@ -102,9 +121,11 @@ describe('resolveGameAi', () => {
     expect(resolveGameAi(config, defaultGameAiConfig(), 'correction')).toEqual({ name: 'AI s restrikcemi', provider: 'openrouter', model: 'openai/gpt-6.2-sol', apiKey: null })
   })
 
-  it('přiřazení na neexistující AI spadne na první AI v seznamu', () => {
+  it('přiřazení na neexistující AI spadne na první textovou AI v seznamu', () => {
     const broken = { ...defaultGameAiConfig(), usage: { ...defaultGameAiConfig().usage, summary: 'smazaná' } }
     expect(resolveGameAi(config, broken, 'summary').name).toBe('Necenzurovaná AI')
+    const voice: GameAi = { id: 'voice', name: 'Hlas', kind: 'speech', uncensored: false, provider: 'elevenlabs', model: 'm', voice: { id: 'v', name: 'Eva' } }
+    expect(resolveGameAi(config, { ...broken, ais: [voice, ...broken.ais] }, 'summary').name).toBe('Necenzurovaná AI')
   })
 
   it('requireGameAi bez klíče providera vyhodí 503 se jménem AI a názvem proměnné', () => {
