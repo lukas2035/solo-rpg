@@ -3,6 +3,15 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
 import { promptPreview } from '@solo-rpg/shared'
+import type { EntryPickState } from '@solo-rpg/module-sdk/client'
+import { useEntryPickerInternal } from '../moduleHost/context'
+
+/** Orámování repliky v režimu výběru replik modulu */
+const PICK_CLASSES: Record<EntryPickState, string> = {
+  selected: 'cursor-pointer ring-2 ring-[var(--accent)] shadow-[0_0_14px_rgba(170,59,255,0.35)]',
+  selectable: 'cursor-pointer outline outline-1 outline-dashed outline-[var(--accent)]/40 hover:outline-[var(--accent)]',
+  disabled: 'cursor-not-allowed opacity-50',
+}
 
 interface Character {
   id: string
@@ -105,6 +114,12 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const editRef = useRef<HTMLTextAreaElement | null>(null)
   const canChangeSpeaker = Boolean(onEntrySpeakerChange && speakerOptions && (speakerOptions.characters.length + speakerOptions.narrators.length > 0))
+  const picker = useEntryPickerInternal()
+  // Zapnutí režimu výběru ukončí rozepsanou editaci (blur ji už uložil) i výběr mluvčího
+  if (picker && (editingId !== null || speakerEditId !== null)) {
+    setEditingId(null)
+    setSpeakerEditId(null)
+  }
 
   useEffect(() => {
     const el = scrollRef.current
@@ -262,8 +277,10 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
           : entry.character
             ? { name: entry.character.name, label: entry.character.nickname, image: entry.character.image }
             : { name: narratorLabel(entry.narrator), label: narratorLabel(entry.narrator), image: entry.narrator?.image ?? null }
-        const speakerEditable = canChangeSpeaker && !isPrompt && !readOnly
-        const editable = Boolean(onEntryEdit) && !readOnly
+        // Režim výběru replik modulu: klik vybírá, editace, mazání ani změna mluvčího nejdou
+        const pickState = picker && !isPrompt && !readOnly ? picker.state(entry.id) : null
+        const speakerEditable = canChangeSpeaker && !isPrompt && !readOnly && !picker
+        const editable = Boolean(onEntryEdit) && !readOnly && !picker
         const editing = editingId === entry.id
         // Akce modulů jen u rozkliknuté repliky – při čtení příběhu nemají rušit
         const actions = entryActions && editing && !isPrompt && !readOnly ? entryActions(entry.id) : null
@@ -347,9 +364,16 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
                 </div>
               )}
               <div
-                className={`relative text-[var(--text)] leading-relaxed rounded-lg p-3 ${darkenEntries ? 'bg-black/75' : 'bg-black/30'} ${isPrompt ? 'border border-dashed border-cyan-500/40 italic' : ''} ${readOnly ? 'border border-dashed border-cyan-400/60' : ''} ${editable && editingId !== entry.id ? 'cursor-pointer' : ''}`}
-                onContextMenu={readOnly ? undefined : (e) => handleEntryContextMenu(e, entry)}
-                onClick={() => editable && editingId !== entry.id && startEditing(entry)}
+                className={`relative text-[var(--text)] leading-relaxed rounded-lg p-3 ${darkenEntries ? 'bg-black/75' : 'bg-black/30'} ${isPrompt ? 'border border-dashed border-cyan-500/40 italic' : ''} ${readOnly ? 'border border-dashed border-cyan-400/60' : ''} ${editable && editingId !== entry.id ? 'cursor-pointer' : ''} ${pickState ? PICK_CLASSES[pickState] : ''}`}
+                title={pickState === 'disabled' ? picker?.disabledHint : undefined}
+                onContextMenu={readOnly || picker ? undefined : (e) => handleEntryContextMenu(e, entry)}
+                onClick={() => {
+                  if (picker) {
+                    if (pickState && pickState !== 'disabled') picker.onPick(entry.id)
+                    return
+                  }
+                  if (editable && editingId !== entry.id) startEditing(entry)
+                }}
               >
                 {(actions || aiBadge || badges) && (
                   // mousedown nesmí vzít fokus textaree – její blur by editaci ukončil a tlačítko zmizelo dřív než klik.

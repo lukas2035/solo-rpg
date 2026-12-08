@@ -188,6 +188,21 @@ export interface NarratorRequest {
 /** `false` = generování se nespustí */
 export type NarratorGuard = (request: NarratorRequest) => boolean | Promise<boolean>
 
+/** Stav repliky v režimu výběru: vybraná / jde vybrat / vybrat nejde (ztlumená) */
+export type EntryPickState = 'selected' | 'selectable' | 'disabled'
+
+/**
+ * Režim výběru replik hrané scény (`useEntryPicker`, §8.4): dokud je zapnutý, klik na repliku příběhu ji neotevře
+ * k editaci, ale zavolá `onPick`; jádro repliky orámuje podle `state`. Pokyny pro AI a změny pozadí se nevybírají.
+ */
+export interface EntryPicker {
+  state(entryId: string): EntryPickState
+  /** Klik na repliku ve stavu `selected` nebo `selectable` */
+  onPick(entryId: string): void
+  /** Tooltip repliky, která vybrat nejde */
+  disabledHint?: string
+}
+
 /** Akce pro odeslání prázdného políčka hrané scény (`useEmptySubmitAction`); chybu (i zamítnutou promise) ohlásí jádro */
 export type EmptySubmitAction = (request: { sceneId: string }) => void | Promise<void>
 
@@ -210,6 +225,8 @@ export interface ModuleHostBridge {
   addGuard(guard: NarratorGuard): () => void
   /** Registrace akce prázdného Enteru; jádro použije akci prvního zapnutého modulu v pořadí registrace modulů */
   addEmptySubmitAction(moduleId: string, action: EmptySubmitAction): () => void
+  /** Zapne (null = vypne) režim výběru replik modulu; zapnutý může být jen jeden – poslední vyhrává */
+  setEntryPicker(moduleId: string, picker: EntryPicker | null): void
 }
 
 export interface ModuleScope {
@@ -420,6 +437,19 @@ export function useEmptySubmitAction(action: EmptySubmitAction): void {
   const { id } = useScope()
   const latest = useLatest(action)
   useEffect(() => bridge.addEmptySubmitAction(id, request => latest.current(request)), [bridge, id, latest])
+}
+
+/**
+ * Režim výběru replik (§8.4): dokud komponenta předává `picker`, klik na repliku hrané scény volá `picker.onPick`
+ * místo editace. `null` nebo odpojení komponenty režim vypne. `picker` memoizuj (`useMemo`) – nový objekt = překreslení scény.
+ */
+export function useEntryPicker(picker: EntryPicker | null): void {
+  const bridge = useBridge()
+  const { id } = useScope()
+  useEffect(() => {
+    bridge.setEntryPicker(id, picker)
+    return () => bridge.setEntryPicker(id, null)
+  }, [bridge, id, picker])
 }
 
 /** Uloží data sekce modulu, až jádro uloží formulář (sloty `scene.form`, `scene.aiSettings`, `entity.form`) */

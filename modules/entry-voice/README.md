@@ -8,9 +8,15 @@ Hlasová AI kampaně namluví repliku hrané scény. Nahrávka se uloží k repl
 - **▶️** – malá značka vpravo nahoře u každé namluvené repliky (slot `scene.entryBadges`), vidět pořád. Klik nahrávku
   přehraje, další klik (⏹) zastaví. Hraje vždy jen jedna nahrávka; přepnutí scény přehrávání zastaví.
   Když se text repliky od namluvení změnil, značka má oranžový rámeček a ⚠️ – nahrávka je ze starší verze.
-- **🔊 ☑** u psaní scény (slot `scene.inputToolbar`) – zapíná a vypíná značky ▶️. Platí pro celou kampaň a ukládá se
+- **▶️ ☑** u psaní scény (slot `scene.inputToolbar`) – zapíná a vypíná značky ▶️. Platí pro celou kampaň a ukládá se
   do nastavení modulu (`showBadges`). Se skrytými značkami jde nahrávku přehrát tlačítkem **▶️ Přehrát** u rozkliknuté
   repliky.
+- **🔊 Hromadně** u psaní scény – otevře panel hromadného namlouvání nad polem pro psaní (slot `scene.dock`) a přepne
+  scénu do režimu výběru replik (`useEntryPicker`): klik na repliku ji vybere / výběr zruší (editace se neotevře).
+  Vybrat jde jen nenamluvená replika nebo replika se změněným textem (⚠️); namluvené jsou ztlumené. V panelu:
+  Vybrat vše, Zrušit výběr, **⤵️ Od repliky dál** (další klik vybere repliku a všechny vybíratelné pod ní), počet
+  vybraných a znaků, **Namluvit vybrané** (postupně odshora, průběh „3 / 12“, ⏹ Zastavit po aktuální replice; první
+  chyba namlouvání zastaví), ✕ Zavřít. Přepnutí scény panel zavře.
 
 ## AI
 Hlasové použití `voice` (`kind: 'speech'`). V dialogu 🧠 → Použití mu jde přiřadit hlasovou AI; nepřiřazené = první

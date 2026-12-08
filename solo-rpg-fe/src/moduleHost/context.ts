@@ -1,5 +1,5 @@
 import type { ModuleManifest } from '@solo-rpg/module-sdk'
-import type { ClientModule, ModulePanel, SlotId } from '@solo-rpg/module-sdk/client'
+import type { ClientModule, EntryPicker, ModulePanel, SlotId } from '@solo-rpg/module-sdk/client'
 import type { GameModulesState } from '@solo-rpg/shared'
 import { createContext, useContext } from 'react'
 
@@ -92,6 +92,13 @@ export interface ModuleHostInternal {
   openGenerationRuns(): void
   /** Zvyšuje se po zavření dialogu generátoru – podnět k novému načtení skryté paměti scény */
   generationVersion: number
+  /** Zapnutý režim výběru replik některého modulu (`useEntryPicker`); null = běžné chování scény */
+  entryPicker: EntryPicker | null
+}
+
+/** Režim výběru replik modulu (null = žádný / mimo editor kampaně) */
+export function useEntryPickerInternal(): EntryPicker | null {
+  return useContext(ModuleHostInternalContext)?.entryPicker ?? null
 }
 
 /** Otevřený dialog generátoru */

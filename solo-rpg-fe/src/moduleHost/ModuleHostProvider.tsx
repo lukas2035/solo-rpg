@@ -3,6 +3,7 @@ import {
   ModuleHostBridgeContext,
   type CampaignActions,
   type CampaignSnapshot,
+  type EntryPicker,
   type ModuleHostBridge,
 } from '@solo-rpg/module-sdk/client'
 import type { GameModulesState } from '@solo-rpg/shared'
@@ -41,6 +42,8 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
   const [generationVersion, setGenerationVersion] = useState(0)
   const [runModal, setRunModal] = useState<{ game: string; runId: string } | null>(null)
   const [runsModal, setRunsModal] = useState<{ game: string; sceneId: string } | null>(null)
+  /** Zapnutý režim výběru replik (`useEntryPicker`) a modul, kterému patří */
+  const [picker, setPicker] = useState<{ moduleId: string; picker: EntryPicker } | null>(null)
   const currentSceneId = snapshot.currentScene?.id ?? null
   // Přepnutí scény (nebo kampaně) zavře dialog generátoru – generoval by do jiné scény, než pro kterou byl otevřen
   if (generator && generator.sceneId !== currentSceneId) {
@@ -108,6 +111,8 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
     subscribe: (name, handler) => runtime.subscribe(name, handler),
     addGuard: guard => runtime.addGuard(guard),
     addEmptySubmitAction: (moduleId, action) => runtime.addEmptySubmitAction(moduleId, action),
+    setEntryPicker: (moduleId, next) =>
+      setPicker(prev => (next ? { moduleId, picker: next } : prev?.moduleId === moduleId ? null : prev)),
   }), [gameName, runtime, updateLayout, assetVersion])
 
   const closeGenerator = useCallback(() => {
@@ -137,7 +142,8 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
       if (currentSceneId) setRunsModal({ game: gameName, sceneId: currentSceneId })
     },
     generationVersion,
-  }), [gameName, modules, enabled, manifests, slots, panels, panelsOpen, modalOpen, updateLayout, currentSceneId, generationVersion])
+    entryPicker: picker?.picker ?? null,
+  }), [gameName, modules, enabled, manifests, slots, panels, panelsOpen, modalOpen, updateLayout, currentSceneId, generationVersion, picker])
 
   const reportError = useCallback((message: string) => latest.current.actions.notify(message, 'error'), [])
 

@@ -1,6 +1,17 @@
 import { createContext, useContext } from 'react'
 import type { VoiceRecording, VoiceSettings } from '../shared/index.js'
 
+/** Hromadné namlouvání: otevřený panel ve scéně, výběr replik a průběh */
+export interface BulkState {
+  sceneId: string
+  /** Vybrané repliky (id) */
+  selected: ReadonlySet<string>
+  /** Další klik na repliku vybere ji a všechny nenamluvené pod ní */
+  fromMode: boolean
+  /** Běžící namlouvání: hotovo / celkem; null = neběží */
+  progress: { done: number; total: number } | null
+}
+
 export interface VoiceContextValue {
   /** Aktuální hraná scéna (null = žádná / próza) */
   sceneId: string | null
@@ -17,6 +28,21 @@ export interface VoiceContextValue {
   /** Přehraje nahrávku; hraje‑li už, zastaví ji */
   toggle(entryId: string, url: string): void
   setShowBadges(show: boolean): Promise<void>
+
+  /** Hromadné namlouvání v aktuální scéně; null = panel zavřený */
+  bulk: BulkState | null
+  /** Repliky scény, které jde hromadně namluvit (nenamluvené nebo se změněným textem), v pořadí scény */
+  eligible: readonly string[]
+  /** Počet znaků k namluvení u vybraných replik (podle nich se u hlasové AI platí) */
+  selectedChars: number
+  openBulk(): void
+  closeBulk(): void
+  selectAll(): void
+  clearSelection(): void
+  setFromMode(on: boolean): void
+  runBulk(): Promise<void>
+  /** Zastaví hromadné namlouvání po dokončení aktuální repliky */
+  stopBulk(): void
 }
 
 export const VoiceContext = createContext<VoiceContextValue | null>(null)

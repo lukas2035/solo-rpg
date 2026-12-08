@@ -564,6 +564,7 @@ Hooky pro komponenty modulu (implementaci dodá host přes context; SDK definuje
 | `useNarratorGuard(guard)` | registrace hlídače generování (§8.4) |
 | `useEmptySubmitAction(fn)` | registrace akce pro odeslání prázdného políčka hrané scény (§8.4) |
 | `useFormSubmit(form, fn)` | registrace uložení sekce modulu ve formulářovém slotu (§8.3) |
+| `useEntryPicker(picker \| null)` | režim výběru replik hrané scény – klik vybírá místo editace (§8.4) |
 
 **Vykreslování (implementace hostu):** komponenty modulu ve slotech a panelech se vykreslují portálem pod jedním
 kořenem modulu (`ModuleRoot` v `solo-rpg-fe/src/moduleHost/`) – uvnitř jeho `Provider`u a error boundary. Slot
@@ -632,6 +633,13 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
   zapnutého vestavěného AI vypravěče, spustí se on (dnešní chování); **(2)** jinak akce prvního zapnutého modulu,
   který nějakou zaregistroval (pořadí registrace modulů); **(3)** jinak se nestane nic. Chybu akce (i zamítnutou
   promise) ukáže editor v pruhu hlášek. Bez modulů je chování beze změny.
+- **Režim výběru replik:** modul přes `useEntryPicker(picker)` přepne hranou scénu (`StoryPanel`) do výběru –
+  `picker = { state(entryId): 'selected' | 'selectable' | 'disabled'; onPick(entryId); disabledHint? }`. Dokud je
+  zapnutý, klik na repliku příběhu **neotevře editaci**, ale zavolá `onPick` (u `disabled` nic); mazání pravým tlačítkem
+  a změna mluvčího nejdou, rozepsaná editace se ukončí. Jádro repliky orámuje: vybraná = plný rámeček v barvě
+  aplikace, jde vybrat = přerušovaný, nejde = ztlumená. Pokyny pro AI, změny pozadí a čekající návrh se nevybírají.
+  Zapnutý je nejvýš jeden výběr (poslední vyhrává); `null` nebo odpojení komponenty ho vypne. Výběr si drží modul
+  (typicky v `Provider`u) a ovládání ukáže ve slotu `scene.dock` (hromadné namlouvání u `entry-voice`).
 
 ### 8.5 Dialog „Moduly“
 Správa modulů má **vlastní tlačítko 🧩 v pásu kampaně** (`CharacterBar`, vedle ⚙️ a 🧠) a vlastní dialog
