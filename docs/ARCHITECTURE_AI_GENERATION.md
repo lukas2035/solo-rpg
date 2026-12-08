@@ -5,8 +5,9 @@ Výstup rozhovoru Lukáš ↔ Copilot (Claude Fable 5.2) ze 7. 12. 2026. Psáno 
 **rozšiřuje** o nové rozšiřující body) a na `docs/ARCHITECTURE_V2.md` §4 (AI v jádru). Zadání práce po fázích je
 v `docs/TASK_AI_GENERATION_PHASE1.md`.
 
-Stav: **jádro je v kódu** (fáze 1 – server, fáze 2 – klient; `docs/TASK_AI_GENERATION_PHASE1.md`), z modulů §9 je
-hotový `scene-opening` (fáze 3). Upřesnění z implementace jsou u příslušných oddílů (§4.2, §8.5, §9.1). Co je
+Stav: **jádro je v kódu** (fáze 1 – server, fáze 2 – klient; `docs/TASK_AI_GENERATION_PHASE1.md`), z modulů §9 jsou
+hotové `scene-opening` (fáze 3) a `random-table` (fáze 4). Upřesnění z implementace jsou u příslušných oddílů (§4.2,
+§8.5, §9.1, §9.2). Co je
 v textu označené „neověřeno“, je potřeba při implementaci ověřit.
 
 ---
@@ -702,6 +703,27 @@ Upřesnění z implementace (fáze 3; modul `modules/scene-opening/`, podrobnost
 - **Řádek vybírá server, ne AI** – hod je poctivý a ověřitelný.
 - **Ve skrytém režimu hráč vidí jen vyprávění** (rozhodl Lukáš). Číslo ani text vybraného řádku se neukazují;
   dostane se k nim jen přes 🔒 „Odkrýt“. Volba „ukázat vybraný řádek hned“ se případně doplní později.
+
+Upřesnění z implementace (fáze 4; modul `modules/random-table/`, podrobnosti v jeho `README.md`):
+- **Tři routy místo jedné:** `table` (vyrobí tabulku), `roll` (hod) a `interpret` (výklad). Ve skrytém režimu
+  dialog po hodu sám zavolá `interpret`, takže pro hráče je to jeden krok. Výklad jde zopakovat („Znovu vyložit“),
+  aniž by se házelo znovu. Hod na skrytou tabulku je **jen jeden** (druhý routa odmítne); viditelná tabulka server
+  nic neukládá a jeden hod hlídá jen dialog.
+- **Viditelná tabulka se tvoří bez skryté paměti** (`options.memory: false`) – její řádky vidí hráč a nesmí nic
+  vyzradit; běh proto není tajný. Skrytá tabulka paměť dostává (`secret: true`). Výklad dostává paměť vždy.
+- **Výsledek skrytého hodu** je položka skryté paměti s titulkem „Náhodná tabulka: <otázka>“ (jen hráčova otázka,
+  zkrácená na 60 znaků), obsahem „Na otázku … padlo na tabulce N možností číslo X: <řádek>“ a `data` s celou
+  tabulkou; `runId` = běh tabulky. Do promptů tak jde jen padlý řádek, ne celá tabulka. Po „Odkrýt“ hráč vidí
+  číslo a řádek; celou tabulku ukáže 🔍 tajného běhu tabulky (s potvrzením).
+- **Výklad** dostane otázku, číslo a řádek i ve skrytém režimu (běh je tajný) s pokynem neprozradit víc, než
+  postavy samy poznají. Nezmiňuje tabulku ani hod.
+- **Parsování tabulky:** JSON pole řetězců (toleruje blok kódu a text okolo); záložně očíslovaný seznam. Číslování
+  v řádcích se odstraní, prázdné řádky vynechají; jiný počet než N → `rejected`.
+- **Generátor `interpret` nemá dialog**, takže se v nabídce ✨ nezobrazuje. Obě použití AI (`text`, `text-adult`)
+  sdílí tabulka i výklad; bez nastavení se použije AI vypravěče.
+- **Nastavení modulu** = poslední volby dialogu (velikost, skrytá); formulář v okně Moduly modul nemá.
+- `sceneMarkdown` a konec přepisu jsou zkopírované ze `scene-opening` (moduly se navzájem neimportují); při třetím
+  výskytu je čas přesunout je do `module-sdk`.
 
 ### 9.3 `narrator-turn` – „Tah vypravěče“
 - **Co dělá:** hráč odehrál svůj tah („podívám se za roh“), teď je na tahu vypravěč: odpoví za svět a za postavy

@@ -1,0 +1,201 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`sestavení zpráv > skrytá tabulka s kontextem a pamětí 1`] = `
+[
+  {
+    "content": "SYSTÉM TABULKY",
+    "role": "system",
+  },
+  {
+    "content": "## Kampaň
+Temná fantasy.
+
+## Zadání scény
+Hororová scéna.
+
+## Kontext
+### Minulá scéna
+Hrdinové utekli z vesnice.
+
+## Co ví jen vypravěč
+### Tajné pozadí scény
+Hrobník je upír.
+
+## Scéna: Noc na hřbitově
+Lokace: Hřbitov
+Popis lokace:
+Starý hřbitov za vsí.
+Popis scény:
+Postavy hledají ztracený hrob.
+
+## Postavy hráče (za ty nemluv ani nejednej)
+- **Klára (Klára Nová)**
+  Mladá kněžka.
+
+## Další postavy ve scéně
+- **Hrobník (Hrobník Josef)**
+  Shrbený stařec.
+
+## Dosavadní text scény (konec)
+Vypravěč: Brána zavrzala.
+
+## Otázka
+Co najde Klára v hrobce?
+
+## Úkol
+Vyrob tabulku s přesně 6 možnostmi – odpovědmi na otázku výše.
+Tabulka je skrytá: hráč ji neuvidí, uvidí jen vyprávění výsledku. Možnosti mohou obsahovat i to, co postavy zatím nepoznají.
+Vrať jen JSON pole 6 řetězců.",
+    "role": "user",
+  },
+]
+`;
+
+exports[`sestavení zpráv > viditelná tabulka bez kontextu 1`] = `
+[
+  {
+    "content": "SYSTÉM TABULKY",
+    "role": "system",
+  },
+  {
+    "content": "## Kampaň
+Temná fantasy.
+
+## Zadání scény
+Hororová scéna.
+
+## Scéna: Noc na hřbitově
+Lokace: Hřbitov
+Popis lokace:
+Starý hřbitov za vsí.
+Popis scény:
+Postavy hledají ztracený hrob.
+
+## Postavy hráče (za ty nemluv ani nejednej)
+- **Klára (Klára Nová)**
+  Mladá kněžka.
+
+## Další postavy ve scéně
+- **Hrobník (Hrobník Josef)**
+  Shrbený stařec.
+
+## Dosavadní text scény (konec)
+Vypravěč: Brána zavrzala.
+
+## Otázka
+Co najde Klára v hrobce?
+
+## Úkol
+Vyrob tabulku s přesně 6 možnostmi – odpovědmi na otázku výše.
+Tabulku uvidí hráč celou – žádná možnost nesmí prozradit nic, co postavy nemohou vědět.
+Vrať jen JSON pole 6 řetězců.",
+    "role": "user",
+  },
+]
+`;
+
+exports[`sestavení zpráv > výklad skryté tabulky 1`] = `
+[
+  {
+    "content": "SYSTÉM VÝKLADU",
+    "role": "system",
+  },
+  {
+    "content": "## Kampaň
+Temná fantasy.
+
+## Zadání scény
+Hororová scéna.
+
+## Kontext
+### Minulá scéna
+Hrdinové utekli z vesnice.
+
+## Co ví jen vypravěč
+### Tajné pozadí scény
+Hrobník je upír.
+
+## Scéna: Noc na hřbitově
+Lokace: Hřbitov
+Popis lokace:
+Starý hřbitov za vsí.
+Popis scény:
+Postavy hledají ztracený hrob.
+
+## Postavy hráče (za ty nemluv ani nejednej)
+- **Klára (Klára Nová)**
+  Mladá kněžka.
+
+## Další postavy ve scéně
+- **Hrobník (Hrobník Josef)**
+  Shrbený stařec.
+
+## Dosavadní text scény (konec)
+Vypravěč: Brána zavrzala.
+
+## Výsledek hodu
+Otázka hráče: Co najde Klára v hrobce?
+Na tabulce 20 možností padlo číslo 17:
+Starou mapu krypty.
+
+Výsledek je skrytý (v části „Co ví jen vypravěč“ pod nadpisem „Náhodná tabulka: Co najde Klára v hrobce?“) – hráč ho nezná a uvidí jen tvé vyprávění.
+
+## Úkol
+Vylož výsledek hodu: napiš repliku vypravěče, co postavy v tuto chvíli vnímají. Plynule navaž na dosavadní text scény.
+Neprozraď víc, než mohou postavy samy poznat.",
+    "role": "user",
+  },
+]
+`;
+
+exports[`sestavení zpráv > výklad viditelné tabulky 1`] = `
+[
+  {
+    "content": "SYSTÉM VÝKLADU",
+    "role": "system",
+  },
+  {
+    "content": "## Kampaň
+Temná fantasy.
+
+## Zadání scény
+Hororová scéna.
+
+## Kontext
+### Minulá scéna
+Hrdinové utekli z vesnice.
+
+## Co ví jen vypravěč
+### Tajné pozadí scény
+Hrobník je upír.
+
+## Scéna: Noc na hřbitově
+Lokace: Hřbitov
+Popis lokace:
+Starý hřbitov za vsí.
+Popis scény:
+Postavy hledají ztracený hrob.
+
+## Postavy hráče (za ty nemluv ani nejednej)
+- **Klára (Klára Nová)**
+  Mladá kněžka.
+
+## Další postavy ve scéně
+- **Hrobník (Hrobník Josef)**
+  Shrbený stařec.
+
+## Dosavadní text scény (konec)
+Vypravěč: Brána zavrzala.
+
+## Výsledek hodu
+Otázka hráče: Co najde Klára v hrobce?
+Na tabulce 20 možností padlo číslo 17:
+Starou mapu krypty.
+
+## Úkol
+Vylož výsledek hodu: napiš repliku vypravěče, co postavy v tuto chvíli vnímají. Plynule navaž na dosavadní text scény.
+Hráč výsledek zná – rozveď ho do živého vyprávění.",
+    "role": "user",
+  },
+]
+`;
