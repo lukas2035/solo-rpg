@@ -17,6 +17,12 @@ Hlasová AI kampaně namluví repliku hrané scény. Nahrávka se uloží k repl
   Vybrat vše, Zrušit výběr, **⤵️ Od repliky dál** (další klik vybere repliku a všechny vybíratelné pod ní), počet
   vybraných a znaků, **Namluvit vybrané** (postupně odshora, průběh „3 / 12“, ⏹ Zastavit po aktuální replice; první
   chyba namlouvání zastaví), ✕ Zavřít. Přepnutí scény panel zavře.
+- **🎧 Přehrávat** vedle Hromadně – otevře panel přehrávání scény (slot `scene.dock`) a přepne scénu do režimu výběru:
+  klik na namluvenou repliku přehraje ji a po ní všechny další namluvené až do konce scény (repliky bez nahrávky jsou
+  ztlumené a přeskočí se). Hrající replika má plný rámeček a scéna se na ni posune (`focus` výběru). Klik na jinou
+  namluvenou repliku přeskočí na ni. V panelu: ⏮ / ⏭, ▶️ Od začátku / ⏸ Pauza / ▶️ Pokračovat, ⏹ Stop, **🔁 Dokola**
+  (po poslední nahrávce znovu od první; neukládá se), pozice „3 / 12“, ✕ Zavřít. Hromadné namlouvání a přehrávání jsou
+  otevřené nejvýš jedno; přepnutí scény přehrávání zastaví a panel zavře.
 
 ## AI
 Hlasové použití `voice` (`kind: 'speech'`). V dialogu 🧠 → Použití mu jde přiřadit hlasovou AI; nepřiřazené = první

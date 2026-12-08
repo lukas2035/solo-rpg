@@ -557,6 +557,7 @@ Hooky pro komponenty modulu (implementaci dodá host přes context; SDK definuje
 |---|---|
 | `useCampaign()` | `CampaignSnapshot` |
 | `useAssetUrl(ref)` | URL obrázku kampaně (např. portrét `character.image`) pro `<img>`; null = bez obrázku |
+| `useAssetUrlResolver()` | funkce `ref → URL \| null` jako `useAssetUrl`, ale volatelná mimo vykreslování (např. přehrávání víc nahrávek za sebou) |
 | `useCampaignActions()` | `CampaignActions` (`openPanel` / `closePanel` míří na panely volajícího modulu) |
 | `useModule<S>()` | `{ id, settings: S, saveSettings(next), api }` – `api.request<T>(method, path, body?)` míří na `/api/games/:game/modules/<id>/…` a nese stejné hlavičky jako `utils/api.ts` |
 | `useModuleData<T>(key, entityId?)` | `{ value, loading, error, save, remove, reload }` (§5.3); klíč `kolekce/položka` míří na položku kolekce |
@@ -636,12 +637,14 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
   který nějakou zaregistroval (pořadí registrace modulů); **(3)** jinak se nestane nic. Chybu akce (i zamítnutou
   promise) ukáže editor v pruhu hlášek. Bez modulů je chování beze změny.
 - **Režim výběru replik:** modul přes `useEntryPicker(picker)` přepne hranou scénu (`StoryPanel`) do výběru –
-  `picker = { state(entryId): 'selected' | 'selectable' | 'disabled'; onPick(entryId); disabledHint? }`. Dokud je
+  `picker = { state(entryId): 'selected' | 'selectable' | 'disabled'; onPick(entryId); disabledHint?; focus? }`. Dokud je
   zapnutý, klik na repliku příběhu **neotevře editaci**, ale zavolá `onPick` (u `disabled` nic); mazání pravým tlačítkem
   a změna mluvčího nejdou, rozepsaná editace se ukončí. Jádro repliky orámuje: vybraná = plný rámeček v barvě
   aplikace, jde vybrat = přerušovaný, nejde = ztlumená. Pokyny pro AI, změny pozadí a čekající návrh se nevybírají.
   Zapnutý je nejvýš jeden výběr (poslední vyhrává); `null` nebo odpojení komponenty ho vypne. Výběr si drží modul
-  (typicky v `Provider`u) a ovládání ukáže ve slotu `scene.dock` (hromadné namlouvání u `entry-voice`).
+  (typicky v `Provider`u) a ovládání ukáže ve slotu `scene.dock` (hromadné namlouvání a přehrávání u `entry-voice`).
+  `focus` = id repliky, kterou jádro při změně posune do viditelné části scény (není‑li už celá vidět) – např. právě
+  přehrávaná replika.
 
 ### 8.5 Dialog „Moduly“
 Správa modulů má **vlastní tlačítko 🧩 v pásu kampaně** (`CharacterBar`, vedle ⚙️ a 🧠) a vlastní dialog

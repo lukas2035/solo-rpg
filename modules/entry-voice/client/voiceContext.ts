@@ -12,6 +12,16 @@ export interface BulkState {
   progress: { done: number; total: number } | null
 }
 
+/** Přehrávání scény: nahrávky od vybrané repliky postupně až do konce scény */
+export interface ListenState {
+  sceneId: string
+  /** Replika, která právě hraje (nebo je pozastavená); null = nic nehraje */
+  entry: string | null
+  paused: boolean
+  /** Po poslední nahrávce scény pokračovat od první */
+  loop: boolean
+}
+
 export interface VoiceContextValue {
   /** Aktuální hraná scéna (null = žádná / próza) */
   sceneId: string | null
@@ -25,8 +35,8 @@ export interface VoiceContextValue {
   narrate(entryId: string): Promise<void>
   /** Replika, jejíž nahrávka právě hraje */
   playing: string | null
-  /** Přehraje nahrávku; hraje‑li už, zastaví ji */
-  toggle(entryId: string, url: string): void
+  /** Přehraje nahrávku; hraje‑li už, zastaví ji. V režimu přehrávání scény pokračuje od ní dál. */
+  toggle(entryId: string): void
   setShowBadges(show: boolean): Promise<void>
 
   /** Hromadné namlouvání v aktuální scéně; null = panel zavřený */
@@ -43,6 +53,21 @@ export interface VoiceContextValue {
   runBulk(): Promise<void>
   /** Zastaví hromadné namlouvání po dokončení aktuální repliky */
   stopBulk(): void
+
+  /** Přehrávání scény; null = panel zavřený */
+  listen: ListenState | null
+  /** Namluvené repliky scény v pořadí scény */
+  playable: readonly string[]
+  openListen(): void
+  closeListen(): void
+  /** Přehraje repliku a po ní další namluvené až do konce scény */
+  playFrom(entryId: string): void
+  togglePause(): void
+  /** Zastaví přehrávání (panel zůstane otevřený) */
+  stopListen(): void
+  /** Přeskočí na další (+1) / předchozí (−1) namluvenou repliku */
+  skip(step: 1 | -1): void
+  setLoop(loop: boolean): void
 }
 
 export const VoiceContext = createContext<VoiceContextValue | null>(null)

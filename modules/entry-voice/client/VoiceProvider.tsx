@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useCampaign, useCampaignActions, useCampaignEvent, useEntryPicker, useModule, type EntryPicker } from '@solo-rpg/module-sdk/client'
+import { useAssetUrlResolver, useCampaign, useCampaignActions, useCampaignEvent, useEntryPicker, useModule, type EntryPicker } from '@solo-rpg/module-sdk/client'
 import { DEFAULT_SETTINGS, speechText, textHash, VoiceSettingsSchema, type SceneVoices, type VoiceRecording, type VoiceSettings } from '../shared/index.js'
-import { VoiceContext, type BulkState, type VoiceContextValue } from './voiceContext.js'
+import { VoiceContext, type BulkState, type ListenState, type VoiceContextValue } from './voiceContext.js'
 
 const errorMessage = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message : fallback)
 const scenePath = (sceneId: string) => `/scenes/${encodeURIComponent(sceneId)}`
@@ -43,36 +43,46 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   })
 
   // ---------- přehrávání: jedna nahrávka naráz ----------
+  const resolveUrl = useAssetUrlResolver()
+  const voicesRef = useRef(voices)
+  const resolveUrlRef = useRef(resolveUrl)
+  useEffect(() => {
+    voicesRef.current = voices
+    resolveUrlRef.current = resolveUrl
+  })
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const [playing, setPlaying] = useState<string | null>(null)
+  const [listenRaw, setListen] = useState<ListenState | null>(null)
+  const updateListen = useCallback((change: (state: ListenState) => ListenState) => setListen(prev => (prev ? change(prev) : prev)), [])
+
   const stop = useCallback(() => {
     audioRef.current?.pause()
     audioRef.current = null
     setPlaying(null)
-  }, [])
+    updateListen(l => ({ ...l, entry: null, paused: false }))
+  }, [updateListen])
   useEffect(() => stop, [stop])
 
-  const toggle = useCallback((entryId: string, url: string) => {
-    if (playing === entryId) {
-      stop()
-      return
-    }
+  /** Spustí nahrávku repliky; `onEnded` se zavolá, jen pokud ji mezitím nic nenahradilo */
+  const startAudio = useCallback((entryId: string, onEnded: () => void): boolean => {
+    const rec = voicesRef.current?.[entryId]
+    const url = rec ? resolveUrlRef.current(rec.ref) : null
+    if (!url) return false
     audioRef.current?.pause()
     const audio = new Audio(url)
     audioRef.current = audio
     setPlaying(entryId)
-    const done = () => {
-      if (audioRef.current === audio) {
-        audioRef.current = null
-        setPlaying(null)
-      }
-    }
-    audio.addEventListener('ended', done)
-    audio.play().catch(() => {
-      done()
+    audio.addEventListener('ended', () => {
+      if (audioRef.current === audio) onEnded()
+    })
+    audio.play().catch((error: unknown) => {
+      // AbortError = přehrávání přerušila pauza dřív, než se nahrávka rozehrála – není to chyba
+      if (audioRef.current !== audio || (error instanceof DOMException && error.name === 'AbortError')) return
+      stop()
       notify('Nahrávku se nepodařilo přehrát.', 'error')
     })
-  }, [playing, stop, notify])
+    return true
+  }, [stop, notify])
 
   // ---------- namlouvání ----------
   /** Namluví jednu repliku; chybu ohlásí a vrátí false */
@@ -121,6 +131,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     stop()
     stopRequested.current = true
     setBulk(null)
+    setListen(null)
   })
 
   /** Repliky příběhu s textem k namluvení, které ještě nahrávku nemají (nebo mají ze starší verze textu) */
@@ -145,8 +156,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const updateBulk = useCallback((change: (state: BulkState) => BulkState) => setBulk(prev => (prev ? change(prev) : prev)), [])
   const openBulk = useCallback(() => {
     const id = sceneIdRef.current
-    if (id) setBulk({ sceneId: id, selected: new Set(), fromMode: false, progress: null })
-  }, [])
+    if (!id) return
+    stop()
+    setListen(null)
+    setBulk({ sceneId: id, selected: new Set(), fromMode: false, progress: null })
+  }, [stop])
   const closeBulk = useCallback(() => {
     stopRequested.current = true
     setBulk(null)
@@ -169,15 +183,6 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     })
   }, [updateBulk, eligible])
 
-  const picker = useMemo<EntryPicker | null>(() => {
-    if (!bulk) return null
-    return {
-      state: entryId => (selected.has(entryId) ? 'selected' : eligibleSet.has(entryId) ? 'selectable' : 'disabled'),
-      onPick,
-      disabledHint: 'Už je namluvená – znovu ji namluvíš po kliknutí na text mimo hromadný výběr (🔊 Namluvit znovu)',
-    }
-  }, [bulk, selected, eligibleSet, onPick])
-  useEntryPicker(picker)
 
   const runBulk = useCallback(async () => {
     const id = sceneIdRef.current
@@ -205,6 +210,101 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 
   const stopBulk = useCallback(() => { stopRequested.current = true }, [])
 
+  // ---------- přehrávání scény ----------
+  const listen = listenRaw && listenRaw.sceneId === sceneId ? listenRaw : null
+  const listenRef = useRef(listen)
+  useEffect(() => { listenRef.current = listen })
+
+  /** Namluvené repliky scény v pořadí scény (i ty se změněným textem – hraje se starší nahrávka) */
+  const playable = useMemo(() => currentEntries.filter(e => !e.kind && voices?.[e.id]).map(e => e.id), [currentEntries, voices])
+  const playableSet = useMemo(() => new Set(playable), [playable])
+  const playableRef = useRef(playable)
+  useEffect(() => { playableRef.current = playable })
+
+  const playFrom = useCallback(function playFrom(entryId: string) {
+    const started = startAudio(entryId, () => {
+      const list = playableRef.current
+      const next = list[list.indexOf(entryId) + 1] ?? (listenRef.current?.loop ? list[0] : undefined)
+      if (next && listenRef.current) playFrom(next)
+      else stop()
+    })
+    if (started) updateListen(l => ({ ...l, entry: entryId, paused: false }))
+  }, [startAudio, stop, updateListen])
+
+  const togglePause = useCallback(() => {
+    const audio = audioRef.current
+    const state = listenRef.current
+    if (!state?.entry) {
+      if (playableRef.current.length) playFrom(playableRef.current[0])
+      return
+    }
+    if (!audio) return
+    if (state.paused) {
+      audio.play().catch(() => stop())
+      updateListen(l => ({ ...l, paused: false }))
+    } else {
+      audio.pause()
+      updateListen(l => ({ ...l, paused: true }))
+    }
+  }, [playFrom, stop, updateListen])
+
+  const skip = useCallback((step: 1 | -1) => {
+    const current = listenRef.current?.entry
+    const list = playableRef.current
+    if (!current) return
+    const target = list[list.indexOf(current) + step]
+    if (target) playFrom(target)
+  }, [playFrom])
+
+  const openListen = useCallback(() => {
+    const id = sceneIdRef.current
+    if (!id) return
+    stopRequested.current = true
+    setBulk(null)
+    stop()
+    setListen({ sceneId: id, entry: null, paused: false, loop: false })
+  }, [stop])
+  const closeListen = useCallback(() => {
+    stop()
+    setListen(null)
+  }, [stop])
+  const setLoop = useCallback((loop: boolean) => updateListen(l => ({ ...l, loop })), [updateListen])
+
+  const toggle = useCallback((entryId: string) => {
+    if (playing === entryId) {
+      stop()
+      return
+    }
+    if (listenRef.current) {
+      playFrom(entryId)
+      return
+    }
+    startAudio(entryId, () => {
+      audioRef.current = null
+      setPlaying(null)
+    })
+  }, [playing, stop, playFrom, startAudio])
+
+  const picker = useMemo<EntryPicker | null>(() => {
+    if (bulk) {
+      return {
+        state: entryId => (selected.has(entryId) ? 'selected' : eligibleSet.has(entryId) ? 'selectable' : 'disabled'),
+        onPick,
+        disabledHint: 'Už je namluvená – znovu ji namluvíš po kliknutí na text mimo hromadný výběr (🔊 Namluvit znovu)',
+      }
+    }
+    if (listen) {
+      return {
+        state: entryId => (entryId === listen.entry ? 'selected' : playableSet.has(entryId) ? 'selectable' : 'disabled'),
+        onPick: playFrom,
+        disabledHint: 'Nemá nahrávku – přehrávání ji přeskočí',
+        focus: listen.entry,
+      }
+    }
+    return null
+  }, [bulk, selected, eligibleSet, onPick, listen, playableSet, playFrom])
+  useEntryPicker(picker)
+
   const setShowBadges = useCallback(async (show: boolean) => {
     try {
       await saveSettings({ ...settings, showBadges: show })
@@ -219,9 +319,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     () => ({
       sceneId, settings, recording, isStale, narrating, narrate, playing, toggle, setShowBadges,
       bulk: bulkView, eligible, selectedChars, openBulk, closeBulk, selectAll, clearSelection, setFromMode, runBulk, stopBulk,
+      listen, playable, openListen, closeListen, playFrom, togglePause, stopListen: stop, skip, setLoop,
     }),
     [sceneId, settings, recording, isStale, narrating, narrate, playing, toggle, setShowBadges,
-      bulkView, eligible, selectedChars, openBulk, closeBulk, selectAll, clearSelection, setFromMode, runBulk, stopBulk],
+      bulkView, eligible, selectedChars, openBulk, closeBulk, selectAll, clearSelection, setFromMode, runBulk, stopBulk,
+      listen, playable, openListen, closeListen, playFrom, togglePause, stop, skip, setLoop],
   )
   return <VoiceContext.Provider value={value}>{children}</VoiceContext.Provider>
 }

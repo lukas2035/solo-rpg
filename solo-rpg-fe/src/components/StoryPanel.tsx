@@ -128,6 +128,18 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
     }
   }, [entries.length, pending?.entry.id])
 
+  // Replika, na kterou modul v režimu výběru ukazuje (např. právě přehrávaná): posunout ji do viditelné části
+  const pickFocus = picker?.focus ?? null
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el || !pickFocus) return
+    const node = el.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(pickFocus)}"]`)
+    if (!node) return
+    const view = el.getBoundingClientRect()
+    const box = node.getBoundingClientRect()
+    if (box.top < view.top || box.bottom > view.bottom) node.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [pickFocus])
+
   // Platná změna pozadí = poslední záznam `background`, jehož horní okraj je nad spodním okrajem viditelné části
   // (už se „objevil“). Přepočítá se při scrollování, změně velikosti a změně záznamů.
   const activeBackgroundRef = useRef<string | null | undefined>(undefined)
@@ -288,7 +300,7 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
         const aiBadge = editing && entry.ai
 
         return (
-          <div key={entry.id} data-empty-area className={`group flex animate-fadeIn gap-4 ${isPrompt ? 'opacity-80' : ''}`} style={{ alignItems: 'flex-start' }}>
+          <div key={entry.id} data-entry-id={entry.id} data-empty-area className={`group flex animate-fadeIn gap-4 ${isPrompt ? 'opacity-80' : ''}`} style={{ alignItems: 'flex-start' }}>
             {/* Fixní šířka kontejner pro obrázek */}
             <div data-empty-area style={{ width: `${ENTRY_IMAGE_MAX_WIDTH}px`, flexShrink: 0 }}>
               {isPrompt ? (

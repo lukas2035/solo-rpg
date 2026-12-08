@@ -204,6 +204,8 @@ export interface EntryPicker {
   onPick(entryId: string): void
   /** Tooltip repliky, která vybrat nejde */
   disabledHint?: string
+  /** Replika, kterou jádro při změně posune do viditelné části scény (např. právě přehrávaná); null = žádná */
+  focus?: string | null
 }
 
 /** Akce pro odeslání prázdného políčka hrané scény (`useEmptySubmitAction`); chybu (i zamítnutou promise) ohlásí jádro */
@@ -266,6 +268,12 @@ export function useCampaign(): CampaignSnapshot {
 /** URL obrázku kampaně (např. portrét postavy `character.image`) pro `<img>`; null = bez obrázku */
 export function useAssetUrl(ref: ImageRef): string | null {
   return useBridge().assetUrl(ref)
+}
+
+/** Převod odkazů na soubory kampaně na URL mimo vykreslování (např. při přehrávání víc nahrávek za sebou) */
+export function useAssetUrlResolver(): (ref: ImageRef) => string | null {
+  const bridge = useBridge()
+  return useCallback((ref: ImageRef) => bridge.assetUrl(ref), [bridge])
 }
 
 export function useCampaignActions(): CampaignActions {
