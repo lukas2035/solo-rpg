@@ -327,7 +327,7 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   id = `AiProviderIdSchema` v shared): OpenRouter, Mistral AI, **Venice AI** (`ai/venice.ts`; posílá `venice_parameters` – vypnutý systémový
   prompt Venice a odstranění `<think>` bloků). Klíče se na FE neposílají, jen `hasApiKey` (`GET /api/ai/providers`). Katalog modelů
   pro nápovědu: `ai/models.ts` (`GET <baseUrl>/models`). Nový provider = záznam v registru + klient + větev v `callProvider`.
-- **Hlasová AI – ElevenLabs** (převod textu na řeč; `ELEVENLABS_API_KEY`, `ELEVENLABS_MODEL` = `eleven_multilingual_v2`):
+- **Hlasová AI – ElevenLabs** (převod textu na řeč; `ELEVENLABS_API_KEY`, `ELEVENLABS_MODEL` = `eleven_v4`):
   druh providera `AI_PROVIDER_KINDS` (shared: `text` / `speech`), `GameAi.kind` (volitelné, chybí = textová, čti `aiKindOf`)
   a `GameAi.voice { id, name }`. `validateGameAiConfig`: druh AI = druh providera, hlasová AI musí mít hlas a nejde přiřadit
   použití jádra ani modulu (všechna generují text); `resolveGameAi` padá jen na textovou AI. Klient `ai/elevenLabs.ts`
@@ -336,6 +336,8 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   `callProvider('elevenlabs')` vrací 400. Routy: `GET /api/ai/providers/:id/voices`, `POST /api/ai/speech/test` (vrací zvuk,
   účel `speech-test`, max `SPEECH_TEST_MAX_CHARS` znaků). FE: přepínač druhu, výběr hlasu s ukázkou a „▶ Vyzkoušet“ v `AiEditModal`.
   Zatím se nikde v kampani nepoužívá – napojení (namlouvání scén) přijde přes modul. Volání se skutečným klíčem neověřeno.
+  Výchozí „Hlasová AI“ (id `speech`, `eleven_v4`, hlas Jessica `cgSgspJ2msm6clMCkdW9`) je v `defaultGameAiConfig`; do uložených
+  nastavení ji jednou doplní `upgradeGameAiConfig` a zapíše do `GameAiConfig.seededAis` – smazaná se už nevrátí.
 - **AI kampaně** (dialog 🧠 v `CharacterBar` → `AiSettingsModal` + `AiEditModal`; uloženo per kampaň ve sloupci `games.ai_config`,
   migrace `0012`; `GET/PUT /api/games/:game/ai`; `StorageProvider.getGameAi/saveGameAi`): `GameAiConfig { ais: GameAi[], usage, correctionEnabled }`.
   `GameAi` = pojmenovaná kombinace providera a modelu + příznak `uncensored` (jen informace od hráče, aplikace ho nevynucuje).

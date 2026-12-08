@@ -67,7 +67,7 @@ export const AI_PROVIDER_DEFS: Record<AiProvider, AiProviderDef> = {
     baseUrl: 'https://api.elevenlabs.io',
     apiKeyEnv: 'ELEVENLABS_API_KEY',
     modelEnv: 'ELEVENLABS_MODEL',
-    defaultModel: 'eleven_multilingual_v2',
+    defaultModel: 'eleven_v4',
     modelsUrl: 'https://elevenlabs.io/docs/overview/models',
     publicModelList: false,
   },

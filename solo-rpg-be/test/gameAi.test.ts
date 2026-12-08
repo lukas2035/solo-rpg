@@ -16,7 +16,9 @@ describe('výchozí nastavení AI kampaně', () => {
       { id: 'uncensored', name: 'Necenzurovaná AI', uncensored: true, provider: 'venice', model: 'deepseek-v4-1-flash-1017-uncensored' },
       { id: 'restricted', name: 'AI s restrikcemi', uncensored: false, provider: 'openrouter', model: 'openai/gpt-6.2-sol' },
       { id: 'image-prompt', name: 'AI pro prompty obrázků', uncensored: false, provider: 'openrouter', model: 'openai/gpt-6-luna' },
+      { id: 'speech', name: 'Hlasová AI', kind: 'speech', uncensored: false, provider: 'elevenlabs', model: 'eleven_v4', voice: { id: 'cgSgspJ2msm6clMCkdW9', name: 'Jessica - Playful, Bright, Warm' } },
     ])
+    expect(ai.seededAis).toEqual(['speech'])
     expect(ai.usage).toEqual({ narrator: 'uncensored', summary: 'restricted', 'summary-adult': 'uncensored', prose: 'uncensored', correction: 'restricted', 'image-prompt': 'image-prompt' })
     expect(ai.correctionEnabled).toBe(false)
     expect(GameAiConfigSchema.safeParse(ai).success).toBe(true)
@@ -72,14 +74,30 @@ describe('validateGameAiConfig', () => {
     const { 'image-prompt': _added, ...oldUsage } = base().usage
     const old = { ...base(), ais: base().ais.filter(a => a.id !== 'image-prompt'), usage: oldUsage }
     const upgraded = GameAiConfigSchema.parse(upgradeGameAiConfig(old))
-    expect(upgraded.ais.map(a => a.id)).toEqual(['uncensored', 'restricted', 'image-prompt'])
+    expect(upgraded.ais.map(a => a.id)).toEqual(['uncensored', 'restricted', 'speech', 'image-prompt'])
     expect(upgraded.usage['image-prompt']).toBe('image-prompt')
     expect(validateGameAiConfig(upgraded)).toBeNull()
 
     const own = { ...old, ais: [...old.ais, { id: 'mine', name: 'AI pro prompty obrázků', uncensored: false, provider: 'mistral' as const, model: 'm' }] }
     const reused = GameAiConfigSchema.parse(upgradeGameAiConfig(own))
-    expect(reused.ais).toHaveLength(3)
+    expect(reused.ais).toHaveLength(4)
     expect(reused.usage['image-prompt']).toBe('mine')
+  })
+
+  it('uložené nastavení z doby před výchozí hlasovou AI: doplní ji jednou, smazaná se nevrátí', () => {
+    const { seededAis: _flag, ...old } = { ...base(), ais: base().ais.filter(a => a.id !== 'speech') }
+    const upgraded = GameAiConfigSchema.parse(upgradeGameAiConfig(old))
+    expect(upgraded.ais.at(-1)).toMatchObject({ id: 'speech', kind: 'speech', provider: 'elevenlabs', model: 'eleven_v4', voice: { id: 'cgSgspJ2msm6clMCkdW9' } })
+    expect(upgraded.seededAis).toEqual(['speech'])
+    expect(validateGameAiConfig(upgraded)).toBeNull()
+    // Hráč ji smazal → zůstane smazaná
+    const deleted = { ...upgraded, ais: upgraded.ais.filter(a => a.id !== 'speech') }
+    expect(upgradeGameAiConfig(deleted)).toBe(deleted)
+    // AI se stejným jménem už má → nepřidá druhou, jen si poznamená, že doplnění proběhlo
+    const own = { ...old, ais: [...old.ais, { id: 'mine', name: 'hlasová ai', kind: 'speech' as const, uncensored: true, provider: 'elevenlabs' as const, model: 'm', voice: { id: 'v', name: 'Eva' } }] }
+    const kept = GameAiConfigSchema.parse(upgradeGameAiConfig(own))
+    expect(kept.ais.filter(a => a.provider === 'elevenlabs').map(a => a.id)).toEqual(['mine'])
+    expect(kept.seededAis).toEqual(['speech'])
   })
 
   it('uložené nastavení z doby výběru kontextových scén v jádru: použití `context` zahodí', () => {
@@ -89,7 +107,7 @@ describe('validateGameAiConfig', () => {
   })
 
   it('hlasová AI: potřebuje hlasového providera a hlas, textová AI hlasového providera mít nesmí', () => {
-    const speech: GameAi = { id: 'voice', name: 'Vypravěčka', kind: 'speech', uncensored: true, provider: 'elevenlabs', model: 'eleven_v3', voice: { id: 'v1', name: 'Eva' } }
+    const speech: GameAi = { id: 'voice', name: 'Vypravěčka', kind: 'speech', uncensored: true, provider: 'elevenlabs', model: 'eleven_v4', voice: { id: 'v1', name: 'Eva' } }
     const withAi = (ai: GameAi) => ({ ...base(), ais: [...base().ais, ai] })
     expect(validateGameAiConfig(withAi(speech))).toBeNull()
     expect(GameAiConfigSchema.safeParse(withAi(speech)).success).toBe(true)
