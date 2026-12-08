@@ -118,11 +118,11 @@ describe('validateGameAiConfig', () => {
     expect(aiKindOf({})).toBe('text')
   })
 
-  it('hlasovou AI nejde přiřadit použití jádra ani modulu (všechna generují text)', () => {
+  it('hlasovou AI nejde přiřadit použití jádra (všechna generují text); použití modulu ano – druh zná jen manifest', () => {
     const speech: GameAi = { id: 'voice', name: 'Vypravěčka', kind: 'speech', uncensored: false, provider: 'elevenlabs', model: 'm', voice: { id: 'v1', name: 'Eva' } }
     const ais = [...base().ais, speech]
     expect(validateGameAiConfig({ ...base(), ais, usage: { ...base().usage, prose: 'voice' } })).toContain('Hlasovou AI nejde přiřadit')
-    expect(validateGameAiConfig({ ...base(), ais, moduleUsage: { 'gen:text': 'voice' } })).toContain('použití modulu')
+    expect(validateGameAiConfig({ ...base(), ais, moduleUsage: { 'gen:voice': 'voice' } })).toBeNull()
   })
 
   it('shrnutí si AI vybírá podle příznaku scény: 🔞 scéna → summary-adult, běžná → summary', () => {

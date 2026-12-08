@@ -1,0 +1,174 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify'
+import { defaultGameAiConfig, type SceneMeta } from '@solo-rpg/shared'
+// Výjimka §3.4 pravidlo 6: testy modulu smějí sáhnout do jádra, aby ho spustily nad skutečným Postgresem
+import type { Config } from '../../../solo-rpg-be/src/config.js'
+import { loadConfig } from '../../../solo-rpg-be/src/config.js'
+import { ModuleHost } from '../../../solo-rpg-be/src/moduleHost/host.js'
+import { registerModuleRoutes } from '../../../solo-rpg-be/src/moduleHost/routes.js'
+import { sendError } from '../../../solo-rpg-be/src/routes/games.js'
+import { FsAssetStore } from '../../../solo-rpg-be/src/storage/AssetStore.js'
+import { openDatabase, type Database } from '../../../solo-rpg-be/src/storage/db.js'
+import { GenerationRepository } from '../../../solo-rpg-be/src/storage/GenerationRepository.js'
+import { ModuleRepository } from '../../../solo-rpg-be/src/storage/ModuleRepository.js'
+import { PostgresProvider } from '../../../solo-rpg-be/src/storage/PostgresProvider.js'
+import { MODULE_ID, speechText, textHash, type SceneVoices, type VoiceRecording } from '../shared/index.js'
+import entryVoice from '../server/index.js'
+
+const log = { warn() {}, info() {}, error() {}, debug() {}, trace() {}, fatal() {}, child: () => log } as unknown as FastifyBaseLogger
+const DATABASE_URL = loadConfig().databaseUrl
+const PREFIX = 'Test namlouvani '
+const STORY = 'Muž s **baterkou** přitiskne dva prsty na [[Plomba|plombu]].'
+
+const config = {
+  dataDir: path.join(os.tmpdir(), 'solo-rpg-entry-voice-test'),
+  ai: {
+    providers: { openrouter: { apiKey: 'or-key' }, mistral: { apiKey: null }, venice: { apiKey: 'venice-key' }, elevenlabs: { apiKey: 'el-key' } },
+    maxTokens: 100,
+    temperature: 0.5,
+    contextTokens: 1000,
+    generationRunsKept: 200,
+  },
+} as unknown as Config
+
+let database: Database
+let tmp: string
+let storage: PostgresProvider
+let host: ModuleHost
+let app: FastifyInstance
+let G: string
+let play: SceneMeta
+let counter = 0
+
+/** Stub ElevenLabs: každé volání vrátí jiné bajty (jiný soubor); zapamatuje si URL a tělo požadavků */
+const mockSpeech = () => {
+  let call = 0
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    call++
+    return new Response(Buffer.from(`mp3-${call}`), { status: 200, headers: { 'content-type': 'audio/mpeg' } })
+  })
+}
+
+const base = () => `/api/games/${encodeURIComponent(G)}/modules/${MODULE_ID}/scenes/${play.id}`
+const narrate = (entryId = 'e1') => app.inject({ method: 'POST', url: `${base()}/entries/${entryId}` })
+const voices = async () => (await app.inject({ method: 'GET', url: base() })).json<SceneVoices>()
+const assetExists = async (ref: string) => (await storage.getAsset(G, ref.slice('assets/'.length))) !== null
+
+beforeAll(async () => {
+  database = await openDatabase(DATABASE_URL)
+  tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'solo-rpg-entry-voice-'))
+  storage = new PostgresProvider(database.db, new FsAssetStore(path.join(tmp, 'assets')))
+  const generation = new GenerationRepository(database.db, name => storage.getGameRow(name))
+  host = new ModuleHost([entryVoice], { storage, repo: new ModuleRepository(database.db, name => storage.getGameRow(name)), generation, config, log })
+  await host.setup()
+  app = Fastify({ logger: false })
+  app.setErrorHandler((error, _request, reply) => sendError(reply, error))
+  await registerModuleRoutes(app, host)
+  await app.ready()
+})
+
+beforeEach(async () => {
+  G = `${PREFIX}${Date.now()} ${++counter}`
+  await storage.createGame(G)
+  await host.update(G, MODULE_ID, { enabled: true })
+  play = await storage.createScene(G, { title: 'Sklad', mode: 'play' })
+  await storage.saveSceneEntries(G, play.id, [
+    { id: 'e1', characterName: null, narratorName: 'Vypravěč', text: STORY, timestamp: 1 },
+    { id: 'e2', characterName: null, narratorName: 'Vypravěč', text: 'Zevnitř bedny se neozve nic.', timestamp: 2 },
+  ])
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+afterAll(async () => {
+  await app?.close()
+  for (const g of await storage.listGames()) if (g.name.startsWith(PREFIX)) await storage.deleteGame(g.name)
+  await database.close()
+  await fs.rm(tmp, { recursive: true, force: true })
+})
+
+describe('namlouvání repliky', () => {
+  it('pošle hlasové AI čistý text výchozím hlasem a uloží nahrávku mimo knihovnu zvuků', async () => {
+    const fetch = mockSpeech()
+    const res = await narrate()
+    expect(res.statusCode).toBe(200)
+    const recording = res.json<VoiceRecording>()
+    expect(recording.ref).toMatch(/^assets\/.+\.mp3$/)
+    expect(recording.textHash).toBe(textHash(STORY))
+
+    const [url, init] = fetch.mock.calls[0]
+    expect(String(url)).toContain('/v1/text-to-speech/cgSgspJ2msm6clMCkdW9')
+    expect(JSON.parse(String(init?.body))).toMatchObject({ text: 'Muž s baterkou přitiskne dva prsty na plombu.', model_id: 'eleven_v4' })
+
+    expect(await voices()).toEqual({ e1: recording })
+    expect(await assetExists(recording.ref)).toBe(true)
+    expect(await storage.listProseSounds(G)).toEqual([])
+  })
+
+  it('znovu namluvená replika nahradí starou nahrávku i soubor', async () => {
+    mockSpeech()
+    const first = (await narrate()).json<VoiceRecording>()
+    const second = (await narrate()).json<VoiceRecording>()
+    expect(second.ref).not.toBe(first.ref)
+    expect(await assetExists(first.ref)).toBe(false)
+    expect((await voices()).e1).toEqual(second)
+  })
+
+  it('nahrávku smazané repliky výpis uklidí i se souborem', async () => {
+    mockSpeech()
+    const recording = (await narrate('e2')).json<VoiceRecording>()
+    const entries = (await storage.getSceneEntries(G, play.id))!
+    await storage.saveSceneEntries(G, play.id, entries.filter(e => e.id !== 'e2'))
+    expect(await voices()).toEqual({})
+    expect(await assetExists(recording.ref)).toBe(false)
+  })
+
+  it('DELETE smaže nahrávku; „Smazat data modulu“ smaže i soubory', async () => {
+    mockSpeech()
+    const one = (await narrate('e1')).json<VoiceRecording>()
+    const two = (await narrate('e2')).json<VoiceRecording>()
+    expect((await app.inject({ method: 'DELETE', url: `${base()}/entries/e1` })).statusCode).toBe(204)
+    expect(await assetExists(one.ref)).toBe(false)
+    expect(Object.keys(await voices())).toEqual(['e2'])
+
+    await host.update(G, MODULE_ID, { enabled: false })
+    await host.deleteData(G, MODULE_ID)
+    expect(await assetExists(two.ref)).toBe(false)
+  })
+
+  it('kampaň bez hlasové AI → 503 s hláškou, nic se neuloží', async () => {
+    const fetch = mockSpeech()
+    const ai = defaultGameAiConfig()
+    await storage.saveGameAi(G, { ...ai, ais: ai.ais.filter(a => a.kind !== 'speech') })
+    const res = await narrate()
+    expect(res.statusCode).toBe(503)
+    expect(res.json<{ error: string }>().error).toContain('nemá žádnou hlasovou AI')
+    expect(fetch).not.toHaveBeenCalled()
+    expect(await voices()).toEqual({})
+  })
+
+  it('pokyn pro AI ani neznámou repliku namluvit nejde', async () => {
+    mockSpeech()
+    await storage.saveSceneEntries(G, play.id, [{ id: 'p1', kind: 'prompt', characterName: null, narratorName: null, text: 'Ať se něco stane.', timestamp: 1 }])
+    expect((await narrate('p1')).statusCode).toBe(400)
+    expect((await narrate('neni')).statusCode).toBe(404)
+  })
+})
+
+describe('text k namluvení', () => {
+  it('zahodí markdown, wikilinky, obrázky a komentáře', () => {
+    expect(speechText('# Nadpis\n\n**Tučně** a *kurzíva*, [[Klára Nová|Klára]] a [[Krypta]].\n![obr](x.png)<!-- skryté -->\n> citát\n- bod')).toBe(
+      'Nadpis\n\nTučně a kurzíva, Klára a Krypta.\n\ncitát\nbod',
+    )
+  })
+
+  it('otisk textu je stabilní a liší se při změně', () => {
+    expect(textHash('Ahoj')).toBe(textHash('Ahoj'))
+    expect(textHash('Ahoj')).not.toBe(textHash('Ahoj!'))
+  })
+})

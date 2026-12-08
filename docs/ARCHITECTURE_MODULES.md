@@ -210,14 +210,10 @@ export interface ModuleDataSpec<T = unknown> {
   clientWritable?: boolean
 }
 
-export interface ModuleAiUsage {
-  /** Klíč v rámci modulu (`rooms`, `context-scenes`) */
-  key: string
-  label: string
-  hint: string
-  /** Dokud hráč nepřiřadí jinou, použije se AI přiřazená tomuto použití jádra */
-  fallback: AiUsage
-}
+/** Textové použití (výchozí) má `fallback` na použití jádra; hlasové (`kind: 'speech'`) bere první hlasovou AI kampaně */
+export type ModuleAiUsage =
+  | { key: string; label: string; hint: string; kind?: 'text'; fallback: AiUsage }
+  | { key: string; label: string; hint: string; kind: 'speech' }
 ```
 
 (`EntityKind` dnes žije v BE; přesunout do `@solo-rpg/shared`, pokud tam ještě není.)
@@ -325,6 +321,9 @@ API (znovu načte i po `campaign.reloaded` a po zápisu téže cesty jinde v mod
 - **Uživatelská data mimo kampaň** (JSON s nestvůrami z Monster Manualu – Lukášův soubor, ne součást repa):
   `DATA_DIR/modules/<id>/`; cestu modul dostane jako `ctx.dataDir`. Leží vedle `data/assets`, takže ji pokryje stejná záloha.
 - **Obrázky:** přes stávající assety jádra (`AssetStore`), modul si drží jen `ImageRef`.
+- **Vlastní soubory v kampani** (namluvené repliky…): `ctx.files.save/delete` – asset kampaně druhu `module:<id>`,
+  takže není v knihovně obrázků ani zvuků. Modul si drží odkaz `assets/<id><ext>` (na FE `useAssetUrl`) a soubory
+  sám maže; host je smaže se smazáním kampaně a při „Smazat data modulu“.
 
 ---
 
@@ -373,6 +372,8 @@ export interface ModuleServerContext {
     list(game: string, query: { kinds: string[]; sceneId?: string; limit?: number }): Promise<GameEvent[]>
   }
   ai: ModuleAi          // §7
+  /** Soubory modulu v kampani mimo knihovny obrázků a zvuků (§5.4) */
+  files: { save(game, { filename, mimeType, data }): Promise<string>; delete(game, ref): Promise<void> }
   /** Běh generování se stopou (docs/ARCHITECTURE_AI_GENERATION.md §4.2) */
   generation: ModuleGeneration
   /** Skrytá paměť scény – „co ví jen vypravěč“ (docs/ARCHITECTURE_AI_GENERATION.md §7) */
@@ -465,8 +466,14 @@ export interface ModuleAi {
   chat(game: string, usage: string, messages: ChatMessage[], options?: { maxTokens?: number; temperature?: number; scene?: string }): Promise<string>
   /** Varianta s převodem odpovědi – když `process` vyhodí, odpověď se uloží do historie jako nepoužitelná (jako `chatCompletionWith`) */
   chatWith<T>(game: string, usage: string, messages: ChatMessage[], process: (result: ChatResult) => T | Promise<T>, options?: …): Promise<T>
+  /** Namluví text hlasovou AI hlasového použití (`kind: 'speech'`); kampaň bez hlasové AI / bez klíče → AiError 503 */
+  speech(game: string, usage: string, text: string, options?: { scene?: string }): Promise<{ audio: Buffer; contentType: string }>
 }
 ```
+
+- **Hlasová použití** (`kind: 'speech'`): přiřadit jde jen hlasovou AI, nepřiřazené = první hlasová AI kampaně.
+  Druh použití zná jen manifest, proto `validateGameAiConfig` druh u `moduleUsage` nehlídá – BE přiřazení AI jiného
+  druhu bere jako nepřiřazené a dialog nabízí jen AI správného druhu. Generátory hlasové použití mít nesmějí.
 
 - Každé volání se zapíše do historie AI požadavků s `purpose = 'module:<moduleId>:<key>'`. `AiRequestPurposeSchema`
   je dnes uzavřený enum → uvolnit na `string` (FE `PURPOSE_LABELS` doplní popisek z manifestů, neznámé zobrazí syrově).
@@ -567,7 +574,8 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
 | `campaign.toolbar` | `CharacterBar` – pás tlačítek kampaně | – (`Record<never, never>`) | rychlá akce modulu v pásu kampaně (např. otevření jeho panelu) |
 | `scene.inputToolbar` | `InputArea` – tlačítka u psaní hrané scény (jen když je otevřená scéna) | `{ sceneId }` | akce nad aktuální scénou (dnes 🎬 Režie) |
 | `scene.dock` | `StoryEditor` – nad vstupem hrané scény, kde je dnes `DirectorPanel` | `{ sceneId }` | panel modulu ukotvený ke scéně |
-| `scene.entryActions` | `StoryPanel` – u každé repliky hrané scény, vpravo dole na textu; vidět při najetí myší (ne u pokynů pro AI, změn pozadí, čekajícího návrhu a při editaci) | `{ sceneId, entryId }` | akce modulu nad jednou replikou (🔁 Přegenerovat u `narrator-turn`) |
+| `scene.entryActions` | `StoryPanel` – u každé repliky hrané scény, vpravo nahoře na textu vedle 🤖 AI; vidět jen u repliky rozkliknuté k editaci, aby tlačítka nerušila čtení (ne u pokynů pro AI, změn pozadí a čekajícího návrhu); klik na akci editaci neukončí | `{ sceneId, entryId }` | akce modulu nad jednou replikou (🔁 Přegenerovat u `narrator-turn`, 🔊 Namluvit u `entry-voice`) |
+| `scene.entryBadges` | `StoryPanel` – u každé repliky hrané scény, vpravo nahoře na textu (za akcemi a 🤖 AI); vidět pořád (ne u pokynů pro AI, změn pozadí a čekajícího návrhu); klik na značku repliku nerozklikne ani neukončí editaci | `{ sceneId, entryId }` | malá trvalá značka stavu repliky (▶️ namluveno u `entry-voice`) – drobná, ať neruší čtení |
 | `scene.aiSettings` | `AiSceneModal` – dialog 🤖 nastavení AI scény | `{ sceneId }` + `form` | přepínače modulu pro AI ve scéně |
 | `scene.form` | `SceneModal` – formulář scény | `{ sceneId \| null }` + `form` | pole modulu u scény (výběr kontextových scén) |
 | `entity.form` | formuláře entit – dnes `CharacterModal` otevřený z editoru (ne rychlé založení postavy z výběru) | `{ kind, entityId \| null }` + `form` | rozšíření parametrů entity (D&D: úroveň, XP) |

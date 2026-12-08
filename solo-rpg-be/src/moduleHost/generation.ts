@@ -52,6 +52,7 @@ export function createModuleGeneration(manifest: ModuleManifest, deps: Generatio
   const usageOf = (key: string) => {
     const def = manifest.aiUsages?.find(u => u.key === key)
     if (!def) throw new Error(`Modul ${manifest.id} nemá v manifestu použití AI „${key}“.`)
+    if (def.kind === 'speech') throw new Error(`Modul ${manifest.id}: generování nejde spustit hlasovým použitím AI „${key}“.`)
     return def
   }
 

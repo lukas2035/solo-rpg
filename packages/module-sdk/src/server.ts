@@ -94,6 +94,8 @@ export interface ModuleServerContext {
     list(game: string, query: { kinds: string[]; sceneId?: string; limit?: number }): Promise<GameEvent[]>
   }
   ai: ModuleAi
+  /** Soubory modulu v kampani mimo knihovny obrázků a zvuků */
+  files: ModuleFiles
   /** Běh generování se stopou (docs/ARCHITECTURE_AI_GENERATION.md §4.2) */
   generation: ModuleGeneration
   /** Skrytá paměť scény – „co ví jen vypravěč“ (docs/ARCHITECTURE_AI_GENERATION.md §7) */
@@ -130,6 +132,29 @@ export interface ModuleAi {
   chat(game: string, usage: string, messages: ChatMessage[], options?: ModuleAiOptions): Promise<string>
   /** Varianta s převodem odpovědi – když `process` vyhodí, odpověď se uloží do historie jako nepoužitelná (jako `chatCompletionWith`) */
   chatWith<T>(game: string, usage: string, messages: ChatMessage[], process: (result: ChatResult) => T | Promise<T>, options?: ModuleAiOptions): Promise<T>
+  /**
+   * Namluví text hlasovou AI přiřazenou hlasovému použití `usage` (`kind: 'speech'`) jejím hlasem. Kampaň bez
+   * hlasové AI → AiError 503; chybí‑li klíč providera → AiError 503 jako u textu.
+   */
+  speech(game: string, usage: string, text: string, options?: { scene?: string }): Promise<ModuleSpeech>
+}
+
+/** Výsledek `ModuleAi.speech` */
+export interface ModuleSpeech {
+  audio: Buffer
+  /** MIME typ zvuku (`audio/mpeg`) */
+  contentType: string
+}
+
+/**
+ * Soubory modulu v kampani (zvuky, obrázky) – leží u ostatních souborů kampaně, ale nejsou v knihovně obrázků ani
+ * zvuků. Vrácený odkaz (`assets/<id><ext>`) jde na FE zobrazit přes `useAssetUrl`. Smažou se se smazáním kampaně
+ * a při „Smazat data modulu“; jinak je maže modul sám.
+ */
+export interface ModuleFiles {
+  save(game: string, file: { filename: string; mimeType: string; data: Buffer }): Promise<string>
+  /** Smaže soubor tohoto modulu; cizí nebo neexistující odkaz nic neudělá */
+  delete(game: string, ref: string): Promise<void>
 }
 
 // ---------- AI generování (docs/ARCHITECTURE_AI_GENERATION.md) ----------

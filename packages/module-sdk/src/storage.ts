@@ -59,6 +59,16 @@ export interface StorageProvider {
   /** Smaže zvuk z knihovny i všechna jeho vložení v textech. Vrací počet odstraněných vložení */
   deleteProseSound(name: string, assetId: string): Promise<number>
 
+  /**
+   * Soubor modulu (`ModuleServerContext.files`): uloží se jako asset kampaně druhu `module:<moduleId>`, takže není
+   * v knihovně obrázků ani zvuků. Vrací odkaz `assets/<id><ext>`.
+   */
+  saveModuleFile(name: string, moduleId: string, file: { filename: string; mimeType: string; data: Buffer }): Promise<string>
+  /** Smaže soubor modulu podle odkazu; soubor jiného modulu nebo neexistující odkaz nic neudělá */
+  deleteModuleFile(name: string, moduleId: string, ref: string): Promise<void>
+  /** Smaže všechny soubory modulu v kampani („Smazat data modulu“) */
+  deleteModuleFiles(name: string, moduleId: string): Promise<void>
+
   listScenes(name: string): Promise<SceneMeta[]>
   createScene(name: string, input: SceneInput): Promise<SceneMeta>
   updateScene(name: string, sceneId: string, input: SceneInput): Promise<SceneMeta>

@@ -15,7 +15,7 @@ Zapíná se per kampaň (okno Moduly). Tlačítka jsou ve všech hraných scén�
 - **✍️ Tah s pokynem** – otevře nad vstupem pole pro jednorázový pokyn („ať se otevře hrob“). Pokyn se neukládá
   do scény; je v záznamu běhu (🔍 v historii generování).
 - **✨ → Tah vypravěče** – dialog s nastavením modulu a pokynem.
-- **🔁 Přegenerovat** – při najetí myší na repliku napsanou tahem (slot `scene.entryActions`). Otevře dialog na pokyn,
+- **🔁 Přegenerovat** – po kliknutí na repliku napsanou tahem (vpravo nahoře) (slot `scene.entryActions`). Otevře dialog na pokyn,
   jak ji napsat jinak (prázdný = prostě jinak). AI dostane scénu jen po tuto repliku, původní pokyn tahu, původní
   znění a tvůj pokyn; nový text nahradí stávající, mluvčí zůstává. Přegenerovat jde i opakovaně.
 - Přepne‑li se scéna během generování, výsledek se do scény nevloží – zůstane v historii generování.

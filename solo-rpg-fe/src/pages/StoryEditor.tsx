@@ -2069,6 +2069,7 @@ export default function StoryEditor() {
             shownBackgroundId={shownBackgroundId}
             onBackgroundClick={displayBackground ? () => setSelectedPortrait({ image: displayBackground, character: 'Pozadí' }) : undefined}
             entryActions={currentSceneId ? entryId => <ModuleSlot name="scene.entryActions" sceneId={currentSceneId} entryId={entryId} /> : undefined}
+            entryBadges={currentSceneId ? entryId => <ModuleSlot name="scene.entryBadges" sceneId={currentSceneId} entryId={entryId} /> : undefined}
           />
           {/* Nové questy navržené AI při shrnutí scén – schválit / zamítnout */}
           <QuestProposalsPanel

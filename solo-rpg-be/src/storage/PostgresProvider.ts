@@ -347,9 +347,42 @@ export class PostgresProvider implements StorageProvider {
     return path
   }
 
-  /** Uloží data do AssetStore a založí řádek v `assets`; vrací veřejnou cestu `assets/<id><ext>` */
-  private async insertAsset(exec: Executor, gameId: string, asset: AssetInput): Promise<string> {
-    const sound = SoundKindSchema.safeParse(asset.kind).success
+  /** Druh assetu souborů modulu – mimo knihovny obrázků a zvuků (ty filtrují podle svých druhů) */
+  private static moduleFileKind = (moduleId: string) => `module:${moduleId}`
+
+  async saveModuleFile(name: string, moduleId: string, file: { filename: string; mimeType: string; data: Buffer }): Promise<string> {
+    const game = await this.requireGameRow(this.db, name)
+    return this.insertAsset(this.db, game.id, { ...file, kind: PostgresProvider.moduleFileKind(moduleId) })
+  }
+
+  async deleteModuleFile(name: string, moduleId: string, ref: string): Promise<void> {
+    const game = await this.findGameRow(this.db, name)
+    if (!game || !ref.startsWith(ASSET_PATH_PREFIX)) return
+    const id = ref.slice(ASSET_PATH_PREFIX.length).replace(/\.[a-z0-9]+$/i, '')
+    const rows = await this.db
+      .select({ id: assets.id, storageKey: assets.storageKey })
+      .from(assets)
+      .where(and(eq(assets.gameId, game.id), eq(assets.id, id), eq(assets.kind, PostgresProvider.moduleFileKind(moduleId))))
+      .limit(1)
+    if (rows[0]) await this.deleteAssetRow(this.db, rows[0].id, rows[0].storageKey)
+  }
+
+  async deleteModuleFiles(name: string, moduleId: string): Promise<void> {
+    const game = await this.findGameRow(this.db, name)
+    if (!game) return
+    const rows = await this.db
+      .select({ id: assets.id, storageKey: assets.storageKey })
+      .from(assets)
+      .where(and(eq(assets.gameId, game.id), eq(assets.kind, PostgresProvider.moduleFileKind(moduleId))))
+    for (const row of rows) await this.deleteAssetRow(this.db, row.id, row.storageKey)
+  }
+
+  /**
+   * Uloží data do AssetStore a založí řádek v `assets`; vrací veřejnou cestu `assets/<id><ext>`.
+   * `kind` = druh obrázku / zvuku, nebo `module:<id>` u souborů modulu (zvuk se pozná podle MIME typu).
+   */
+  private async insertAsset(exec: Executor, gameId: string, asset: Omit<AssetInput, 'kind'> & { kind: string }): Promise<string> {
+    const sound = SoundKindSchema.safeParse(asset.kind).success || Boolean(asset.mimeType?.toLowerCase().startsWith('audio/'))
     const ext = sound ? audioExtension(asset.filename, asset.mimeType) : imageExtension(asset.filename, asset.mimeType)
     const hash = sha256(asset.data)
     const key = assetKey(hash, ext)

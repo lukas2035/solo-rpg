@@ -76,14 +76,30 @@ export interface ModuleDataSpec<T = unknown> {
   clientWritable?: boolean
 }
 
-export interface ModuleAiUsage {
+interface ModuleAiUsageBase {
   /** Klíč v rámci modulu (`rooms`, `context-scenes`) */
   key: string
   label: string
   hint: string
-  /** Dokud hráč nepřiřadí jinou, použije se AI přiřazená tomuto použití jádra */
-  fallback: AiUsage
 }
+
+/**
+ * Použití AI modulu. Textové (výchozí) volá `ctx.ai.chat`, hlasové (`kind: 'speech'`) převádí text na řeč přes
+ * `ctx.ai.speech`. Přiřadit mu jde jen AI stejného druhu; přiřazení jiného druhu se bere jako nepřiřazené.
+ */
+export type ModuleAiUsage =
+  | (ModuleAiUsageBase & {
+      kind?: 'text'
+      /** Dokud hráč nepřiřadí jinou, použije se AI přiřazená tomuto použití jádra */
+      fallback: AiUsage
+    })
+  | (ModuleAiUsageBase & {
+      /** Dokud hráč nepřiřadí jinou, použije se první hlasová AI kampaně */
+      kind: 'speech'
+    })
+
+/** Druh použití AI modulu */
+export const moduleAiUsageKind = (usage: ModuleAiUsage): 'text' | 'speech' => usage.kind ?? 'text'
 
 /** Identifikátor použití AI modulu v `GameAiConfig.moduleUsage`: `<moduleId>:<key>` */
 export const moduleAiUsageId = (moduleId: string, key: string): string => `${moduleId}:${key}`

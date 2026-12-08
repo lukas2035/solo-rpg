@@ -133,6 +133,7 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
   const hasKey = (ai: GameAi) => providers.find(p => p.id === ai.provider)?.hasApiKey ?? true
   /** AI, které jde přiřadit použitím – ta jsou zatím všechna textová */
   const textAis = config?.ais.filter(ai => aiKindOf(ai) === 'text') ?? []
+  const speechAis = config?.ais.filter(ai => aiKindOf(ai) === 'speech') ?? []
 
   const saveAi = async (ai: GameAi) => {
     if (!config) return
@@ -233,8 +234,12 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
                 <h3 className="font-bold text-[var(--accent)] mt-2">{manifest.icon} Modul {manifest.name}</h3>
                 {manifest.aiUsages!.map(usage => {
                   const usageId = moduleAiUsageId(manifest.id, usage.key)
-                  const assignedId = config.moduleUsage[usageId]
-                  const fallbackAi = config.ais.find(a => a.id === config.usage[usage.fallback])
+                  const speech = usage.kind === 'speech'
+                  const choices = speech ? speechAis : textAis
+                  // Přiřazení AI jiného druhu BE ignoruje (platí výchozí) – select ho ukáže jako výchozí
+                  const assignedId = choices.some(a => a.id === config.moduleUsage[usageId]) ? config.moduleUsage[usageId] : undefined
+                  const fallbackAi = speech ? speechAis[0] : config.ais.find(a => a.id === config.usage[usage.fallback])
+                  const fallbackLabel = speech ? 'První hlasová AI' : USAGE_LABELS[usage.fallback].label
                   const assigned = assignedId ? config.ais.find(a => a.id === assignedId) : fallbackAi
                   return (
                     <div key={usageId} className="rounded-lg border border-[var(--accent)]/30 px-3 py-2 flex flex-col gap-2">
@@ -253,8 +258,8 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
                           title="AI použitá pro toto použití modulu"
                           className={`${inputClass} w-[300px] max-w-full`}
                         >
-                          <option value="">Jako „{USAGE_LABELS[usage.fallback].label}“ ({fallbackAi?.name ?? '?'})</option>
-                          {textAis.map(ai => (
+                          <option value="">{speech ? fallbackLabel : `Jako „${fallbackLabel}“`} ({fallbackAi?.name ?? (speech ? 'kampaň žádnou nemá' : '?')})</option>
+                          {choices.map(ai => (
                             <option key={ai.id} value={ai.id}>{ai.uncensored ? '🔞 ' : ''}{ai.name}</option>
                           ))}
                         </select>

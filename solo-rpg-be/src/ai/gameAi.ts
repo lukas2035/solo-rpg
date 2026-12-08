@@ -42,13 +42,32 @@ export function describeAi(ai: ResolvedAi): string {
 }
 
 /**
- * AI pro použití modulu (`moduleUsage['<moduleId>:<key>']`, docs/ARCHITECTURE_MODULES.md §7); nepřiřazené použití
- * (nebo přiřazení na neexistující AI) = AI přiřazená použití jádra `fallback`.
+ * AI pro textové použití modulu (`moduleUsage['<moduleId>:<key>']`, docs/ARCHITECTURE_MODULES.md §7); nepřiřazené
+ * použití (nebo přiřazení na neexistující či hlasovou AI) = AI přiřazená použití jádra `fallback`.
  */
 export function resolveModuleAi(config: Config, aiConfig: GameAiConfig, usageId: string, fallback: AiUsage): ResolvedAi {
-  const ai = aiConfig.ais.find(a => a.id === aiConfig.moduleUsage[usageId])
+  const ai = aiConfig.ais.find(a => a.id === aiConfig.moduleUsage[usageId] && aiKindOf(a) === 'text')
   if (!ai) return resolveGameAi(config, aiConfig, fallback)
   return { name: ai.name, provider: ai.provider, model: ai.model, apiKey: config.ai.providers[ai.provider].apiKey }
+}
+
+/** Hlasová AI vybraná pro jedno použití, připravená k volání */
+export interface ResolvedSpeechAi extends ResolvedAi {
+  apiKey: string
+  voiceId: string
+}
+
+/**
+ * AI pro hlasové použití modulu: přiřazená hlasová AI, jinak první hlasová AI kampaně. Kampaň bez hlasové AI nebo
+ * AI bez klíče providera → AiError 503 s hláškou pro hráče.
+ */
+export function requireModuleSpeechAi(config: Config, aiConfig: GameAiConfig, usageId: string): ResolvedSpeechAi {
+  const speechAis = aiConfig.ais.filter(a => aiKindOf(a) === 'speech' && a.voice)
+  const ai = speechAis.find(a => a.id === aiConfig.moduleUsage[usageId]) ?? speechAis[0]
+  if (!ai?.voice) throw new AiError(503, 'Kampaň nemá žádnou hlasovou AI. Přidej ji v dialogu „Nastavení AI“ (🧠) v záložce AI.')
+  const resolved: ResolvedAi = { name: ai.name, provider: ai.provider, model: ai.model, apiKey: config.ai.providers[ai.provider].apiKey }
+  if (!resolved.apiKey) throw new AiError(503, missingKeyMessage(resolved))
+  return { ...resolved, apiKey: resolved.apiKey, voiceId: ai.voice.id }
 }
 
 /** Jako `resolveModuleAi`, ale bez klíče vyhodí 503 se stejnou hláškou jako jádro */

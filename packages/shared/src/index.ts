@@ -1531,7 +1531,7 @@ export type AiProviderInfo = z.infer<typeof AiProviderInfoSchema>
 /**
  * „AI“ kampaně = pojmenovaná kombinace providera a modelu, kterou si hráč v kampani vytvoří a pak ji přiřazuje
  * jednotlivým použitím (vypravěč, shrnutí, korekce…). Textová AI generuje text, hlasová (`kind: 'speech'`) převádí
- * text na řeč zvoleným hlasem; použití jádra i modulů jsou zatím všechna textová.
+ * text na řeč zvoleným hlasem; použití jádra jsou všechna textová, moduly mohou mít i hlasová (`ModuleAiUsage.kind`).
  */
 export const GameAiSchema = z.object({
   id: z.string().min(1).max(64),
@@ -1704,8 +1704,7 @@ export function validateGameAiConfig(config: GameAiConfig): string | null {
   }
   for (const aiId of Object.values(config.moduleUsage)) {
     if (!ids.has(aiId)) return 'Některé použití modulu odkazuje na AI, která neexistuje – AI, která se používá, nejde smazat.'
-    // Použití modulů mají `fallback` na použití jádra, takže jsou zatím všechna textová
-    if (speechIds.has(aiId)) return 'Hlasovou AI nejde přiřadit použití modulu, které generuje text.'
+    // Druh použití modulu zná jen manifest modulu (textové i hlasové) – přiřazení jiného druhu BE bere jako nepřiřazené
   }
   return null
 }

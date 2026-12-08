@@ -1078,6 +1078,15 @@ export class ObsidianVaultProvider implements StorageProvider {
     throw new ValidationError('Knihovna obrázků není v Obsidian vaultu podporována.')
   }
 
+  // Soubory modulů jsou jen v databázi
+  async saveModuleFile(): Promise<string> {
+    throw new ValidationError('Soubory modulů nejsou v Obsidian vaultu podporovány.')
+  }
+
+  async deleteModuleFile(): Promise<void> {}
+
+  async deleteModuleFiles(): Promise<void> {}
+
   // Knihovna zvuků také (zvuky se do vaultu jen exportují)
   async listProseSounds(): Promise<ProseSound[]> {
     return []

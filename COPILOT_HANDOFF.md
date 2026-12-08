@@ -335,7 +335,9 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   synthesizeSpeech(provider, options)` – zapisuje do historie (`promptChars` = znaky textu, tokeny/cena `null`).
   `callProvider('elevenlabs')` vrací 400. Routy: `GET /api/ai/providers/:id/voices`, `POST /api/ai/speech/test` (vrací zvuk,
   účel `speech-test`, max `SPEECH_TEST_MAX_CHARS` znaků). FE: přepínač druhu, výběr hlasu s ukázkou a „▶ Vyzkoušet“ v `AiEditModal`.
-  Zatím se nikde v kampani nepoužívá – napojení (namlouvání scén) přijde přes modul. Volání se skutečným klíčem neověřeno.
+  V kampani ji používá modul **Namlouvání replik** (`modules/entry-voice`, viz jeho README) přes hlasové použití AI modulu
+  (`ModuleAiUsage.kind: 'speech'`, `ctx.ai.speech`); nahrávky jsou soubory modulu (`ctx.files`, asset druhu `module:<id>`, ne
+  v knihovně zvuků). Volání se skutečným klíčem neověřeno.
   Výchozí „Hlasová AI“ (id `speech`, `eleven_v4`, hlas Jessica `cgSgspJ2msm6clMCkdW9`) je v `defaultGameAiConfig`; do uložených
   nastavení ji jednou doplní `upgradeGameAiConfig` a zapíše do `GameAiConfig.seededAis` – smazaná se už nevrátí.
 - **AI kampaně** (dialog 🧠 v `CharacterBar` → `AiSettingsModal` + `AiEditModal`; uloženo per kampaň ve sloupci `games.ai_config`,

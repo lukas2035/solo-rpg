@@ -27,8 +27,10 @@ export type SlotId =
   | 'scene.inputToolbar'
   /** `StoryEditor` – nad vstupem hrané scény; panel ukotvený ke scéně. Props: `{ sceneId }` */
   | 'scene.dock'
-  /** `StoryPanel` – akce u jedné repliky hrané scény (vidět při najetí myší). Props: `{ sceneId, entryId }` */
+  /** `StoryPanel` – akce u jedné repliky hrané scény (vidět po rozkliknutí repliky). Props: `{ sceneId, entryId }` */
   | 'scene.entryActions'
+  /** `StoryPanel` – malé značky u repliky hrané scény, vidět pořád (vpravo nahoře). Props: `{ sceneId, entryId }` */
+  | 'scene.entryBadges'
   /** `AiSceneModal` – dialog nastavení AI scény; přepínače modulu. Props: `{ sceneId }` + `form` */
   | 'scene.aiSettings'
   /** `SceneModal` – formulář scény; pole modulu u scény. Props: `{ sceneId | null }` + `form` */
@@ -50,6 +52,8 @@ interface SlotPropsBySlot {
   'scene.dock': { sceneId: string }
   /** `entryId` = id repliky (`StoryEntry.id`); pokyny pro AI a změny pozadí slot nemají */
   'scene.entryActions': { sceneId: string; entryId: string }
+  /** Jako `scene.entryActions`; klik na značku repliku nerozklikne */
+  'scene.entryBadges': { sceneId: string; entryId: string }
   'scene.aiSettings': { sceneId: string; form: ModuleForm }
   /** `sceneId` je null u nové scény (id dostane až v `form.onSubmit`) */
   'scene.form': { sceneId: string | null; form: ModuleForm }

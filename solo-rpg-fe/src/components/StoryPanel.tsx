@@ -75,8 +75,10 @@ interface StoryPanelProps {
   shownBackgroundId?: string | null
   /** Klik do prázdného místa mezi záznamy (kde je vidět pozadí scény) → zobrazit pozadí na celou obrazovku */
   onBackgroundClick?: () => void
-  /** Doplňkové akce u repliky (slot modulů `scene.entryActions`); ukážou se při najetí myší na záznam */
+  /** Doplňkové akce u repliky (slot modulů `scene.entryActions`); ukážou se vpravo nahoře, až hráč repliku rozklikne */
   entryActions?: (entryId: string) => ReactNode
+  /** Značky modulů u repliky (slot `scene.entryBadges`); vidět pořád vpravo nahoře */
+  entryBadges?: (entryId: string) => ReactNode
 }
 
 const ENTRY_IMAGE_MAX_WIDTH = 140 // Zvětšená šířka pro obrázky
@@ -92,7 +94,7 @@ function aiTooltip(entry: StoryEntry, all: StoryEntry[]): string {
   return prompt ? `Text vygenerovala AI podle promptu: „${promptPreview(prompt.text)}“` : 'Text vygenerovala AI podle promptu, který už byl smazán'
 }
 
-export default function StoryPanel({ entries, allEntries = entries, onPortraitClick, onEntryDelete, onEntryEdit, speakerOptions, narratorName = NARRATOR_FALLBACK, onEntrySpeakerChange, darkenEntries, pending, onActiveBackgroundChange, onBackgroundEntryClick, onBackgroundImageClick, shownBackgroundId, onBackgroundClick, entryActions }: StoryPanelProps) {
+export default function StoryPanel({ entries, allEntries = entries, onPortraitClick, onEntryDelete, onEntryEdit, speakerOptions, narratorName = NARRATOR_FALLBACK, onEntrySpeakerChange, darkenEntries, pending, onActiveBackgroundChange, onBackgroundEntryClick, onBackgroundImageClick, shownBackgroundId, onBackgroundClick, entryActions, entryBadges }: StoryPanelProps) {
   /** Jméno vypravěče ve scéně; vypravěč bez souboru = jen název vypravěče kampaně */
   const narratorLabel = (narrator: Narrator | null) => (narrator ? narrator.label ?? narrator.name : narratorName)
   const [aspectRatios, setAspectRatios] = useState<Record<string, number>>({})
@@ -191,6 +193,11 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
 
   const ENTRY_IMAGE_HEIGHT = 100 // Zvětšená výška
 
+  /** Klik na prvek uvnitř nevezme fokus (ani z portálu modulu – nativní událost probublá DOMem) */
+  const preventFocusSteal = (el: HTMLDivElement | null) => {
+    if (el) el.onmousedown = (e) => e.preventDefault()
+  }
+
   /** Hodnota selectu mluvčího: `c:<id postavy>` / `n:<id vypravěče>`; vypravěč bez souboru = '' */
   const speakerValue = (entry: StoryEntry) => (entry.character ? `c:${entry.character.id}` : entry.narrator ? `n:${entry.narrator.id}` : '')
 
@@ -257,7 +264,11 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
             : { name: narratorLabel(entry.narrator), label: narratorLabel(entry.narrator), image: entry.narrator?.image ?? null }
         const speakerEditable = canChangeSpeaker && !isPrompt && !readOnly
         const editable = Boolean(onEntryEdit) && !readOnly
-        const actions = entryActions && !isPrompt && !readOnly && editingId !== entry.id ? entryActions(entry.id) : null
+        const editing = editingId === entry.id
+        // Akce modulů jen u rozkliknuté repliky – při čtení příběhu nemají rušit
+        const actions = entryActions && editing && !isPrompt && !readOnly ? entryActions(entry.id) : null
+        const badges = entryBadges && !isPrompt && !readOnly ? entryBadges(entry.id) : null
+        const aiBadge = editing && entry.ai
 
         return (
           <div key={entry.id} data-empty-area className={`group flex animate-fadeIn gap-4 ${isPrompt ? 'opacity-80' : ''}`} style={{ alignItems: 'flex-start' }}>
@@ -340,13 +351,26 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
                 onContextMenu={readOnly ? undefined : (e) => handleEntryContextMenu(e, entry)}
                 onClick={() => editable && editingId !== entry.id && startEditing(entry)}
               >
-                {editingId === entry.id && entry.ai && (
-                  <span
-                    title={aiTooltip(entry, allEntries)}
-                    className="absolute -top-2.5 right-2 px-1.5 py-0.5 rounded-md border border-cyan-400/70 bg-cyan-950 text-cyan-200 text-xs cursor-help select-none shadow"
+                {(actions || aiBadge || badges) && (
+                  // mousedown nesmí vzít fokus textaree – její blur by editaci ukončil a tlačítko zmizelo dřív než klik.
+                  // Nativní posluchač: tlačítka modulů jsou v portálu, React handler by jejich události nedostal (DOM ano).
+                  // Klik na značku nemá repliku rozkliknout.
+                  <div
+                    ref={preventFocusSteal}
+                    className="absolute -top-2.5 right-2 z-10 flex items-center gap-1"
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    🤖 AI
-                  </span>
+                    {actions}
+                    {aiBadge && (
+                      <span
+                        title={aiTooltip(entry, allEntries)}
+                        className="px-1.5 py-0.5 rounded-md border border-cyan-400/70 bg-cyan-950 text-cyan-200 text-xs cursor-help select-none shadow"
+                      >
+                        🤖 AI
+                      </span>
+                    )}
+                    {badges}
+                  </div>
                 )}
                 {editingId === entry.id ? (
                   <textarea
@@ -380,12 +404,6 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
                   entry.text
                 )}
               </div>
-              {/* Akce modulů u repliky: absolutně, ať bez modulů nemění rozložení */}
-              {actions && (
-                <div className="absolute right-2 -bottom-3 z-10 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-                  {actions}
-                </div>
-              )}
             </div>
           </div>
         )

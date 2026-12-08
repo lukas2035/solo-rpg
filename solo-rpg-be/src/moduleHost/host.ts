@@ -50,10 +50,13 @@ export function validateRegistry(modules: readonly ServerModule[]): void {
     for (const key of Object.keys(manifest.data ?? {})) {
       if (!key || key.includes('/')) throw new Error(`Modul „${manifest.id}“: klíč dat „${key}“ nesmí být prázdný ani obsahovat „/“.`)
     }
+    const declared = new Set<string>()
+    /** Textová použití – jen ta smějí generátory použít */
     const usages = new Set<string>()
     for (const usage of manifest.aiUsages ?? []) {
-      if (usages.has(usage.key)) throw new Error(`Modul „${manifest.id}“: použití AI „${usage.key}“ je deklarované dvakrát.`)
-      usages.add(usage.key)
+      if (declared.has(usage.key)) throw new Error(`Modul „${manifest.id}“: použití AI „${usage.key}“ je deklarované dvakrát.`)
+      declared.add(usage.key)
+      if (usage.kind !== 'speech') usages.add(usage.key)
     }
     const generators = new Set<string>()
     for (const generator of manifest.generators ?? []) {
@@ -61,7 +64,7 @@ export function validateRegistry(modules: readonly ServerModule[]): void {
       if (generators.has(generator.id)) throw new Error(`Modul „${manifest.id}“: generátor „${generator.id}“ je deklarovaný dvakrát.`)
       generators.add(generator.id)
       for (const usage of [generator.aiUsage, generator.aiUsageAdult]) {
-        if (usage !== undefined && !usages.has(usage)) throw new Error(`Modul „${manifest.id}“: generátor „${generator.id}“ používá nedeklarované použití AI „${usage}“.`)
+        if (usage !== undefined && !usages.has(usage)) throw new Error(`Modul „${manifest.id}“: generátor „${generator.id}“ používá nedeklarované nebo hlasové použití AI „${usage}“.`)
       }
     }
     if (!!manifest.contextBuilder !== !!contextBuilder) {
@@ -107,6 +110,10 @@ export class ModuleHost {
           },
         },
         ai: createModuleAi(manifest, deps.storage, deps.config),
+        files: {
+          save: (game, file) => deps.storage.saveModuleFile(game, id, file),
+          delete: (game, ref) => deps.storage.deleteModuleFile(game, id, ref),
+        },
         generation: createModuleGeneration(manifest, { storage: deps.storage, generation: deps.generation, config: deps.config, log, builders }),
         memory: createModuleSceneMemory(manifest, { generation: deps.generation }),
         dataDir: path.join(deps.config.dataDir, 'modules', id),
@@ -222,11 +229,12 @@ export class ModuleHost {
     return this.deps.repo.hasData(await this.deps.repo.gameId(game), moduleId)
   }
 
-  /** „Smazat data modulu“ – jen u vypnutého modulu: data, události, běhy generátorů modulu i jeho nastavení (skrytá paměť scén zůstává) */
+  /** „Smazat data modulu“ – jen u vypnutého modulu: data, soubory, události, běhy generátorů modulu i jeho nastavení (skrytá paměť scén zůstává) */
   async deleteData(game: string, moduleId: string): Promise<GameModulesState> {
     const { manifest } = this.require(moduleId).module
     if (await this.isEnabled(game, moduleId)) throw new ConflictError(`Modul „${manifest.name}“ je zapnutý – data jde smazat jen u vypnutého modulu.`)
     await this.deps.repo.deleteAll(await this.deps.repo.gameId(game), moduleId)
+    await this.deps.storage.deleteModuleFiles(game, moduleId)
     return this.deps.repo.updateModules(game, () => ({ [moduleId]: null }))
   }
 
