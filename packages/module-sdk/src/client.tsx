@@ -27,6 +27,8 @@ export type SlotId =
   | 'scene.inputToolbar'
   /** `StoryEditor` – nad vstupem hrané scény; panel ukotvený ke scéně. Props: `{ sceneId }` */
   | 'scene.dock'
+  /** `StoryPanel` – akce u jedné repliky hrané scény (vidět při najetí myší). Props: `{ sceneId, entryId }` */
+  | 'scene.entryActions'
   /** `AiSceneModal` – dialog nastavení AI scény; přepínače modulu. Props: `{ sceneId }` + `form` */
   | 'scene.aiSettings'
   /** `SceneModal` – formulář scény; pole modulu u scény. Props: `{ sceneId | null }` + `form` */
@@ -46,6 +48,8 @@ interface SlotPropsBySlot {
   'campaign.toolbar': Record<never, never>
   'scene.inputToolbar': { sceneId: string }
   'scene.dock': { sceneId: string }
+  /** `entryId` = id repliky (`StoryEntry.id`); pokyny pro AI a změny pozadí slot nemají */
+  'scene.entryActions': { sceneId: string; entryId: string }
   'scene.aiSettings': { sceneId: string; form: ModuleForm }
   /** `sceneId` je null u nové scény (id dostane až v `form.onSubmit`) */
   'scene.form': { sceneId: string | null; form: ModuleForm }
@@ -103,6 +107,12 @@ export type SceneInsert =
   /** Repliky s mluvčími (jen hraná scéna); `character` = celé jméno postavy scény, null = vypravěč */
   | { entries: { character: string | null; text: string }[] }
 
+/** Výsledek `insertIntoScene` */
+export interface SceneInsertResult {
+  /** Id vložených replik hrané scény v pořadí vložení (prázdné repliky se vynechají); v próze prázdné */
+  entryIds: string[]
+}
+
 export const defineClientModule = (module: ClientModule) => module
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -138,7 +148,12 @@ export interface CampaignActions {
    * = repliky na konec scény, próza = text na pozici kurzoru (bez kurzoru na konec). Nejde‑li to (scéna bez
    * vypravěče, neznámá postava, repliky v próze), promise se zamítne s hláškou pro hráče.
    */
-  insertIntoScene(content: SceneInsert): Promise<void>
+  insertIntoScene(content: SceneInsert): Promise<SceneInsertResult>
+  /**
+   * Nahradí text repliky aktuální hrané scény textem od AI (docs/ARCHITECTURE_AI_GENERATION.md §8.2) – stejně, jako
+   * kdyby ho hráč upravil; replika dostane příznak AI. Není‑li replika v aktuální hrané scéně, promise se zamítne.
+   */
+  updateSceneEntry(entryId: string, change: { text: string }): Promise<void>
   /** Otevře prohlížeč stopy běhu generování (§8.3) */
   showGenerationRun(runId: string): void
   /** Otevře okno modulů na panelu tohoto modulu (nebo vynese odtržený panel do popředí) */
@@ -179,7 +194,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 export interface ModuleHostBridge {
   gameName: string
-  actions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify' | 'insertIntoScene' | 'showGenerationRun'>
+  actions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify' | 'insertIntoScene' | 'updateSceneEntry' | 'showGenerationRun'>
   openPanel(moduleId: string, panelId: string): void
   closePanel(moduleId: string, panelId: string): void
   saveSettings(moduleId: string, settings: unknown): Promise<void>

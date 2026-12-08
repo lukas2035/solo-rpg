@@ -23,7 +23,7 @@ interface ModuleHostProviderProps {
   modules: GameModulesState
   onModulesChange: (modules: GameModulesState) => void
   snapshot: CampaignSnapshot
-  actions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify' | 'insertIntoScene'>
+  actions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify' | 'insertIntoScene' | 'updateSceneEntry'>
   runtime: ModuleRuntime
   children: ReactNode
 }
@@ -81,6 +81,7 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
       generateNarrator: prompt => latest.current.actions.generateNarrator(prompt),
       notify: (message, kind) => latest.current.actions.notify(message, kind),
       insertIntoScene: content => latest.current.actions.insertIntoScene(content),
+      updateSceneEntry: (entryId, change) => latest.current.actions.updateSceneEntry(entryId, change),
       showGenerationRun: runId => setRunModal({ game: gameName, runId }),
     },
     openPanel(moduleId, panelId) {

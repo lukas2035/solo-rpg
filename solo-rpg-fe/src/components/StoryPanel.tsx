@@ -75,6 +75,8 @@ interface StoryPanelProps {
   shownBackgroundId?: string | null
   /** Klik do prázdného místa mezi záznamy (kde je vidět pozadí scény) → zobrazit pozadí na celou obrazovku */
   onBackgroundClick?: () => void
+  /** Doplňkové akce u repliky (slot modulů `scene.entryActions`); ukážou se při najetí myší na záznam */
+  entryActions?: (entryId: string) => ReactNode
 }
 
 const ENTRY_IMAGE_MAX_WIDTH = 140 // Zvětšená šířka pro obrázky
@@ -90,7 +92,7 @@ function aiTooltip(entry: StoryEntry, all: StoryEntry[]): string {
   return prompt ? `Text vygenerovala AI podle promptu: „${promptPreview(prompt.text)}“` : 'Text vygenerovala AI podle promptu, který už byl smazán'
 }
 
-export default function StoryPanel({ entries, allEntries = entries, onPortraitClick, onEntryDelete, onEntryEdit, speakerOptions, narratorName = NARRATOR_FALLBACK, onEntrySpeakerChange, darkenEntries, pending, onActiveBackgroundChange, onBackgroundEntryClick, onBackgroundImageClick, shownBackgroundId, onBackgroundClick }: StoryPanelProps) {
+export default function StoryPanel({ entries, allEntries = entries, onPortraitClick, onEntryDelete, onEntryEdit, speakerOptions, narratorName = NARRATOR_FALLBACK, onEntrySpeakerChange, darkenEntries, pending, onActiveBackgroundChange, onBackgroundEntryClick, onBackgroundImageClick, shownBackgroundId, onBackgroundClick, entryActions }: StoryPanelProps) {
   /** Jméno vypravěče ve scéně; vypravěč bez souboru = jen název vypravěče kampaně */
   const narratorLabel = (narrator: Narrator | null) => (narrator ? narrator.label ?? narrator.name : narratorName)
   const [aspectRatios, setAspectRatios] = useState<Record<string, number>>({})
@@ -255,9 +257,10 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
             : { name: narratorLabel(entry.narrator), label: narratorLabel(entry.narrator), image: entry.narrator?.image ?? null }
         const speakerEditable = canChangeSpeaker && !isPrompt && !readOnly
         const editable = Boolean(onEntryEdit) && !readOnly
+        const actions = entryActions && !isPrompt && !readOnly && editingId !== entry.id ? entryActions(entry.id) : null
 
         return (
-          <div key={entry.id} data-empty-area className={`flex animate-fadeIn gap-4 ${isPrompt ? 'opacity-80' : ''}`} style={{ alignItems: 'flex-start' }}>
+          <div key={entry.id} data-empty-area className={`group flex animate-fadeIn gap-4 ${isPrompt ? 'opacity-80' : ''}`} style={{ alignItems: 'flex-start' }}>
             {/* Fixní šířka kontejner pro obrázek */}
             <div data-empty-area style={{ width: `${ENTRY_IMAGE_MAX_WIDTH}px`, flexShrink: 0 }}>
               {isPrompt ? (
@@ -298,7 +301,7 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
             </div>
 
             {/* Text vlevo */}
-            <div data-empty-area className="flex-1 text-left">
+            <div data-empty-area className="relative flex-1 text-left">
               {speakerEditId === entry.id && speakerOptions && !isPrompt ? (
                 <select
                   autoFocus
@@ -377,6 +380,12 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
                   entry.text
                 )}
               </div>
+              {/* Akce modulů u repliky: absolutně, ať bez modulů nemění rozložení */}
+              {actions && (
+                <div className="absolute right-2 -bottom-3 z-10 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                  {actions}
+                </div>
+              )}
             </div>
           </div>
         )

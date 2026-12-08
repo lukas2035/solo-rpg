@@ -60,7 +60,7 @@ import ModuleHostProvider from '../moduleHost/ModuleHostProvider'
 import ModuleSlot from '../moduleHost/ModuleSlot'
 import { useModuleFormHost, useModuleRuntime } from '../moduleHost/runtime'
 import { enabledClientModules } from '../moduleHost/registry'
-import type { CampaignActions, CampaignSnapshot, SceneInsert } from '@solo-rpg/module-sdk/client'
+import type { CampaignActions, CampaignSnapshot, SceneInsert, SceneInsertResult } from '@solo-rpg/module-sdk/client'
 import type { GameModulesState } from '@solo-rpg/shared'
 import { FACTION_TYPE_ICONS } from '../utils/factions'
 import { LOCATION_TYPE_ICONS } from '../utils/locations'
@@ -1749,17 +1749,18 @@ export default function StoryEditor() {
 
   useEffect(() => { moduleRuntime.emit('scene.changed', { sceneId: currentSceneId }) }, [moduleRuntime, currentSceneId])
 
-  const moduleActions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify' | 'insertIntoScene'> = {
+  const moduleActions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify' | 'insertIntoScene' | 'updateSceneEntry'> = {
     reload: async () => {
       if (!(await reloadFromVault())) throw new Error('Kampaň se nepodařilo znovu načíst.')
     },
     generateNarrator: prompt => { void (prompt === undefined ? handleGenerateAi() : handlePromptAi(prompt)) },
     notify: (message, kind = 'info') => setModuleNotice({ message, kind }),
     insertIntoScene: content => insertIntoScene(content),
+    updateSceneEntry: (entryId, change) => updateSceneEntry(entryId, change),
   }
 
   /** Vložení textu od generátoru modulu do aktuální scény (docs/ARCHITECTURE_AI_GENERATION.md §8.2) */
-  const insertIntoScene = async (content: SceneInsert): Promise<void> => {
+  const insertIntoScene = async (content: SceneInsert): Promise<SceneInsertResult> => {
     const scene = currentScene
     if (!scene) throw new Error('Není otevřená žádná scéna.')
     if (scene.mode === 'prose') {
@@ -1767,7 +1768,7 @@ export default function StoryEditor() {
       const editor = proseEditorRef.current
       if (!editor) throw new Error('Editor prózy není otevřený.')
       editor.insertMarkdown(content.markdown)
-      return
+      return { entryIds: [] }
     }
     const items = ('markdown' in content ? [{ character: null, text: content.markdown }] : content.entries)
       .map(item => ({ ...item, text: item.text.trim() }))
@@ -1791,8 +1792,23 @@ export default function StoryEditor() {
         ai: true,
       }
     })
-    if (newEntries.length === 0) return
+    if (newEntries.length === 0) return { entryIds: [] }
     const next = [...storyEntriesRef.current, ...newEntries]
+    setStoryEntries(next)
+    await persistStory(next)
+    return { entryIds: newEntries.map(e => e.id) }
+  }
+
+  /** Nahrazení textu repliky textem od generátoru modulu (docs/ARCHITECTURE_AI_GENERATION.md §8.2) */
+  const updateSceneEntry = async (entryId: string, change: { text: string }): Promise<void> => {
+    const text = change.text.trim()
+    if (!text) throw new Error('Nový text repliky je prázdný.')
+    if (!currentScene || currentScene.mode === 'prose') throw new Error('Není otevřená žádná hraná scéna.')
+    const entries = storyEntriesRef.current
+    if (!entries.some(e => e.id === entryId && !e.kind)) throw new Error('Replika v aktuální scéně není.')
+    const next = entries.map(entry =>
+      entry.id === entryId ? { ...entry, text, markdown: text.includes('\n') || undefined, ai: true } : entry,
+    )
     setStoryEntries(next)
     await persistStory(next)
   }
@@ -2049,6 +2065,7 @@ export default function StoryEditor() {
             onBackgroundImageClick={autoBackground ? undefined : handleBackgroundImageClick}
             shownBackgroundId={shownBackgroundId}
             onBackgroundClick={displayBackground ? () => setSelectedPortrait({ image: displayBackground, character: 'Pozadí' }) : undefined}
+            entryActions={currentSceneId ? entryId => <ModuleSlot name="scene.entryActions" sceneId={currentSceneId} entryId={entryId} /> : undefined}
           />
           {/* Nové questy navržené AI při shrnutí scén – schválit / zamítnout */}
           <QuestProposalsPanel

@@ -503,8 +503,10 @@ export interface CampaignActions {
   generateNarrator(prompt?: string): void
   /** Hláška v pruhu chyb / stavu editoru */
   notify(message: string, kind?: 'info' | 'error'): void
-  /** Vloží text od AI do aktuální scény jako přijatý hráčem (docs/ARCHITECTURE_AI_GENERATION.md §8.2) */
-  insertIntoScene(content: SceneInsert): Promise<void>
+  /** Vloží text od AI do aktuální scény jako přijatý hráčem (docs/ARCHITECTURE_AI_GENERATION.md §8.2); vrací id vložených replik */
+  insertIntoScene(content: SceneInsert): Promise<{ entryIds: string[] }>
+  /** Nahradí text repliky aktuální hrané scény textem od AI (docs/ARCHITECTURE_AI_GENERATION.md §8.2) */
+  updateSceneEntry(entryId: string, change: { text: string }): Promise<void>
   /** Otevře prohlížeč stopy běhu generování (docs/ARCHITECTURE_AI_GENERATION.md §8.3) */
   showGenerationRun(runId: string): void
   /** Otevře okno modulů na daném panelu (nebo vynese odtržený panel do popředí) */
@@ -565,6 +567,7 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
 | `campaign.toolbar` | `CharacterBar` – pás tlačítek kampaně | – (`Record<never, never>`) | rychlá akce modulu v pásu kampaně (např. otevření jeho panelu) |
 | `scene.inputToolbar` | `InputArea` – tlačítka u psaní hrané scény (jen když je otevřená scéna) | `{ sceneId }` | akce nad aktuální scénou (dnes 🎬 Režie) |
 | `scene.dock` | `StoryEditor` – nad vstupem hrané scény, kde je dnes `DirectorPanel` | `{ sceneId }` | panel modulu ukotvený ke scéně |
+| `scene.entryActions` | `StoryPanel` – u každé repliky hrané scény, vpravo dole na textu; vidět při najetí myší (ne u pokynů pro AI, změn pozadí, čekajícího návrhu a při editaci) | `{ sceneId, entryId }` | akce modulu nad jednou replikou (🔁 Přegenerovat u `narrator-turn`) |
 | `scene.aiSettings` | `AiSceneModal` – dialog 🤖 nastavení AI scény | `{ sceneId }` + `form` | přepínače modulu pro AI ve scéně |
 | `scene.form` | `SceneModal` – formulář scény | `{ sceneId \| null }` + `form` | pole modulu u scény (výběr kontextových scén) |
 | `entity.form` | formuláře entit – dnes `CharacterModal` otevřený z editoru (ne rychlé založení postavy z výběru) | `{ kind, entityId \| null }` + `form` | rozšíření parametrů entity (D&D: úroveň, XP) |
