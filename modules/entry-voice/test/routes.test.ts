@@ -141,6 +141,17 @@ describe('namlouvání repliky', () => {
     expect(await assetExists(two.ref)).toBe(false)
   })
 
+  it('smazání scény smaže i soubory jejích nahrávek (hook před smazáním)', async () => {
+    mockSpeech()
+    const one = (await narrate('e1')).json<VoiceRecording>()
+    const two = (await narrate('e2')).json<VoiceRecording>()
+    // Jako route DELETE /scenes/:scene v jádru: nejdřív hook modulů, pak smazání
+    await host.sceneDeleting(G, play.id)
+    await storage.deleteScene(G, play.id)
+    expect(await assetExists(one.ref)).toBe(false)
+    expect(await assetExists(two.ref)).toBe(false)
+  })
+
   it('kampaň bez hlasové AI → 503 s hláškou, nic se neuloží', async () => {
     const fetch = mockSpeech()
     const ai = defaultGameAiConfig()

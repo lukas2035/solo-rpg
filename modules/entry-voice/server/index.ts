@@ -3,9 +3,17 @@ import { manifest } from '../manifest.js'
 import { registerRoutes } from './routes.js'
 import { VoiceService } from './service.js'
 
+let service: VoiceService
+
 export default defineServerModule({
   manifest,
-  routes(app, ctx) {
-    registerRoutes(app, new VoiceService(ctx))
+  setup(ctx) {
+    service = new VoiceService(ctx)
+  },
+  routes(app) {
+    registerRoutes(app, service)
+  },
+  lifecycle: {
+    onSceneDeleting: (game, sceneId) => service.forgetScene(game, sceneId),
   },
 })

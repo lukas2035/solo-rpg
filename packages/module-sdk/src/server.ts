@@ -70,6 +70,11 @@ export interface ServerModule {
      * nastavení (`previous` případně výchozí); chyba se jen zaloguje, nastavení zůstane uložené.
      */
     onSettingsChanged?(game: string, previous: unknown, next: unknown): Promise<void>
+    /**
+     * Těsně před smazáním scény (i u vypnutého modulu) – data modulu u scény ještě existují, po smazání zmizí
+     * s ní. Modul tu uklidí, co jádro samo nesmaže (vlastní soubory). Chyba se jen zaloguje, scéna se smaže.
+     */
+    onSceneDeleting?(game: string, sceneId: string): Promise<void>
   }
 }
 

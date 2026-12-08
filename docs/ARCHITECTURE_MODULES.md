@@ -348,6 +348,12 @@ export interface ServerModule {
     onDisabled?(game: string): Promise<void>
     /** Po uložení změněného nastavení (i u vypnutého modulu); `previous`/`next` zvalidované, chyba se jen zaloguje */
     onSettingsChanged?(game: string, previous: unknown, next: unknown): Promise<void>
+    /**
+     * Těsně před smazáním scény (route `DELETE /scenes/:scene`, i u vypnutého modulu) – data modulu u scény ještě
+     * existují, po smazání zmizí kaskádou. Úklid toho, co jádro samo nesmaže (soubory `ctx.files`). Chyba se jen
+     * zaloguje a scéna se smaže; kdyby smazání scény selhalo, úklid už proběhl (soubory jsou pryč, odkazy zůstanou).
+     */
+    onSceneDeleting?(game: string, sceneId: string): Promise<void>
   }
 }
 export const defineServerModule = (module: ServerModule) => module

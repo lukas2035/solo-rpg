@@ -22,8 +22,8 @@ Hlasové AI posílá jen text repliky bez jména mluvčího, markdownu, wikilink
 - Kolekce `voices` u scény (`scope: 'entity'`), id položky = id repliky: `{ ref, textHash, createdAt }`.
   `textHash` = FNV-1a otisk textu repliky v době namluvení; FE ho porovná s aktuálním textem.
 - Nahrávky = soubory modulu (`ctx.files`), v knihovně zvuků nejsou. Nahrávky smazaných replik se uklidí při
-  načtení nahrávek scény (GET), „Smazat data modulu“ smaže všechny.
-- Nahrávky smazané **scény** zatím zůstanou jako soubory bez odkazu (modul se o smazání scény nedozví).
+  načtení nahrávek scény (GET), nahrávky smazané scény v `lifecycle.onSceneDeleting`, „Smazat data modulu“ smaže
+  všechny.
 
 ## Routy (`/api/games/:game/modules/entry-voice`)
 - `GET /scenes/:scene` → `Record<entryId, VoiceRecording>`

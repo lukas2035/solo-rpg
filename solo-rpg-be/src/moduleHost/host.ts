@@ -222,6 +222,19 @@ export class ModuleHost {
     return next
   }
 
+  /** Před smazáním scény: `lifecycle.onSceneDeleting` všech modulů (i vypnutých – mohou mít u scény data); chyby se jen zalogují */
+  async sceneDeleting(game: string, sceneId: string): Promise<void> {
+    for (const { module } of this.hosted.values()) {
+      const hook = module.lifecycle?.onSceneDeleting
+      if (!hook) continue
+      try {
+        await hook.call(module.lifecycle, game, sceneId)
+      } catch (error) {
+        this.deps.log.warn(`[moduly] ${module.manifest.id}.onSceneDeleting selhal: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+  }
+
   /** Zda má modul v kampani co smazat (data, události, uložené nastavení) – pro „Smazat data modulu“ */
   async hasData(game: string, moduleId: string): Promise<boolean> {
     this.require(moduleId)

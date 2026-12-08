@@ -45,6 +45,13 @@ export class VoiceService {
     return recording
   }
 
+  /** Před smazáním scény: smaže soubory jejích nahrávek (záznamy v datech zmizí se scénou) */
+  async forgetScene(game: string, sceneId: string): Promise<void> {
+    for (const { data } of await this.ctx.data.list<VoiceRecording>(game, 'voices', sceneId)) {
+      await this.ctx.files.delete(game, data.ref)
+    }
+  }
+
   /** Smaže nahrávku repliky */
   async remove(game: string, sceneId: string, entryId: string): Promise<void> {
     const previous = await this.ctx.data.get<VoiceRecording>(game, itemKey(entryId), sceneId)

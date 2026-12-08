@@ -388,6 +388,8 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
 
   app.delete('/api/games/:game/scenes/:scene', async (request, reply) => {
     const { game, scene } = SceneParams.parse(request.params)
+    // Moduly uklidí před smazáním – jejich data u scény se smažou spolu se scénou
+    await modules.sceneDeleting(game, scene)
     await vault.storage.deleteScene(game, scene)
     suggestions.forget(game, scene)
     return reply.code(204).send()
