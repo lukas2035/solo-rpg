@@ -13,6 +13,8 @@ interface ZoomableImageProps {
    * Bez této funkce dvojklik vrací zvětšení na 100 %.
    */
   onClick?: () => void
+  /** Vodorovné zarovnání obrázku užšího než plocha (výchozí na střed); drží se i při zvětšení, dokud se obrázek vejde */
+  align?: 'center' | 'right'
 }
 
 const MIN_ZOOM = 1
@@ -39,7 +41,7 @@ const FIT: View = { zoom: 1, x: 0, y: 0 }
  * v procentech, je-li to zapnuté v `.env`), zvětšený obrázek se posouvá tažením levým tlačítkem a nejde odtáhnout
  * z plochy. Při změně obrázku se pohled vrátí na 100 % a obrázky se pozvolna prolnou.
  */
-export default function ZoomableImage({ image, className = '', style, onClick }: ZoomableImageProps) {
+export default function ZoomableImage({ image, className = '', style, onClick, align = 'center' }: ZoomableImageProps) {
   const { showZoomPercent } = useUiConfig()
   const areaRef = useRef<HTMLDivElement | null>(null)
   const [view, setView] = useState<View>(FIT)
@@ -68,7 +70,10 @@ export default function ZoomableImage({ image, className = '', style, onClick }:
     return () => { probe.onload = null }
   }, [image])
 
-  /** Omezí posun tak, aby zvětšený obrázek nešel odtáhnout z plochy; co se do plochy vejde, zůstává vycentrované */
+  /**
+   * Omezí posun tak, aby zvětšený obrázek nešel odtáhnout z plochy. Co se do plochy vejde, zůstává vycentrované,
+   * při `align="right"` vodorovně u pravého okraje. `x` / `y` jsou posun navíc k výchozí poloze obrázku (při 100 %).
+   */
   const clamp = useCallback((next: View): View => {
     const area = areaRef.current
     if (!area) return next
@@ -77,10 +82,16 @@ export default function ZoomableImage({ image, className = '', style, onClick }:
     // Velikost obrázku při 100 % (vejde se celý)
     const fitWidth = Math.min(width, height * r)
     const fitHeight = fitWidth / r
-    const maxX = Math.max(0, (fitWidth * next.zoom - width) / 2)
+    // Odsazení středu obrázku od středu plochy při 100 % (zarovnání doprava); zvětšení ho násobí
+    const offset = align === 'right' ? (width - fitWidth) / 2 : 0
+    const scaledWidth = fitWidth * next.zoom
+    const center = next.x + offset * next.zoom
+    const clampedCenter = scaledWidth <= width
+      ? (align === 'right' ? (width - scaledWidth) / 2 : 0)
+      : Math.min((scaledWidth - width) / 2, Math.max(-(scaledWidth - width) / 2, center))
     const maxY = Math.max(0, (fitHeight * next.zoom - height) / 2)
-    return { zoom: next.zoom, x: Math.min(maxX, Math.max(-maxX, next.x)), y: Math.min(maxY, Math.max(-maxY, next.y)) }
-  }, [])
+    return { zoom: next.zoom, x: clampedCenter - offset * next.zoom, y: Math.min(maxY, Math.max(-maxY, next.y)) }
+  }, [align])
 
   // Ukazatel zvětšení se po chvíli schová
   const indicatorTimer = useRef<number | undefined>(undefined)
@@ -183,7 +194,7 @@ export default function ZoomableImage({ image, className = '', style, onClick }:
       onDoubleClick={onClick ? undefined : () => { setView(FIT); flashIndicator() }}
     >
       <div
-        className="absolute inset-0 bg-no-repeat bg-center bg-contain transition-[background-image] duration-700"
+        className={`absolute inset-0 bg-no-repeat bg-contain transition-[background-image] duration-700 ${align === 'right' ? 'bg-right' : 'bg-center'}`}
         style={{
           backgroundImage: image ? `url('${image}')` : undefined,
           transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,

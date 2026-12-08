@@ -14,7 +14,7 @@ interface InteractiveBackdropProps {
 }
 
 /**
- * Obrázek v interaktivním pohledu: levá část okna vedle sloupce s textem. Zvětšení kolečkem, posun tažením,
+ * Obrázek v interaktivním pohledu: levá část okna vedle sloupce s textem; užší obrázek je zarovnaný doprava k textu. Zvětšení kolečkem, posun tažením,
  * dvojklik vrátí 100 % (viz `ZoomableImage`). Poměr šířek se mění tažením předělu mezi obrázkem a textem
  * (dvojklik na předěl vrátí výchozí šířku).
  */
@@ -28,7 +28,8 @@ export default function InteractiveBackdrop({ image, textWidth, onTextWidthChang
 
   return (
     <>
-      <ZoomableImage image={image} className="absolute inset-y-0 left-0" style={{ right: `${textWidth}px` }} />
+      {/* Užší obrázek se drží vpravo u sloupce s textem */}
+      <ZoomableImage image={image} align="right" className="absolute inset-y-0 left-0" style={{ right: `${textWidth}px` }} />
       {!image && hint && (
         <div className="absolute inset-y-0 left-0 flex items-center justify-center p-8 text-center text-white/40 pointer-events-none" style={{ right: `${textWidth}px` }}>
           {hint}
