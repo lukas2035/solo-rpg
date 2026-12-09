@@ -1,0 +1,1 @@
+CREATE INDEX "events_game_kind_idx" ON "events" USING btree ("game_id","kind","id");

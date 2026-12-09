@@ -148,6 +148,13 @@
       "when": 1796855377788,
       "tag": "0020_remove_old_entities",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796857778724,
+      "tag": "0021_graph_history_index",
+      "breakpoints": true
     }
   ]
 }

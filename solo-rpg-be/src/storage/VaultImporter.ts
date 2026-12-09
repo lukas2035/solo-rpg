@@ -6,6 +6,7 @@ import { ObsidianVaultProvider } from '../vault/ObsidianVaultProvider.js'
 import { ConflictError } from '../vault/StorageProvider.js'
 import type { PostgresProvider } from './PostgresProvider.js'
 import type { EntityKind } from './ids.js'
+import { EMPTY_GRAPH_FIELDS } from './kinds.js'
 
 export interface ImportReport {
   game: string
@@ -95,6 +96,8 @@ export class VaultImporter {
       location: new Map(),
       session: new Map(),
       note: new Map(),
+      storyline: new Map(),
+      other: new Map(),
     }
     const add = async <K extends EntityKind>(kind: K, name: string, data: Parameters<PostgresProvider['importEntity']>[2]): Promise<string> => {
       const id = await this.target.importEntity(gameId, kind, data as never)
@@ -121,7 +124,7 @@ export class VaultImporter {
     for (const [i, c] of detail.setup.characters.entries()) {
       await add('character', c.name, {
         name: c.name,
-        fields: { firstName: c.firstName, lastName: c.lastName, nickname: c.nickname, link: c.link, sceneAddedAt: c.sceneAddedAt },
+        fields: { firstName: c.firstName, lastName: c.lastName, nickname: c.nickname, link: c.link, sceneAddedAt: c.sceneAddedAt, ...EMPTY_GRAPH_FIELDS },
         notes: c.notes,
         sortOrder: i,
         image: await image(c.image, 'portrait'),
@@ -141,7 +144,7 @@ export class VaultImporter {
     for (const l of detail.locations) {
       await add('location', l.title, {
         name: l.title,
-        fields: {},
+        fields: { ...EMPTY_GRAPH_FIELDS },
         aiState: l.state,
         image: await image(l.image, 'location'),
         createdAt: l.createdAt,

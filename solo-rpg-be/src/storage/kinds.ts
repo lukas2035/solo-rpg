@@ -1,11 +1,13 @@
 import { z } from 'zod'
 import {
+  GraphAuthorSchema,
   ProseBackgroundSchema,
   ProseFontSchema,
   ProsePromptEntrySchema,
   ProseTextColorSchema,
   proseAppearanceFromLegacy,
   SceneModeSchema,
+  StorylineStatusSchema,
 } from '@solo-rpg/shared'
 import type { EntityKind } from './ids.js'
 
@@ -23,6 +25,17 @@ import type { EntityKind } from './ids.js'
 
 const legacy = { _legacy: z.unknown().optional() }
 
+/**
+ * Pole společná entitám grafu (postava, dějová linka, místo, ostatní). Stav je ve sloupci `ai_state`, další jména
+ * v `aliases`, poznámky hráče v `notes`. `…SceneId` = scéna, ze které hodnota pochází (ochrana před návratem děje).
+ */
+const graph = {
+  secret: z.string(),
+  stateSceneId: z.string().nullable(),
+  secretSceneId: z.string().nullable(),
+}
+export const EMPTY_GRAPH_FIELDS = { secret: '', stateSceneId: null, secretSceneId: null } as const
+
 export const CharacterFields = z.object({
   firstName: z.string(),
   lastName: z.string(),
@@ -31,6 +44,7 @@ export const CharacterFields = z.object({
   link: z.string().nullable(),
   /** Čas (ms) posledního přidání postavy do scény */
   sceneAddedAt: z.number().nullable(),
+  ...graph,
   ...legacy,
 })
 export const NarratorFields = z.object({ description: z.string(), ...legacy })
@@ -57,7 +71,11 @@ export const SceneFields = z.object({
  * Místo: název ve sloupci `name`, stav místa ve sloupci `ai_state`, rodič v `links`. Ve `fields` zůstal jen `_legacy`
  * (typ a stav z v1).
  */
-export const LocationFields = z.object({ ...legacy })
+export const LocationFields = z.object({ ...graph, ...legacy })
+/** Dějová linka: scény patří do linky vazbou `storyline`, nadřazená linka je vazba `parent` */
+export const StorylineFields = z.object({ status: StorylineStatusSchema, ...graph, ...legacy })
+/** Ostatní entity grafu (firma, klan, předmět…) – jen společná pole */
+export const OtherFields = z.object({ ...graph, ...legacy })
 export const SessionFields = z.object({
   startedAt: z.number(),
   endedAt: z.number(),
@@ -79,6 +97,8 @@ export const FIELD_SCHEMAS = {
   location: LocationFields,
   session: SessionFields,
   note: NoteFields,
+  storyline: StorylineFields,
+  other: OtherFields,
 } satisfies Record<EntityKind, z.ZodTypeAny>
 
 export type FieldsOf<K extends EntityKind> = z.infer<(typeof FIELD_SCHEMAS)[K]>
@@ -107,11 +127,13 @@ export function legacyProsePrompts(raw: unknown): z.infer<typeof ProsePromptEntr
 export const KIND_VERSIONS: Record<EntityKind, { current: number; migrations: Record<number, Migration> }> = {
   // v2: odkaz na character sheet postavy
   // v3: čas posledního přidání do scény (historie „naposledy použitých“ postav)
+  // v4: postava je entita grafu – tajemství a scény původu stavu a tajemství
   character: {
-    current: 3,
+    current: 4,
     migrations: {
       1: old => ({ ...(old as object), link: null }),
       2: old => ({ ...(old as object), sceneAddedAt: null }),
+      3: old => ({ ...(old as object), ...EMPTY_GRAPH_FIELDS }),
     },
   },
   // v2: bez doplňkového promptu pro AI (jediný vypravěč kampaně; prompt patřil zrušenému vestavěnému vypravěči) –
@@ -174,14 +196,18 @@ export const KIND_VERSIONS: Record<EntityKind, { current: number; migrations: Re
   },
   // v2: místo zjednodušené na název, rodiče, obrázek a stav (`ai_state`) – vše staré z `fields` do `_legacy`
   //     (SQL migrace 0020 přesunula popis do `ai_state`, tajemství do `notes` a v `_legacy` nechala typ a stav)
+  // v3: místo je entita grafu – tajemství a scény původu stavu a tajemství
   location: {
-    current: 2,
+    current: 3,
     migrations: {
       1: old => ({ _legacy: old }),
+      2: old => ({ ...(old as object), ...EMPTY_GRAPH_FIELDS }),
     },
   },
   session: { current: 1, migrations: {} },
   note: { current: 1, migrations: {} },
+  storyline: { current: 1, migrations: {} },
+  other: { current: 1, migrations: {} },
 }
 
 /** Projde řetězcem migrací od `storedVersion` k aktuální verzi a zvaliduje výsledek. */
@@ -203,20 +229,35 @@ export function currentVersion(kind: EntityKind): number {
 // ---------- hrany ----------
 
 export interface LinkSpec {
-  /** Druh cílové entity */
-  target: EntityKind
+  /** Druh cílové entity (u `related` kterýkoli druh grafu) */
+  target: EntityKind | readonly EntityKind[]
   /** `one` = nejvýš jedna hrana (parent, location), `many` = seznam s pořadím */
   cardinality: 'one' | 'many'
   /** Hrana nese data */
   withData?: boolean
 }
 
+/** Druhy entit grafu (cíle vazby `related`) */
+export const GRAPH_KINDS = ['character', 'storyline', 'location', 'other'] as const satisfies readonly EntityKind[]
+
+/**
+ * Vazba `related` mezi entitami grafu: věta o vztahu, kdo ji napsal a ze které scény pochází (ochrana před návratem
+ * děje). Mezi dvojicí entit nejvýš jedna; směr uložení = z čí strany je věta napsaná.
+ */
+const RELATED: LinkSpec = { target: GRAPH_KINDS, cardinality: 'many', withData: true }
+
+export const RelatedLinkData = z.object({
+  note: z.string().catch(''),
+  by: GraphAuthorSchema.catch('player'),
+  sceneId: z.string().nullable().catch(null),
+})
+export type RelatedLinkData = z.infer<typeof RelatedLinkData>
+
 /**
  * Hrany, které v1 API vyjadřuje jako pole s názvy; klíč = název pole v API = `links.kind`.
  * Z (kind zdrojové entity, kind hrany) plyne cílový kind, takže převod jméno ↔ id je mechanický.
  */
 export const LINK_SPECS: Record<EntityKind, Record<string, LinkSpec>> = {
-  character: {},
   narrator: {},
   scene: {
     characters: { target: 'character', cardinality: 'many' },
@@ -224,10 +265,19 @@ export const LINK_SPECS: Record<EntityKind, Record<string, LinkSpec>> = {
     location: { target: 'location', cardinality: 'one' },
     /** Poznámkové listy připnuté ke scéně */
     notes: { target: 'note', cardinality: 'many' },
+    /** Dějová linka, do které scéna patří (nejvýš jedna) */
+    storyline: { target: 'storyline', cardinality: 'one' },
   },
+  character: { related: RELATED },
   location: {
     parent: { target: 'location', cardinality: 'one' },
+    related: RELATED,
   },
+  storyline: {
+    parent: { target: 'storyline', cardinality: 'one' },
+    related: RELATED,
+  },
+  other: { related: RELATED },
   session: {
     /** Scény, kterých se sezení týkalo */
     scenes: { target: 'scene', cardinality: 'many' },

@@ -184,7 +184,8 @@ export const events = pgTable(
     payload: jsonb('payload').notNull().default({}),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
-  table => [index('events_game_created_idx').on(table.gameId, table.createdAt)],
+  // Historie grafu (`graph.change`) se čte podle druhu události a filtruje nad `payload`
+  table => [index('events_game_created_idx').on(table.gameId, table.createdAt), index('events_game_kind_idx').on(table.gameId, table.kind, table.id)],
 )
 
 /**

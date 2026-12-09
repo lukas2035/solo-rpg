@@ -23,16 +23,30 @@ import type {
   SceneMeta,
   SessionDraft,
   GameAiConfig,
+  GraphAuthor,
+  GraphChange,
+  GraphChangesQuery,
+  GraphEntity,
+  GraphEntityCreateInput,
+  GraphEntityKind,
+  GraphEntityUpdateInput,
+  GraphLink,
+  GraphLinkInput,
+  GraphOrigin,
+  GraphSnapshot,
+  GraphWriteResult,
   StoryEntry,
   StoryLocation,
 } from '@solo-rpg/shared'
+import { GraphChangesQuerySchema, GraphEntityCreateInputSchema, GraphEntityUpdateInputSchema, GraphLinkInputSchema, GraphOriginSchema } from '@solo-rpg/shared'
 import { campaignNarratorName, campaignPreferencesFrom, DEFAULT_PROSE_BACKGROUND, defaultGameAiConfig, GameAiConfigSchema, gameModulesStateFrom, pruneModuleUsage, upgradeGameAiConfig, validateGameAiConfig, fullName, isRemoteImage, isValidGameName, PROSE_FONT_LIGHT, ProseFontPresetSchema, proseImageRefs, proseSoundRefs, remapProseImages, SessionDraftSchema, SOUND_KINDS, SoundKindSchema, updateProseSounds } from '@solo-rpg/shared'
 import { ConflictError, NotFoundError, ValidationError, type AssetInput, type GameEvent, type GameEventInput, type StorageProvider } from '../vault/StorageProvider.js'
 import { audioExtension, audioMimeType, imageExtension, safeFileName } from '../vault/fsUtils.js'
 import { assetKey, sha256, type AssetStore } from './AssetStore.js'
 import type { Db } from './db.js'
 import { ENTITY_KINDS, newId, type EntityKind } from './ids.js'
-import { currentVersion, parseFields, type FieldsOf } from './kinds.js'
+import { currentVersion, EMPTY_GRAPH_FIELDS, GRAPH_KINDS, parseFields, RelatedLinkData, type FieldsOf } from './kinds.js'
+import { EntitySnapshotSchema, GRAPH_CHANGE_EVENT, GraphChangePayload, joinNotes, LinkInfoSchema, normalizeAliases, splitCharacterName, toGraphChange, type ChangeDraft, type EntitySnapshot } from './graph.js'
 import { assets, DEFAULT_TENANT, entities, events, games, links, sceneDocuments, sceneEntries, type EntityRow, type GameRow, type LinkRow } from './schema.js'
 
 /** Veřejná cesta lokálního obrázku (`ImageRef`) – FE ji skládá do URL `/vault/<hra>/assets/<id><ext>` */
@@ -45,6 +59,17 @@ export function nameKey(name: string): string {
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 type Executor = Db | Tx
+
+function isGraphKind(kind: EntityKind): kind is GraphEntityKind {
+  return (GRAPH_KINDS as readonly EntityKind[]).includes(kind)
+}
+
+/** Vstup z API přes Zod; chyba → ValidationError (400) */
+function parseInput<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value)
+  if (!parsed.success) throw new ValidationError(parsed.error.issues.map(i => i.message).join('; '))
+  return parsed.data
+}
 
 /** Přepsaná `fields` mají vždy aktuální tvar → zapsat k nim i aktuální verzi podle `kind` řádku (jinak by se migrace pouštěla znovu) */
 const CURRENT_VERSION_BY_KIND = sql<number>`CASE ${entities.kind} ${sql.join(
@@ -68,7 +93,8 @@ class Snapshot {
   constructor(
     readonly game: GameRow,
     rows: EntityRow[],
-    linkRows: LinkRow[],
+    /** Všechny hrany hry */
+    readonly links: LinkRow[],
     /** Počet záznamů per scéna (id scény → počet) */
     readonly entryCounts: ReadonlyMap<string, number> = new Map(),
   ) {
@@ -81,7 +107,7 @@ class Snapshot {
       this.byKind.set(kind, list)
     }
     for (const list of this.byKind.values()) list.sort((a, b) => a.row.sortOrder - b.row.sortOrder || a.row.createdAt.getTime() - b.row.createdAt.getTime())
-    for (const link of linkRows.sort((a, b) => a.position - b.position)) {
+    for (const link of [...links].sort((a, b) => a.position - b.position)) {
       const from = this.byId.get(link.fromId)
       if (!from) continue
       const list = from.out.get(link.kind) ?? []
@@ -103,6 +129,39 @@ class Snapshot {
     const e = this.get(kind, id)
     if (!e) throw new NotFoundError(`${KIND_LABEL[kind]} „${id}“ neexistuje.`)
     return e
+  }
+
+  /** Entity grafu (postavy, dějové linky, místa, ostatní) */
+  graphEntities(): Entity<GraphEntityKind>[] {
+    return GRAPH_KINDS.flatMap(kind => this.list(kind)) as Entity<GraphEntityKind>[]
+  }
+
+  requireGraph(id: string): Entity<GraphEntityKind> {
+    const e = this.byId.get(id)
+    if (!e || !isGraphKind(e.kind)) throw new NotFoundError(`Entita grafu „${id}“ neexistuje.`)
+    return e as Entity<GraphEntityKind>
+  }
+
+  /** Vazba `related` mezi dvojicí entit bez ohledu na směr */
+  relatedBetween(aId: string, bId: string): LinkRow | undefined {
+    return this.byId.get(aId)?.out.get('related')?.find(l => l.toId === bId) ?? this.byId.get(bId)?.out.get('related')?.find(l => l.toId === aId)
+  }
+
+  /** Nadřazená linka / místo podle id: musí být stejného druhu, ne sama sebou a bez cyklu. Vrací id nebo null */
+  resolveGraphParent(selfId: string | undefined, kind: 'storyline' | 'location', parentId: string | null | undefined): string | null {
+    if (!parentId) return null
+    const parent = this.get(kind, parentId)
+    if (!parent) throw new NotFoundError(`${KIND_LABEL[kind]} „${parentId}“ neexistuje.`)
+    if (parent.row.id === selfId) throw new ValidationError('Entita nemůže být nadřazená sama sobě.')
+    const seen = new Set<string>()
+    let cursor: Entity | null = parent
+    while (cursor && !seen.has(cursor.row.id)) {
+      seen.add(cursor.row.id)
+      const next = this.one(cursor, 'parent')
+      if (next && next.row.id === selfId) throw new ValidationError(`„${parent.row.name}“ leží uvnitř této entity – vznikl by cyklus.`)
+      cursor = next
+    }
+    return parent.row.id
   }
 
   /** Najde entitu podle jména (klíč jako v1) */
@@ -180,6 +239,8 @@ const KIND_LABEL: Record<EntityKind, string> = {
   location: 'Místo',
   session: 'Sezení',
   note: 'Poznámkový list',
+  storyline: 'Dějová linka',
+  other: 'Entita',
 }
 
 const CONFLICT_MESSAGE: Record<EntityKind, (name: string) => string> = {
@@ -189,6 +250,8 @@ const CONFLICT_MESSAGE: Record<EntityKind, (name: string) => string> = {
   location: n => `Místo „${n}“ už existuje. Zvol jiný název.`,
   session: () => 'Sezení se stejným začátkem už existuje.',
   note: n => `Poznámkový list „${n}“ už existuje. Zvol jiný název.`,
+  storyline: n => `Dějová linka „${n}“ už existuje. Zvol jiný název.`,
+  other: n => `Entita „${n}“ už existuje. Zvol jiný název.`,
 }
 
 /** Lokální obrázek = asset uložený přes `saveAsset`; vzdálená URL se ukládá zvlášť */
@@ -677,6 +740,7 @@ export class PostgresProvider implements StorageProvider {
       image: imageRef(e.row, paths),
       characters: snap.manyNames(e, 'characters'),
       location: snap.oneName(e, 'location'),
+      storylineId: snap.one(e, 'storyline')?.row.id ?? null,
       aiCharacters: snap.manyNames(e, 'aiCharacters'),
       aiPrompt: e.fields.aiPrompt,
       darkBackground: e.fields.darkBackground,
@@ -758,7 +822,7 @@ export class PostgresProvider implements StorageProvider {
     tx: Tx,
     gameId: string,
     kind: K,
-    data: { id?: string; name: string; fields: FieldsOf<K>; notes?: string; aiState?: string; sortOrder?: number; image?: ImageColumns; createdAt?: Date; updatedAt?: Date },
+    data: { id?: string; name: string; fields: FieldsOf<K>; aliases?: string[]; notes?: string; aiState?: string; sortOrder?: number; image?: ImageColumns; createdAt?: Date; updatedAt?: Date },
   ): Promise<string> {
     const id = data.id ?? newId(kind)
     const now = new Date()
@@ -770,6 +834,7 @@ export class PostgresProvider implements StorageProvider {
       name: data.name,
       fields: data.fields,
       schemaVersion: currentVersion(kind),
+      aliases: data.aliases ?? [],
       notes: data.notes ?? '',
       aiState: data.aiState ?? '',
       sortOrder: data.sortOrder ?? 0,
@@ -784,13 +849,14 @@ export class PostgresProvider implements StorageProvider {
   private async updateEntity<K extends EntityKind>(
     tx: Tx,
     id: string,
-    data: { name?: string; fields?: FieldsOf<K>; notes?: string; aiState?: string; sortOrder?: number; image?: ImageColumns; updatedAt?: Date },
+    data: { name?: string; fields?: FieldsOf<K>; aliases?: string[]; notes?: string; aiState?: string; sortOrder?: number; image?: ImageColumns; updatedAt?: Date },
   ): Promise<void> {
     await tx
       .update(entities)
       .set({
         ...(data.name !== undefined ? { name: data.name } : {}),
         ...(data.fields !== undefined ? { fields: data.fields, schemaVersion: CURRENT_VERSION_BY_KIND } : {}),
+        ...(data.aliases !== undefined ? { aliases: data.aliases } : {}),
         ...(data.notes !== undefined ? { notes: data.notes } : {}),
         ...(data.aiState !== undefined ? { aiState: data.aiState } : {}),
         ...(data.sortOrder !== undefined ? { sortOrder: data.sortOrder } : {}),
@@ -890,7 +956,7 @@ export class PostgresProvider implements StorageProvider {
       const sortOrder = snap.list('character').reduce((max, c) => Math.max(max, c.row.sortOrder), -1) + 1
       const id = await this.insertEntity(tx, snap.game.id, 'character', {
         name,
-        fields: { firstName: input.firstName.trim(), lastName: input.lastName.trim(), nickname: input.nickname.trim(), link: input.link ?? null, sceneAddedAt: null },
+        fields: { firstName: input.firstName.trim(), lastName: input.lastName.trim(), nickname: input.nickname.trim(), link: input.link ?? null, sceneAddedAt: null, ...EMPTY_GRAPH_FIELDS },
         notes: input.notes ?? '',
         sortOrder,
         image: this.imageColumns(input.image ?? null, paths),
@@ -1006,6 +1072,14 @@ export class PostgresProvider implements StorageProvider {
       // Připnuté poznámkové listy se dědí ze sousední scény
       const noteIds = input.notes ? snap.resolveMany('note', input.notes) : neighbor ? snap.many(neighbor, 'notes').map(n => n.row.id) : []
       await this.setLinks(tx, snap.game.id, id, 'notes', noteIds)
+      // Bez výslovné linky patří nová scéna do aktuální linky kampaně (není‑li uzavřená)
+      let storylineId: string | null
+      if (input.storylineId === undefined) {
+        const currentId = campaignPreferencesFrom(snap.game.preferences).currentStorylineId
+        const current = currentId ? snap.get('storyline', currentId) : undefined
+        storylineId = current && current.fields.status !== 'closed' ? current.row.id : null
+      } else storylineId = input.storylineId === null ? null : snap.require('storyline', input.storylineId).row.id
+      await this.setLink(tx, snap.game.id, id, 'storyline', storylineId)
 
       const after = await this.loadSnapshot(tx, snap.game)
       const created = after.require('scene', id)
@@ -1054,7 +1128,24 @@ export class PostgresProvider implements StorageProvider {
       const previousIds = new Set(snap.many(current, 'characters').map(c => c.row.id))
       await this.markAddedToScene(tx, snap, characterIds.filter(id => !previousIds.has(id)))
       await this.setLinks(tx, snap.game.id, sceneId, 'aiCharacters', aiCharacterIds)
-      if (input.location !== undefined) await this.setLink(tx, snap.game.id, sceneId, 'location', snap.resolveOne('location', input.location))
+      // Změna místa a dějové linky scény je změna grafu – jde do historie jako úprava hráče
+      const player: GraphOrigin = { by: 'player' }
+      if (input.location !== undefined) {
+        const before = snap.one(current, 'location')?.row.id ?? null
+        const after = snap.resolveOne('location', input.location)
+        if (after !== before) {
+          await this.setLink(tx, snap.game.id, sceneId, 'location', after)
+          await this.logChange(tx, snap, player, { op: 'scene.location', entityId: sceneId, before, after })
+        }
+      }
+      if (input.storylineId !== undefined) {
+        const before = snap.one(current, 'storyline')?.row.id ?? null
+        const after = input.storylineId === null ? null : snap.require('storyline', input.storylineId).row.id
+        if (after !== before) {
+          await this.setLink(tx, snap.game.id, sceneId, 'storyline', after)
+          await this.logChange(tx, snap, player, { op: 'scene.storyline', entityId: sceneId, before, after })
+        }
+      }
       if (input.notes) await this.setLinks(tx, snap.game.id, sceneId, 'notes', snap.resolveMany('note', input.notes))
 
       // Přesun na jinou pozici: přeskládat a přečíslovat
@@ -1194,7 +1285,7 @@ export class PostgresProvider implements StorageProvider {
       const parentId = snap.resolveParentLocation(undefined, title, input.parentLocation)
       const id = await this.insertEntity(tx, snap.game.id, 'location', {
         name: title,
-        fields: {},
+        fields: { ...EMPTY_GRAPH_FIELDS, stateSceneId: input.state ? (snap.list('scene').at(-1)?.row.id ?? null) : null },
         aiState: input.state ?? '',
         image: this.imageColumns(input.image ?? null, paths),
       })
@@ -1211,7 +1302,8 @@ export class PostgresProvider implements StorageProvider {
       snap.assertNameFree('location', title, locationId)
       await this.updateEntity(tx, locationId, {
         name: title,
-        fields: current.fields,
+        // Ruční úprava stavu = stav z nejnovější scény (ochrana před návratem děje)
+        fields: input.state !== undefined && input.state !== current.row.aiState ? { ...current.fields, stateSceneId: snap.list('scene').at(-1)?.row.id ?? null } : current.fields,
         aiState: input.state ?? current.row.aiState,
         image: this.imageColumns(input.image, paths, current.row),
       })
@@ -1389,6 +1481,722 @@ export class PostgresProvider implements StorageProvider {
       .orderBy(desc(events.createdAt), desc(events.id))
       .limit(limit)
     return rows.map(r => ({ id: r.id, sceneId: r.sceneId, kind: r.kind, payload: r.payload, createdAt: ms(r.createdAt) }))
+  }
+
+  // ---------- graf entit (docs/TASK_GRAPH_2_CORE.md) ----------
+
+  private toGraphEntity(snap: Snapshot, e: Entity<GraphEntityKind>, paths: Map<string, string>): GraphEntity {
+    const f = e.fields
+    return {
+      id: e.row.id,
+      kind: e.kind,
+      name: e.row.name,
+      aliases: e.row.aliases,
+      state: e.row.aiState,
+      stateSceneId: f.stateSceneId,
+      notes: e.row.notes,
+      hasSecret: f.secret.trim() !== '',
+      image: imageRef(e.row, paths),
+      ...('status' in f ? { status: f.status } : {}),
+      ...(e.kind === 'storyline' || e.kind === 'location' ? { parentId: snap.one(e, 'parent')?.row.id ?? null } : {}),
+      createdAt: ms(e.row.createdAt),
+      updatedAt: ms(e.row.updatedAt),
+    }
+  }
+
+  private toGraphLink(link: LinkRow): GraphLink {
+    const data = RelatedLinkData.parse(link.data ?? {})
+    return { id: link.id, fromId: link.fromId, toId: link.toId, note: data.note, by: data.by }
+  }
+
+  /** Původ změny musí být platný; scéna původu musí v kampani existovat */
+  private checkOrigin(snap: Snapshot, origin: GraphOrigin): GraphOrigin {
+    const parsed = parseInput(GraphOriginSchema, origin)
+    if (parsed.sceneId) snap.require('scene', parsed.sceneId)
+    return parsed
+  }
+
+  /** Scéna, ze které pochází nová hodnota: u AI scéna původu, u hráče poslední scéna kampaně */
+  private sourceSceneId(snap: Snapshot, origin: GraphOrigin): string | null {
+    return origin.by === 'ai' ? (origin.sceneId ?? null) : (snap.list('scene').at(-1)?.row.id ?? null)
+  }
+
+  /** Dosavadní hodnota pochází ze scény pozdější než `sceneId` (pořadí děje = pořadí scén) */
+  private isNewer(snap: Snapshot, existingSceneId: string | null, sceneId: string | undefined): boolean {
+    if (!existingSceneId || !sceneId) return false
+    const existing = snap.get('scene', existingSceneId)
+    const current = snap.get('scene', sceneId)
+    return Boolean(existing && current && existing.row.sortOrder > current.row.sortOrder)
+  }
+
+  private assertGraphNameFree(snap: Snapshot, kind: GraphEntityKind, name: string, exceptId?: string): void {
+    const existing = snap.byName(kind, name)
+    if (existing && existing.row.id !== exceptId) throw new ConflictError(CONFLICT_MESSAGE[kind](name), existing.row.id)
+  }
+
+  /** Zapíše změnu grafu do historie (`events`) a vrátí ji ve tvaru API (bez textů tajemství) */
+  private async logChange(tx: Tx, snap: Snapshot, origin: GraphOrigin, draft: ChangeDraft, result?: GraphWriteResult): Promise<GraphChange> {
+    const payload: GraphChangePayload = {
+      ...draft,
+      by: origin.by,
+      ...(origin.sceneId ? { sceneId: origin.sceneId } : {}),
+      ...(origin.runId ? { runId: origin.runId } : {}),
+      ...(origin.moduleId ? { moduleId: origin.moduleId } : {}),
+    }
+    const [row] = await tx
+      .insert(events)
+      .values({ tenantId: this.tenantId, gameId: snap.game.id, sceneId: origin.sceneId ?? null, kind: GRAPH_CHANGE_EVENT, payload })
+      .returning({ id: events.id, createdAt: events.createdAt })
+    const change = toGraphChange(row.id, row.createdAt, payload) as GraphChange
+    if (result) (change.skipped ? result.skipped : result.applied).push(change)
+    return change
+  }
+
+  /** Úplný snímek entity grafu (smazání, sloučení) – z něj jde entita obnovit */
+  private entitySnapshot(snap: Snapshot, e: Entity<GraphEntityKind>): EntitySnapshot {
+    const { secret, ...fields } = e.fields
+    const related = snap.links
+      .filter(l => l.kind === 'related' && (l.fromId === e.row.id || l.toId === e.row.id))
+      .map(l => ({ otherId: l.fromId === e.row.id ? l.toId : l.fromId, outgoing: l.fromId === e.row.id, data: RelatedLinkData.parse(l.data ?? {}) }))
+    return {
+      id: e.row.id,
+      kind: e.kind,
+      name: e.row.name,
+      aliases: e.row.aliases,
+      state: e.row.aiState,
+      notes: e.row.notes,
+      secret,
+      fields,
+      schemaVersion: currentVersion(e.kind),
+      imageAssetId: e.row.imageAssetId,
+      imageUrl: e.row.imageUrl,
+      sortOrder: e.row.sortOrder,
+      parentId: snap.one(e, 'parent')?.row.id ?? null,
+      related,
+      children: snap.links.filter(l => l.kind === 'parent' && l.toId === e.row.id).map(l => l.fromId),
+      sceneLinks: snap.links
+        .filter(l => l.toId === e.row.id && snap.byId.get(l.fromId)?.kind === 'scene')
+        .map(l => ({ sceneId: l.fromId, kind: l.kind, position: l.position })),
+    }
+  }
+
+  /** Vynuluje aktuální linku kampaně (nebo ji nahradí), pokud je to `storylineId` */
+  private async replaceCurrentStoryline(tx: Tx, gameId: string, storylineId: string, replacement: string | null): Promise<void> {
+    const [game] = await tx.select({ preferences: games.preferences }).from(games).where(eq(games.id, gameId))
+    const prefs = campaignPreferencesFrom(game?.preferences)
+    if (prefs.currentStorylineId !== storylineId) return
+    await tx.update(games).set({ preferences: { ...prefs, currentStorylineId: replacement } }).where(eq(games.id, gameId))
+  }
+
+  /** Založí nebo přepíše vazbu `related` a→b (existující vazbu opačného směru nahradí); vrací id vazby */
+  private async writeRelated(tx: Tx, snap: Snapshot, aId: string, bId: string, data: RelatedLinkData, existing?: LinkRow): Promise<number> {
+    if (existing && existing.fromId === aId) {
+      await tx.update(links).set({ data }).where(eq(links.id, existing.id))
+      return existing.id
+    }
+    if (existing) await tx.delete(links).where(eq(links.id, existing.id))
+    const position = snap.byId.get(aId)?.out.get('related')?.length ?? 0
+    const [row] = await tx.insert(links).values({ gameId: snap.game.id, fromId: aId, toId: bId, kind: 'related', position, data }).returning({ id: links.id })
+    return row.id
+  }
+
+  private linkInfo(link: LinkRow): { note: string; by: GraphAuthor; sceneId: string | null; fromId: string; toId: string } {
+    const data = RelatedLinkData.parse(link.data ?? {})
+    return { ...data, fromId: link.fromId, toId: link.toId }
+  }
+
+  /**
+   * Zapíše změny polí entity grafu; každé změněné pole = jedna změna v historii. `protect` = ochrana před návratem
+   * děje u změn od AI; `sceneIds` = scéna původu stavu / tajemství místo výchozí (vrácení změny).
+   */
+  private async writeEntityFields(
+    tx: Tx,
+    snap: Snapshot,
+    paths: Map<string, string>,
+    e: Entity<GraphEntityKind>,
+    input: GraphEntityUpdateInput,
+    origin: GraphOrigin,
+    result: GraphWriteResult,
+    opts: { protect: boolean; revertOf?: number; sceneIds?: { state?: string | null; secret?: string | null } },
+  ): Promise<void> {
+    const f = e.fields
+    const ai = origin.by === 'ai'
+    const source = this.sourceSceneId(snap, origin)
+    const columns: { name?: string; aliases?: string[]; aiState?: string; notes?: string; image?: ImageColumns } = {}
+    let fields: FieldsOf<GraphEntityKind> = { ...f }
+    let fieldsChanged = false
+    const log = (draft: ChangeDraft) =>
+      this.logChange(tx, snap, origin, { ...draft, entityId: e.row.id, ...(opts.revertOf !== undefined ? { revertOf: opts.revertOf } : {}) }, result)
+
+    if (input.name !== undefined && input.name.trim() !== e.row.name) {
+      if (e.kind === 'character') throw new ValidationError('Jméno postavy se mění v dialogu postavy.')
+      const name = input.name.trim()
+      this.assertGraphNameFree(snap, e.kind, name, e.row.id)
+      columns.name = name
+      await log({ op: 'entity.update', field: 'name', before: e.row.name, after: name })
+    }
+    if (input.aliases !== undefined) {
+      const aliases = normalizeAliases(input.aliases, columns.name ?? e.row.name)
+      if (JSON.stringify(aliases) !== JSON.stringify(e.row.aliases)) {
+        columns.aliases = aliases
+        await log({ op: 'entity.update', field: 'aliases', before: e.row.aliases, after: aliases })
+      }
+    }
+    for (const field of ['state', 'secret'] as const) {
+      const next = input[field]
+      const current = field === 'state' ? e.row.aiState : f.secret
+      if (next === undefined || next === current) continue
+      const sceneKey = field === 'state' ? 'stateSceneId' : 'secretSceneId'
+      const beforeSceneId = f[sceneKey]
+      if (opts.protect && ai && this.isNewer(snap, beforeSceneId, origin.sceneId)) {
+        await log({ op: 'entity.update', field, before: current, after: next, skipped: 'newer' })
+        continue
+      }
+      const sceneOverride = opts.sceneIds?.[field]
+      const afterSceneId = sceneOverride !== undefined ? sceneOverride : source
+      if (field === 'state') columns.aiState = next
+      else fields = { ...fields, secret: next }
+      fields = { ...fields, [sceneKey]: afterSceneId }
+      fieldsChanged = true
+      await log({ op: 'entity.update', field, before: current, after: next, beforeSceneId, afterSceneId })
+    }
+    if (input.notes !== undefined && input.notes !== e.row.notes) {
+      columns.notes = input.notes
+      await log({ op: 'entity.update', field: 'notes', before: e.row.notes, after: input.notes })
+    }
+    if (input.status !== undefined) {
+      if (!('status' in f)) throw new ValidationError('Uzavřít jde jen dějovou linku.')
+      if (input.status !== f.status) {
+        if (opts.protect && ai && this.isNewer(snap, f.stateSceneId, origin.sceneId)) {
+          await log({ op: 'entity.update', field: 'status', before: f.status, after: input.status, skipped: 'newer' })
+        } else {
+          fields = { ...fields, status: input.status } as FieldsOf<GraphEntityKind>
+          fieldsChanged = true
+          await log({ op: 'entity.update', field: 'status', before: f.status, after: input.status })
+        }
+      }
+    }
+    if (input.parentId !== undefined) {
+      if (e.kind !== 'storyline' && e.kind !== 'location') throw new ValidationError('Nadřazenou entitu má jen dějová linka a místo.')
+      const before = snap.one(e, 'parent')?.row.id ?? null
+      const after = snap.resolveGraphParent(e.row.id, e.kind, input.parentId)
+      if (after !== before) {
+        await this.setLink(tx, snap.game.id, e.row.id, 'parent', after)
+        await log({ op: 'entity.update', field: 'parent', before, after })
+      }
+    }
+    if (input.image !== undefined) {
+      const image = this.imageColumns(input.image, paths, e.row)
+      const before = imageRef(e.row, paths)
+      const after = imageRef(image, paths)
+      if (after !== before) {
+        columns.image = image
+        await log({ op: 'entity.update', field: 'image', before, after })
+      }
+    }
+    if (fieldsChanged || Object.keys(columns).length > 0) {
+      await this.updateEntity<GraphEntityKind>(tx, e.row.id, { ...columns, ...(fieldsChanged ? { fields } : {}) })
+    }
+  }
+
+  /** Založí entitu grafu podle vstupu a zapíše `entity.create` (tajemství je v něm, klientovi se neposílá) */
+  private async insertGraphEntity(tx: Tx, snap: Snapshot, paths: Map<string, string>, input: GraphEntityCreateInput, origin: GraphOrigin, result: GraphWriteResult): Promise<string> {
+    const kind = input.kind
+    if (input.status !== undefined && kind !== 'storyline') throw new ValidationError('Uzavřít jde jen dějovou linku.')
+    if (input.parentId && kind !== 'storyline' && kind !== 'location') throw new ValidationError('Nadřazenou entitu má jen dějová linka a místo.')
+    const parts = kind === 'character' ? splitCharacterName(input.name) : null
+    const name = parts ? fullName(parts.firstName, parts.lastName) : input.name.trim()
+    this.assertGraphNameFree(snap, kind, name)
+    const source = this.sourceSceneId(snap, origin)
+    const state = input.state ?? ''
+    const secret = input.secret ?? ''
+    const graphFields = { secret, stateSceneId: state ? source : null, secretSceneId: secret ? source : null }
+    const fields: FieldsOf<GraphEntityKind> = parts
+      ? { ...parts, link: null, sceneAddedAt: null, ...graphFields }
+      : kind === 'storyline'
+        ? { status: input.status ?? 'active', ...graphFields }
+        : graphFields
+    const parentId = kind === 'storyline' || kind === 'location' ? snap.resolveGraphParent(undefined, kind, input.parentId) : null
+    const aliases = normalizeAliases(input.aliases ?? [], name)
+    const image = this.imageColumns(input.image ?? null, paths)
+    const sortOrder = kind === 'character' ? snap.list('character').reduce((max, c) => Math.max(max, c.row.sortOrder), -1) + 1 : 0
+    const id = await this.insertEntity<GraphEntityKind>(tx, snap.game.id, kind, { name, fields, aliases, notes: input.notes ?? '', aiState: state, sortOrder, image })
+    if (parentId) await this.setLink(tx, snap.game.id, id, 'parent', parentId)
+    await this.logChange(
+      tx,
+      snap,
+      origin,
+      {
+        op: 'entity.create',
+        entityId: id,
+        before: null,
+        after: { kind, name, aliases, state, notes: input.notes ?? '', secret, ...('status' in fields ? { status: fields.status } : {}), parentId, image: imageRef(image, paths) },
+      },
+      result,
+    )
+    return id
+  }
+
+  /** Smaže entitu grafu a zapíše `entity.delete` se snímkem, ze kterého jde obnovit */
+  private async removeGraphEntity(tx: Tx, snap: Snapshot, e: Entity<GraphEntityKind>, origin: GraphOrigin, result: GraphWriteResult, revertOf?: number): Promise<void> {
+    const before = this.entitySnapshot(snap, e)
+    if (e.kind === 'storyline') await this.replaceCurrentStoryline(tx, snap.game.id, e.row.id, null)
+    // Vazby, rodičovství i přiřazení ke scénám zmizí kaskádou; repliky postavy si ponechají snímek jména
+    await tx.delete(entities).where(eq(entities.id, e.row.id))
+    await this.logChange(tx, snap, origin, { op: 'entity.delete', entityId: e.row.id, before, after: null, ...(revertOf !== undefined ? { revertOf } : {}) }, result)
+  }
+
+  /** Obnoví smazanou entitu ze snímku (vrácení smazání) – vazby a scény jen tam, kde to jde bez kolize */
+  private async restoreGraphEntity(tx: Tx, snap: Snapshot, saved: EntitySnapshot, origin: GraphOrigin, result: GraphWriteResult, revertOf: number): Promise<void> {
+    if (snap.byId.has(saved.id)) throw new ValidationError(`Entita „${saved.name}“ už existuje.`)
+    this.assertGraphNameFree(snap, saved.kind, saved.name)
+    const fields = parseFields(saved.kind, { ...(saved.fields as object), secret: saved.secret }, saved.schemaVersion)
+    await this.insertEntity<GraphEntityKind>(tx, snap.game.id, saved.kind, {
+      id: saved.id,
+      name: saved.name,
+      fields,
+      aliases: saved.aliases,
+      notes: saved.notes,
+      aiState: saved.state,
+      sortOrder: saved.sortOrder,
+      image: { imageAssetId: saved.imageAssetId, imageUrl: saved.imageUrl },
+    })
+    if (saved.parentId && snap.byId.has(saved.parentId)) await this.setLink(tx, snap.game.id, saved.id, 'parent', saved.parentId)
+    for (const childId of saved.children) {
+      const child = snap.byId.get(childId)
+      if (child && !child.out.get('parent')?.length) await tx.insert(links).values({ gameId: snap.game.id, fromId: childId, toId: saved.id, kind: 'parent', position: 0 })
+    }
+    for (const r of saved.related) {
+      if (!snap.byId.has(r.otherId) || snap.relatedBetween(saved.id, r.otherId)) continue
+      const [fromId, toId] = r.outgoing ? [saved.id, r.otherId] : [r.otherId, saved.id]
+      await tx.insert(links).values({ gameId: snap.game.id, fromId, toId, kind: 'related', position: 0, data: r.data })
+    }
+    for (const s of saved.sceneLinks) {
+      const scene = snap.byId.get(s.sceneId)
+      if (!scene) continue
+      const present = scene.out.get(s.kind) ?? []
+      const single = s.kind === 'location' || s.kind === 'storyline'
+      if (single ? present.length > 0 : present.some(l => l.toId === saved.id)) continue
+      await tx.insert(links).values({ gameId: snap.game.id, fromId: s.sceneId, toId: saved.id, kind: s.kind, position: single ? 0 : present.length })
+    }
+    await this.logChange(tx, snap, origin, { op: 'entity.create', entityId: saved.id, before: null, after: { ...saved }, revertOf }, result)
+  }
+
+  /** Proč nejde vrátit založení entity (na entitu mezitím něco navázalo), nebo null */
+  private async createRevertBlocker(tx: Tx, snap: Snapshot, e: Entity<GraphEntityKind>, changeId: number): Promise<string | null> {
+    const id = e.row.id
+    const later = await tx
+      .select({ id: events.id, payload: events.payload })
+      .from(events)
+      .where(
+        and(
+          eq(events.gameId, snap.game.id),
+          eq(events.kind, GRAPH_CHANGE_EVENT),
+          sql`${events.id} > ${changeId}`,
+          sql`(${events.payload}->>'entityId' = ${id} OR ${events.payload}->>'otherEntityId' = ${id} OR ${events.payload}->>'before' = ${id} OR ${events.payload}->>'after' = ${id})`,
+        ),
+      )
+    const reverted = await this.revertedIds(tx, snap.game.id)
+    const active = later.filter(r => {
+      const p = GraphChangePayload.safeParse(r.payload)
+      return p.success && !p.data.skipped && p.data.revertOf === undefined && !reverted.has(r.id)
+    })
+    if (active.length > 0) return `Na „${e.row.name}“ od založení navázaly další změny (${active.length}) – vrať nejdřív je, nebo entitu smaž.`
+    const incoming = snap.links.filter(l => l.toId === id)
+    if (incoming.some(l => snap.byId.get(l.fromId)?.kind === 'scene')) return `„${e.row.name}“ už je přiřazená ke scénám – entitu smaž, nebo ji nejdřív ze scén odeber.`
+    if (incoming.length > 0) return `K „${e.row.name}“ už vede vazba nebo pod ni patří jiná entita.`
+    if (e.kind === 'character') {
+      const spoken = await tx.select({ id: sceneEntries.id }).from(sceneEntries).where(eq(sceneEntries.speakerId, id)).limit(1)
+      if (spoken.length > 0) return `Postava „${e.row.name}“ už má repliky ve scénách.`
+    }
+    return null
+  }
+
+  /** Id změn grafu, které už někdo vrátil */
+  private async revertedIds(exec: Executor, gameId: string): Promise<Set<number>> {
+    const rows = await exec
+      .select({ revertOf: sql<string>`${events.payload}->>'revertOf'` })
+      .from(events)
+      .where(and(eq(events.gameId, gameId), eq(events.kind, GRAPH_CHANGE_EVENT), sql`${events.payload} ? 'revertOf'`))
+    return new Set(rows.map(r => Number(r.revertOf)))
+  }
+
+  private async requireChange(exec: Executor, gameId: string, changeId: number): Promise<GraphChangePayload> {
+    const rows = await exec
+      .select({ payload: events.payload })
+      .from(events)
+      .where(and(eq(events.gameId, gameId), eq(events.kind, GRAPH_CHANGE_EVENT), eq(events.id, changeId)))
+      .limit(1)
+    const parsed = rows[0] ? GraphChangePayload.safeParse(rows[0].payload) : null
+    if (!parsed?.success) throw new NotFoundError(`Změna grafu „${changeId}“ neexistuje.`)
+    return parsed.data
+  }
+
+  /** Vrátí jednu změnu: provede opačnou změnu jako novou (s `revertOf`) */
+  private async revertOne(tx: Tx, game: GameRow, changeId: number, origin: GraphOrigin, result: GraphWriteResult): Promise<void> {
+    const snap = await this.loadSnapshot(tx, game)
+    const paths = await this.assetPaths(tx, game.id)
+    const p = await this.requireChange(tx, game.id, changeId)
+    if (p.skipped) throw new ValidationError('Přeskočená změna se neprovedla – není co vracet.')
+    if ((await this.revertedIds(tx, game.id)).has(changeId)) throw new ValidationError('Tato změna už je vrácená.')
+    const entity = p.entityId ? snap.byId.get(p.entityId) : undefined
+    const graphEntity = entity && isGraphKind(entity.kind) ? (entity as Entity<GraphEntityKind>) : undefined
+    switch (p.op) {
+      case 'entity.update': {
+        if (!graphEntity || !p.field) throw new NotFoundError('Entita, které se změna týká, už neexistuje.')
+        const key = p.field === 'parent' ? 'parentId' : p.field
+        const sceneIds = p.field === 'state' || p.field === 'secret' ? { [p.field]: p.beforeSceneId ?? null } : undefined
+        const before = p.field === 'parent' && typeof p.before === 'string' && !snap.byId.has(p.before) ? null : p.before
+        const input = parseInput(GraphEntityUpdateInputSchema, { [key]: before })
+        await this.writeEntityFields(tx, snap, paths, graphEntity, input, origin, result, { protect: false, revertOf: changeId, sceneIds })
+        return
+      }
+      case 'entity.create': {
+        if (!graphEntity) throw new NotFoundError('Entita už neexistuje.')
+        const blocker = await this.createRevertBlocker(tx, snap, graphEntity, changeId)
+        if (blocker) throw new ValidationError(blocker)
+        await this.removeGraphEntity(tx, snap, graphEntity, origin, result, changeId)
+        return
+      }
+      case 'entity.delete': {
+        const saved = EntitySnapshotSchema.safeParse(p.before)
+        if (!saved.success) throw new ValidationError('Ze záznamu nejde entitu obnovit.')
+        await this.restoreGraphEntity(tx, snap, saved.data, origin, result, changeId)
+        return
+      }
+      case 'entity.merge':
+        throw new ValidationError('Sloučení entit vrátit nejde.')
+      case 'link.set':
+      case 'link.remove': {
+        const aId = p.entityId
+        const bId = p.otherEntityId
+        if (!aId || !bId || !snap.byId.has(aId) || !snap.byId.has(bId)) throw new NotFoundError('Entita vazby už neexistuje.')
+        const existing = snap.relatedBetween(aId, bId)
+        const restore = LinkInfoSchema.safeParse(p.before)
+        if (!restore.success) {
+          // Vazba před změnou neexistovala → vrácení ji odebere
+          if (!existing) throw new ValidationError('Vazba už neexistuje.')
+          await tx.delete(links).where(eq(links.id, existing.id))
+          await this.logChange(tx, snap, origin, { op: 'link.remove', entityId: aId, otherEntityId: bId, linkId: existing.id, before: this.linkInfo(existing), after: null, revertOf: changeId }, result)
+          return
+        }
+        if (p.op === 'link.remove' && existing) throw new ValidationError('Mezi entitami už vazba je.')
+        const r = restore.data
+        const [fromId, toId] = r.fromId && r.toId && snap.byId.has(r.fromId) && snap.byId.has(r.toId) ? [r.fromId, r.toId] : [aId, bId]
+        const linkId = await this.writeRelated(tx, snap, fromId, toId, { note: r.note, by: r.by, sceneId: r.sceneId ?? null }, existing)
+        await this.logChange(
+          tx,
+          snap,
+          origin,
+          { op: 'link.set', entityId: aId, otherEntityId: bId, linkId, before: existing ? this.linkInfo(existing) : null, after: { note: r.note, by: r.by }, revertOf: changeId },
+          result,
+        )
+        return
+      }
+      case 'scene.storyline':
+      case 'scene.location': {
+        const scene = p.entityId ? snap.get('scene', p.entityId) : undefined
+        if (!scene) throw new NotFoundError('Scéna už neexistuje.')
+        const kind = p.op === 'scene.storyline' ? 'storyline' : 'location'
+        const target = typeof p.before === 'string' && snap.get(kind, p.before) ? p.before : null
+        const current = snap.one(scene, kind)?.row.id ?? null
+        if (target === current) return
+        await this.setLink(tx, snap.game.id, scene.row.id, kind, target)
+        await this.logChange(tx, snap, origin, { op: p.op, entityId: scene.row.id, before: current, after: target, revertOf: changeId }, result)
+        return
+      }
+    }
+  }
+
+  async getGraph(gameName: string): Promise<GraphSnapshot> {
+    const game = await this.requireGameRow(this.db, gameName)
+    const [snap, paths] = await Promise.all([this.loadSnapshot(this.db, game), this.assetPaths(this.db, game.id)])
+    return {
+      entities: snap.graphEntities().map(e => this.toGraphEntity(snap, e, paths)),
+      links: snap.links.filter(l => l.kind === 'related').map(l => this.toGraphLink(l)),
+    }
+  }
+
+  async getGraphSecrets(gameName: string, entityIds: readonly string[]): Promise<Record<string, string>> {
+    const snap = await this.snapshot(this.db, gameName)
+    const result: Record<string, string> = {}
+    for (const id of entityIds) {
+      const e = snap.byId.get(id)
+      if (e && isGraphKind(e.kind)) result[id] = (e as Entity<GraphEntityKind>).fields.secret
+    }
+    return result
+  }
+
+  async createGraphEntity(gameName: string, input: GraphEntityCreateInput, origin: GraphOrigin): Promise<GraphWriteResult> {
+    const parsed = parseInput(GraphEntityCreateInputSchema, input)
+    return this.mutate(gameName, async (tx, snap, paths) => {
+      const o = this.checkOrigin(snap, origin)
+      const result: GraphWriteResult = { applied: [], skipped: [] }
+      result.entityId = await this.insertGraphEntity(tx, snap, paths, parsed, o, result)
+      return result
+    })
+  }
+
+  async updateGraphEntity(gameName: string, entityId: string, input: GraphEntityUpdateInput, origin: GraphOrigin): Promise<GraphWriteResult> {
+    const parsed = parseInput(GraphEntityUpdateInputSchema, input)
+    return this.mutate(gameName, async (tx, snap, paths) => {
+      let o = this.checkOrigin(snap, origin)
+      const e = snap.requireGraph(entityId)
+      if (o.by === 'ai') {
+        if (parsed.notes !== undefined && parsed.notes !== e.row.notes) throw new ValidationError('AI nesmí měnit poznámky hráče.')
+        // Uzavření linky bez scény původu: scénou původu je poslední scéna linky
+        const closing = 'status' in e.fields && parsed.status === 'closed' && e.fields.status !== 'closed'
+        if (!o.sceneId && closing) {
+          const last = snap.list('scene').filter(s => snap.one(s, 'storyline')?.row.id === e.row.id).at(-1)
+          if (last) o = { ...o, sceneId: last.row.id }
+        }
+        const protectedChange = (parsed.state !== undefined && parsed.state !== e.row.aiState) || (parsed.secret !== undefined && parsed.secret !== e.fields.secret)
+        if (!o.sceneId && protectedChange) throw new ValidationError('Změna stavu nebo tajemství od AI musí uvést scénu, ze které vzešla.')
+      }
+      const result: GraphWriteResult = { applied: [], skipped: [] }
+      await this.writeEntityFields(tx, snap, paths, e, parsed, o, result, { protect: true })
+      return result
+    })
+  }
+
+  async deleteGraphEntity(gameName: string, entityId: string, origin: GraphOrigin): Promise<GraphWriteResult> {
+    return this.mutate(gameName, async (tx, snap) => {
+      const o = this.checkOrigin(snap, origin)
+      if (o.by === 'ai') throw new ValidationError('AI entity grafu nemaže.')
+      const result: GraphWriteResult = { applied: [], skipped: [] }
+      await this.removeGraphEntity(tx, snap, snap.requireGraph(entityId), o, result)
+      return result
+    })
+  }
+
+  async mergeGraphEntities(gameName: string, keepId: string, removeId: string, origin: GraphOrigin): Promise<GraphWriteResult> {
+    return this.mutate(gameName, async (tx, snap) => {
+      const o = this.checkOrigin(snap, origin)
+      if (o.by === 'ai') throw new ValidationError('AI entity grafu neslučuje.')
+      const keep = snap.requireGraph(keepId)
+      const remove = snap.requireGraph(removeId)
+      if (keep.row.id === remove.row.id) throw new ValidationError('Entitu nejde sloučit samu se sebou.')
+      if (keep.kind !== remove.kind) throw new ValidationError('Sloučit jde jen entity stejného druhu.')
+      const before = this.entitySnapshot(snap, remove)
+      const gameId = snap.game.id
+
+      // Další jména, stav, tajemství a poznámky: ponechaná entita má přednost, prázdné doplní ta odstraněná
+      const aliases = normalizeAliases([...keep.row.aliases, remove.row.name, ...remove.row.aliases], keep.row.name)
+      let fields: FieldsOf<GraphEntityKind> = { ...keep.fields }
+      if (!fields.secret.trim() && remove.fields.secret.trim()) fields = { ...fields, secret: remove.fields.secret, secretSceneId: remove.fields.secretSceneId }
+      const takeState = !keep.row.aiState.trim() && remove.row.aiState.trim() !== ''
+      if (takeState) fields = { ...fields, stateSceneId: remove.fields.stateSceneId }
+      const notes = [keep.row.notes.trim(), remove.row.notes.trim()].filter(Boolean).join('\n\n')
+      await this.updateEntity<GraphEntityKind>(tx, keep.row.id, { aliases, fields, notes, ...(takeState ? { aiState: remove.row.aiState } : {}) })
+
+      // Nadřazená entita a podřízené
+      if (!snap.one(keep, 'parent')) {
+        const parent = snap.one(remove, 'parent')
+        if (parent && parent.row.id !== keep.row.id) await this.setLink(tx, gameId, keep.row.id, 'parent', parent.row.id)
+      }
+      for (const l of snap.links.filter(l => l.kind === 'parent' && l.toId === remove.row.id)) {
+        if (l.fromId === keep.row.id) await tx.delete(links).where(eq(links.id, l.id))
+        else await tx.update(links).set({ toId: keep.row.id }).where(eq(links.id, l.id))
+      }
+
+      // Vazby: kolizní spojit (věty za sebe), ostatní přepojit
+      for (const l of snap.links.filter(l => l.kind === 'related' && (l.fromId === remove.row.id || l.toId === remove.row.id))) {
+        const otherId = l.fromId === remove.row.id ? l.toId : l.fromId
+        if (otherId === keep.row.id) {
+          await tx.delete(links).where(eq(links.id, l.id))
+          continue
+        }
+        const clash = snap.relatedBetween(keep.row.id, otherId)
+        if (clash) {
+          const a = RelatedLinkData.parse(clash.data ?? {})
+          const b = RelatedLinkData.parse(l.data ?? {})
+          const sceneId = this.isNewer(snap, b.sceneId, a.sceneId ?? undefined) ? b.sceneId : a.sceneId
+          const by: GraphAuthor = a.by === 'player' || b.by === 'player' ? 'player' : 'ai'
+          await tx.update(links).set({ data: { note: joinNotes(a.note, b.note), by, sceneId } }).where(eq(links.id, clash.id))
+          await tx.delete(links).where(eq(links.id, l.id))
+        } else if (l.fromId === remove.row.id) await tx.update(links).set({ fromId: keep.row.id }).where(eq(links.id, l.id))
+        else await tx.update(links).set({ toId: keep.row.id }).where(eq(links.id, l.id))
+      }
+
+      // Scény: přiřazení přepojit (postava ve scéně dvakrát → jen jednou)
+      for (const l of snap.links.filter(l => l.toId === remove.row.id && snap.byId.get(l.fromId)?.kind === 'scene')) {
+        const scene = snap.byId.get(l.fromId) as Entity
+        if ((scene.out.get(l.kind) ?? []).some(x => x.toId === keep.row.id)) await tx.delete(links).where(eq(links.id, l.id))
+        else await tx.update(links).set({ toId: keep.row.id }).where(eq(links.id, l.id))
+      }
+      if (keep.kind === 'character') await tx.update(sceneEntries).set({ speakerId: keep.row.id, speakerName: keep.row.name }).where(eq(sceneEntries.speakerId, remove.row.id))
+      if (keep.kind === 'storyline') await this.replaceCurrentStoryline(tx, gameId, remove.row.id, keep.row.id)
+
+      await tx.delete(entities).where(eq(entities.id, remove.row.id))
+      const result: GraphWriteResult = { applied: [], skipped: [] }
+      await this.logChange(tx, snap, o, { op: 'entity.merge', entityId: keep.row.id, otherEntityId: remove.row.id, before, after: null }, result)
+      return result
+    })
+  }
+
+  async setGraphLink(gameName: string, aId: string, bId: string, input: GraphLinkInput, origin: GraphOrigin): Promise<GraphWriteResult> {
+    const parsed = parseInput(GraphLinkInputSchema, input)
+    return this.mutate(gameName, async (tx, snap) => {
+      const o = this.checkOrigin(snap, origin)
+      snap.requireGraph(aId)
+      snap.requireGraph(bId)
+      if (aId === bId) throw new ValidationError('Vazba musí spojovat dvě různé entity.')
+      const result: GraphWriteResult = { applied: [], skipped: [] }
+      const existing = snap.relatedBetween(aId, bId)
+      const note = parsed.note
+      const data: RelatedLinkData = { note, by: o.by, sceneId: this.sourceSceneId(snap, o) }
+      const base = { op: 'link.set' as const, entityId: aId, otherEntityId: bId }
+      if (!existing) {
+        const linkId = await this.writeRelated(tx, snap, aId, bId, data)
+        await this.logChange(tx, snap, o, { ...base, linkId, before: null, after: { note, by: o.by } }, result)
+        return result
+      }
+      const old = this.linkInfo(existing)
+      if (old.note === note) return result
+      if (o.by === 'ai') {
+        if (old.by === 'player') {
+          await this.logChange(tx, snap, o, { ...base, linkId: existing.id, before: old, after: { note, by: o.by }, skipped: 'player' }, result)
+          return result
+        }
+        if (!o.sceneId) throw new ValidationError('Přepsání věty vazby od AI musí uvést scénu, ze které vzešlo.')
+        if (this.isNewer(snap, old.sceneId, o.sceneId)) {
+          await this.logChange(tx, snap, o, { ...base, linkId: existing.id, before: old, after: { note, by: o.by }, skipped: 'newer' }, result)
+          return result
+        }
+      }
+      const linkId = await this.writeRelated(tx, snap, aId, bId, data, existing)
+      await this.logChange(tx, snap, o, { ...base, linkId, before: old, after: { note, by: o.by } }, result)
+      return result
+    })
+  }
+
+  async removeGraphLink(gameName: string, aId: string, bId: string, origin: GraphOrigin): Promise<GraphWriteResult> {
+    return this.mutate(gameName, async (tx, snap) => {
+      const o = this.checkOrigin(snap, origin)
+      if (o.by === 'ai') throw new ValidationError('AI vazby grafu nemaže.')
+      const existing = snap.relatedBetween(aId, bId)
+      if (!existing) throw new NotFoundError('Mezi entitami žádná vazba není.')
+      await tx.delete(links).where(eq(links.id, existing.id))
+      const result: GraphWriteResult = { applied: [], skipped: [] }
+      await this.logChange(tx, snap, o, { op: 'link.remove', entityId: aId, otherEntityId: bId, linkId: existing.id, before: this.linkInfo(existing), after: null }, result)
+      return result
+    })
+  }
+
+  async setScenesStoryline(gameName: string, sceneIds: readonly string[], storylineId: string | null, origin: GraphOrigin): Promise<GraphWriteResult> {
+    return this.mutate(gameName, async (tx, snap) => {
+      const o = this.checkOrigin(snap, origin)
+      const target = storylineId === null ? null : snap.require('storyline', storylineId).row.id
+      const scenes = [...new Set(sceneIds)].map(id => snap.require('scene', id))
+      const result: GraphWriteResult = { applied: [], skipped: [] }
+      for (const scene of scenes) {
+        const before = snap.one(scene, 'storyline')?.row.id ?? null
+        if (before === target) continue
+        await this.setLink(tx, snap.game.id, scene.row.id, 'storyline', target)
+        await this.logChange(tx, snap, o, { op: 'scene.storyline', entityId: scene.row.id, before, after: target }, result)
+      }
+      return result
+    })
+  }
+
+  async setSceneLocation(gameName: string, sceneId: string, locationId: string | null, origin: GraphOrigin): Promise<GraphWriteResult> {
+    return this.mutate(gameName, async (tx, snap) => {
+      const o = this.checkOrigin(snap, origin)
+      const scene = snap.require('scene', sceneId)
+      const target = locationId === null ? null : snap.require('location', locationId).row.id
+      const before = snap.one(scene, 'location')?.row.id ?? null
+      const result: GraphWriteResult = { applied: [], skipped: [] }
+      if (before === target) return result
+      await this.setLink(tx, snap.game.id, sceneId, 'location', target)
+      await this.logChange(tx, snap, o, { op: 'scene.location', entityId: sceneId, before, after: target }, result)
+      return result
+    })
+  }
+
+  async listGraphChanges(gameName: string, query: GraphChangesQuery, options: { revealSecrets?: boolean } = {}): Promise<GraphChange[]> {
+    const q = parseInput(GraphChangesQuerySchema, query)
+    const game = await this.requireGameRow(this.db, gameName)
+    const where = [eq(events.gameId, game.id), eq(events.kind, GRAPH_CHANGE_EVENT)]
+    if (q.beforeId !== undefined) where.push(sql`${events.id} < ${q.beforeId}`)
+    if (q.entityId) {
+      const id = q.entityId
+      where.push(sql`(${events.payload}->>'entityId' = ${id} OR ${events.payload}->>'otherEntityId' = ${id} OR ${events.payload}->>'before' = ${id} OR ${events.payload}->>'after' = ${id})`)
+    }
+    if (q.sceneId) where.push(sql`(${events.sceneId} = ${q.sceneId} OR ${events.payload}->>'entityId' = ${q.sceneId})`)
+    if (q.runId) where.push(sql`${events.payload}->>'runId' = ${q.runId}`)
+    const rows = await this.db
+      .select({ id: events.id, createdAt: events.createdAt, payload: events.payload })
+      .from(events)
+      .where(and(...where))
+      .orderBy(desc(events.id))
+      .limit(q.limit ?? 100)
+    return rows.flatMap(r => toGraphChange(r.id, r.createdAt, r.payload, options.revealSecrets === true) ?? [])
+  }
+
+  async revertGraphChange(gameName: string, changeId: number, origin: GraphOrigin): Promise<GraphWriteResult> {
+    return this.mutate(gameName, async (tx, snap) => {
+      const o = this.checkOrigin(snap, origin)
+      const result: GraphWriteResult = { applied: [], skipped: [] }
+      await this.revertOne(tx, snap.game, changeId, o, result)
+      return result
+    })
+  }
+
+  async revertGraphRun(gameName: string, runId: string, origin: GraphOrigin): Promise<GraphWriteResult> {
+    return this.mutate(gameName, async (tx, snap) => {
+      const o = this.checkOrigin(snap, origin)
+      const rows = await tx
+        .select({ id: events.id, payload: events.payload })
+        .from(events)
+        .where(and(eq(events.gameId, snap.game.id), eq(events.kind, GRAPH_CHANGE_EVENT), sql`${events.payload}->>'runId' = ${runId}`))
+        .orderBy(desc(events.id))
+      const reverted = await this.revertedIds(tx, snap.game.id)
+      const targets = rows.filter(r => {
+        const p = GraphChangePayload.safeParse(r.payload)
+        return p.success && !p.data.skipped && p.data.revertOf === undefined && !reverted.has(r.id)
+      })
+      if (targets.length === 0) throw new ValidationError('Běh nemá žádné změny, které by šlo vrátit.')
+      const result: GraphWriteResult = { applied: [], skipped: [] }
+      for (const row of targets) await this.revertOne(tx, snap.game, row.id, o, result)
+      return result
+    })
+  }
+
+  async restoreGraphChange(gameName: string, changeId: number, side: 'before' | 'after', origin: GraphOrigin): Promise<GraphWriteResult> {
+    return this.mutate(gameName, async (tx, snap, paths) => {
+      const o = this.checkOrigin(snap, origin)
+      const p = await this.requireChange(tx, snap.game.id, changeId)
+      const value = p[side]
+      const result: GraphWriteResult = { applied: [], skipped: [] }
+      if (p.op === 'entity.update' && p.field) {
+        const e = p.entityId ? snap.byId.get(p.entityId) : undefined
+        if (!e || !isGraphKind(e.kind)) throw new NotFoundError('Entita, které se změna týká, už neexistuje.')
+        const key = p.field === 'parent' ? 'parentId' : p.field
+        const input = parseInput(GraphEntityUpdateInputSchema, { [key]: value })
+        await this.writeEntityFields(tx, snap, paths, e as Entity<GraphEntityKind>, input, o, result, { protect: true })
+        return result
+      }
+      if (p.op === 'link.set' && p.entityId && p.otherEntityId) {
+        const aId = p.entityId
+        const bId = p.otherEntityId
+        snap.requireGraph(aId)
+        snap.requireGraph(bId)
+        const existing = snap.relatedBetween(aId, bId)
+        const info = LinkInfoSchema.safeParse(value)
+        if (!info.success) {
+          if (!existing) return result
+          await tx.delete(links).where(eq(links.id, existing.id))
+          await this.logChange(tx, snap, o, { op: 'link.remove', entityId: aId, otherEntityId: bId, linkId: existing.id, before: this.linkInfo(existing), after: null }, result)
+          return result
+        }
+        const data: RelatedLinkData = { note: info.data.note, by: o.by, sceneId: this.sourceSceneId(snap, o) }
+        if (existing && this.linkInfo(existing).note === data.note) return result
+        const linkId = await this.writeRelated(tx, snap, aId, bId, data, existing)
+        await this.logChange(tx, snap, o, { op: 'link.set', entityId: aId, otherEntityId: bId, linkId, before: existing ? this.linkInfo(existing) : null, after: { note: data.note, by: o.by } }, result)
+        return result
+      }
+      throw new ValidationError('Tuto změnu nejde obnovit.')
+    })
   }
 
   // ---------- import (hromadný zápis se zachováním časů) ----------

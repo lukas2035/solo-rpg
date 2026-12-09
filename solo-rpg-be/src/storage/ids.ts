@@ -14,6 +14,8 @@ const PREFIX: Record<EntityKind | 'game' | 'asset', string> = {
   location: 'loc',
   session: 'ses',
   note: 'not',
+  storyline: 'stl',
+  other: 'oth',
   game: 'gam',
   asset: 'ast',
 }

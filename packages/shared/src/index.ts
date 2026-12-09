@@ -13,7 +13,7 @@ export const ImageRefSchema = z.string().min(1).nullable()
 export type ImageRef = z.infer<typeof ImageRefSchema>
 
 /** Druhy entit kampaně (řádky tabulky `entities`) */
-export const EntityKindSchema = z.enum(['character', 'narrator', 'scene', 'location', 'session', 'note'])
+export const EntityKindSchema = z.enum(['character', 'narrator', 'scene', 'location', 'session', 'note', 'storyline', 'other'])
 export type EntityKind = z.infer<typeof EntityKindSchema>
 export const ENTITY_KINDS: readonly EntityKind[] = EntityKindSchema.options
 
@@ -266,6 +266,8 @@ export const CampaignPreferencesSchema = z.object({
   newSceneAdult: z.boolean().default(false),
   /** Druh ruční korekce celé scény (🩹) – určuje prompt korektora */
   correctionMode: CorrectionModeSchema.default('language'),
+  /** Aktuální dějová linka kampaně – nová scéna do ní patří automaticky; null = žádná */
+  currentStorylineId: z.string().min(1).nullable().default(null),
 })
 export type CampaignPreferences = z.infer<typeof CampaignPreferencesSchema>
 export const DEFAULT_CAMPAIGN_PREFERENCES: CampaignPreferences = CampaignPreferencesSchema.parse({})
@@ -573,6 +575,8 @@ export const SceneMetaSchema = z.object({
   characters: z.array(z.string()),
   /** Název místa, kde se scéna odehrává (frontmatter `location` jako wikilink); null = neuvedeno */
   location: z.string().nullable(),
+  /** Id dějové linky, do které scéna patří; null = žádná */
+  storylineId: z.string().nullable(),
   /** Celá jména postav scény hraných AI (frontmatter `aiCharacters` jako wikilinky); ostatní postavy scény hraje hráč */
   aiCharacters: z.array(z.string()),
   /** Volitelný doplňující/shrnující popis situace jen pro AI (frontmatter `aiPrompt`) – generátory modulů ho vkládají za popis scény */
@@ -614,6 +618,8 @@ export const SceneInputSchema = z.object({
   image: ImageRefSchema.optional(),
   characters: z.array(z.string().trim().min(1)).optional(),
   location: z.string().trim().min(1).nullable().optional(),
+  /** Id dějové linky; při vytvoření undefined = aktuální linka kampaně (není‑li uzavřená), null = žádná */
+  storylineId: z.string().min(1).nullable().optional(),
   aiCharacters: z.array(z.string().trim().min(1)).optional(),
   aiPrompt: z.string().max(5000).optional(),
   darkBackground: z.boolean().optional(),
@@ -681,6 +687,166 @@ export const LocationInputSchema = z.object({
   state: z.string().optional(),
 })
 export type LocationInput = z.infer<typeof LocationInputSchema>
+
+// ---------- graf entit (docs/ARCHITECTURE_ENTITY_GRAPH.md, docs/TASK_GRAPH_2_CORE.md) ----------
+
+/** Druhy entit, které tvoří graf: postava, dějová linka, místo, ostatní */
+export const GraphEntityKindSchema = z.enum(['character', 'storyline', 'location', 'other'])
+export type GraphEntityKind = z.infer<typeof GraphEntityKindSchema>
+export const GRAPH_ENTITY_KINDS: readonly GraphEntityKind[] = GraphEntityKindSchema.options
+
+/** Stav dějové linky: rozehraná / uzavřená */
+export const StorylineStatusSchema = z.enum(['active', 'closed'])
+export type StorylineStatus = z.infer<typeof StorylineStatusSchema>
+
+/**
+ * Entita grafu, jak ji vidí klient. Text tajemství tu není – jen `hasSecret`; text se čte zvlášť až na výslovné
+ * odkrytí. Jméno postavy je jen ke čtení (mění se přes API postav).
+ */
+export const GraphEntitySchema = z.object({
+  id: z.string().min(1),
+  kind: GraphEntityKindSchema,
+  name: z.string().min(1),
+  /** Další jména (přezdívky, „hlídač“) */
+  aliases: z.array(z.string()),
+  /** Současný stav entity (krátký text; u linky stav děje) */
+  state: z.string(),
+  /** Scéna, ze které současný stav pochází (ochrana před návratem děje); null = neznámá */
+  stateSceneId: z.string().nullable(),
+  /** Poznámky hráče – AI je čte, nikdy nepřepisuje */
+  notes: z.string(),
+  hasSecret: z.boolean(),
+  image: ImageRefSchema,
+  /** Jen dějová linka */
+  status: StorylineStatusSchema.optional(),
+  /** Jen dějová linka a místo: nadřazená linka / místo (null = nejvyšší úroveň) */
+  parentId: z.string().nullable().optional(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+})
+export type GraphEntity = z.infer<typeof GraphEntitySchema>
+
+/** Kdo větu vazby napsal */
+export const GraphAuthorSchema = z.enum(['player', 'ai'])
+export type GraphAuthor = z.infer<typeof GraphAuthorSchema>
+
+/** Vazba mezi dvěma entitami grafu; čte se oběma směry, `fromId` = z čí strany je věta napsaná */
+export const GraphLinkSchema = z.object({
+  id: z.number().int(),
+  fromId: z.string().min(1),
+  toId: z.string().min(1),
+  note: z.string(),
+  by: GraphAuthorSchema,
+})
+export type GraphLink = z.infer<typeof GraphLinkSchema>
+
+export const GraphSnapshotSchema = z.object({
+  entities: z.array(GraphEntitySchema),
+  links: z.array(GraphLinkSchema),
+})
+export type GraphSnapshot = z.infer<typeof GraphSnapshotSchema>
+
+/** Původ změny grafu: hráč, nebo AI (s během generování, modulem a scénou, ze které změna vzešla) */
+export const GraphOriginSchema = z.object({
+  by: GraphAuthorSchema,
+  sceneId: z.string().min(1).optional(),
+  runId: z.string().min(1).optional(),
+  moduleId: z.string().min(1).optional(),
+})
+export type GraphOrigin = z.infer<typeof GraphOriginSchema>
+
+/** Druh změny grafu v historii */
+export const GraphChangeOpSchema = z.enum([
+  'entity.create',
+  'entity.update',
+  'entity.delete',
+  'entity.merge',
+  'link.set',
+  'link.remove',
+  'scene.storyline',
+  'scene.location',
+])
+export type GraphChangeOp = z.infer<typeof GraphChangeOpSchema>
+
+/** Pole entity, jehož změnu zapisuje `entity.update` (jedno pole na změnu) */
+export const GraphEntityFieldSchema = z.enum(['name', 'aliases', 'state', 'secret', 'notes', 'status', 'parent', 'image'])
+export type GraphEntityField = z.infer<typeof GraphEntityFieldSchema>
+
+/** Důvod přeskočené změny: `newer` = hodnota pochází z pozdější scény; `player` = větu vazby napsal hráč */
+export const GraphSkipReasonSchema = z.enum(['newer', 'player'])
+export type GraphSkipReason = z.infer<typeof GraphSkipReasonSchema>
+
+/**
+ * Jedna změna grafu z historie (událost `graph.change` v tabulce `events`). `before` / `after` u tajemství se bez
+ * odkrytí neposílají (`hidden: true`).
+ */
+export const GraphChangeSchema = z.object({
+  /** Id události (pořadí změn) */
+  id: z.number().int(),
+  createdAt: z.number(),
+  op: GraphChangeOpSchema,
+  /** Entita, které se změna týká (u `scene.*` scéna, u `entity.merge` ponechaná entita) */
+  entityId: z.string().optional(),
+  linkId: z.number().int().optional(),
+  /** Druhá entita (druhý konec vazby, u `entity.merge` odstraněná entita) */
+  otherEntityId: z.string().optional(),
+  field: GraphEntityFieldSchema.optional(),
+  before: z.unknown(),
+  after: z.unknown(),
+  /** Hodnoty před a po jsou skryté (tajemství) */
+  hidden: z.boolean().optional(),
+  by: GraphAuthorSchema,
+  sceneId: z.string().optional(),
+  runId: z.string().optional(),
+  moduleId: z.string().optional(),
+  /** Změna se neprovedla (ochrana před návratem děje) */
+  skipped: GraphSkipReasonSchema.optional(),
+  /** Tato změna vrací změnu s daným id */
+  revertOf: z.number().int().optional(),
+})
+export type GraphChange = z.infer<typeof GraphChangeSchema>
+
+/** Výsledek zápisu do grafu: provedené a přeskočené změny, u založení id nové entity */
+export interface GraphWriteResult {
+  applied: GraphChange[]
+  skipped: GraphChange[]
+  entityId?: string
+}
+
+const graphText = z.string().max(20000)
+
+/** Založení entity grafu; postava dostane jméno a příjmení z `name` (první slovo / zbytek) */
+export const GraphEntityCreateInputSchema = z.object({
+  kind: GraphEntityKindSchema,
+  name: z.string().trim().min(1).max(100),
+  aliases: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
+  state: graphText.optional(),
+  notes: graphText.optional(),
+  secret: graphText.optional(),
+  image: ImageRefSchema.optional(),
+  /** Jen dějová linka; výchozí `active` */
+  status: StorylineStatusSchema.optional(),
+  /** Jen dějová linka a místo */
+  parentId: z.string().min(1).nullable().optional(),
+})
+export type GraphEntityCreateInput = z.infer<typeof GraphEntityCreateInputSchema>
+
+/** Úprava entity grafu; chybějící pole zůstávají beze změny. Jméno postavy se tudy měnit nedá */
+export const GraphEntityUpdateInputSchema = GraphEntityCreateInputSchema.omit({ kind: true }).partial()
+export type GraphEntityUpdateInput = z.infer<typeof GraphEntityUpdateInputSchema>
+
+export const GraphLinkInputSchema = z.object({ note: z.string().trim().max(2000) })
+export type GraphLinkInput = z.infer<typeof GraphLinkInputSchema>
+
+/** Dotaz na historii změn grafu (od nejnovější); `beforeId` = stránkování (jen změny se starším id) */
+export const GraphChangesQuerySchema = z.object({
+  entityId: z.string().min(1).optional(),
+  sceneId: z.string().min(1).optional(),
+  runId: z.string().min(1).optional(),
+  beforeId: z.number().int().optional(),
+  limit: z.number().int().min(1).max(500).optional(),
+})
+export type GraphChangesQuery = z.infer<typeof GraphChangesQuerySchema>
 
 /**
  * GameSession = jedno reálné herní sezení (měřené stopkami). Může mít připojené scény, kterých se týkalo.

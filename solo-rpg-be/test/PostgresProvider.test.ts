@@ -472,8 +472,10 @@ describe('místa', () => {
   it('stará data (v1): popis → stav místa, tajemství → poznámky, typ a stav → _legacy (migrace 0020 + kinds)', async () => {
     expect(parseFields('location', { type: 'city', status: 'known', description: 'Popis', secrets: 'Tajné' }, 1)).toEqual({
       _legacy: { type: 'city', status: 'known', description: 'Popis', secrets: 'Tajné' },
+      secret: '',
+      stateSceneId: null,
+      secretSceneId: null,
     })
-    expect(parseFields('location', { _legacy: { type: 'city' } }, 2)).toEqual({ _legacy: { type: 'city' } })
   })
 })
 

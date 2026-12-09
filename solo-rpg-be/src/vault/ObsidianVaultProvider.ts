@@ -24,6 +24,9 @@ import {
   type GameMeta,
   type GameSession,
   type GameSessionInput,
+  type GraphChange,
+  type GraphSnapshot,
+  type GraphWriteResult,
   type SessionDraft,
   type GameAiConfig,
   defaultGameAiConfig,
@@ -956,6 +959,7 @@ export class ObsidianVaultProvider implements StorageProvider {
           image: stringOrNull(data.image),
           characters: data.characters === undefined ? (allCharacterNames ?? []) : parseCharacterLinks(data.characters),
           location: parseLink(data.location),
+          storylineId: null,
           aiCharacters: parseCharacterLinks(data.aiCharacters),
           aiPrompt: stringOrNull(data.aiPrompt) ?? '',
           darkBackground: typeof data.darkBackground === 'boolean' ? data.darkBackground : (gameDarkBackground ?? false),
@@ -1106,6 +1110,7 @@ export class ObsidianVaultProvider implements StorageProvider {
       summary: input.summary ?? '',
       summaryStale: false,
       entryCount: 0,
+      storylineId: null,
       // Připnuté poznámkové listy se dědí ze sousední scény
       notes: await this.normalizeNoteRefs(dir, input.notes ?? neighbor?.meta.notes ?? []),
       image: input.image ?? null,
@@ -1708,4 +1713,29 @@ export class ObsidianVaultProvider implements StorageProvider {
   async listEvents(): Promise<GameEvent[]> {
     return []
   }
+
+  // Graf entit vault (v1) nepodporuje – čtení vrací prázdný graf, zápis selže
+  async getGraph(): Promise<GraphSnapshot> {
+    return { entities: [], links: [] }
+  }
+  async getGraphSecrets(): Promise<Record<string, string>> {
+    return {}
+  }
+  async listGraphChanges(): Promise<GraphChange[]> {
+    return []
+  }
+  private graphUnsupported(): Promise<GraphWriteResult> {
+    return Promise.reject(new ValidationError('Graf entit Obsidian vault nepodporuje.'))
+  }
+  createGraphEntity = () => this.graphUnsupported()
+  updateGraphEntity = () => this.graphUnsupported()
+  deleteGraphEntity = () => this.graphUnsupported()
+  mergeGraphEntities = () => this.graphUnsupported()
+  setGraphLink = () => this.graphUnsupported()
+  removeGraphLink = () => this.graphUnsupported()
+  setScenesStoryline = () => this.graphUnsupported()
+  setSceneLocation = () => this.graphUnsupported()
+  revertGraphChange = () => this.graphUnsupported()
+  revertGraphRun = () => this.graphUnsupported()
+  restoreGraphChange = () => this.graphUnsupported()
 }

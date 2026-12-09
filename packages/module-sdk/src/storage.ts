@@ -2,7 +2,7 @@
  * Úložiště kampaně, jak ho vidí jádro i moduly (`ModuleServerContext.storage`). Implementace jsou v BE
  * (`PostgresProvider`, `ObsidianVaultProvider`); BE tyto typy re‑exportuje z `solo-rpg-be/src/vault/StorageProvider.ts`.
  */
-import type { AssetKind, Character, CharacterInput, GameAiConfig, GameDetail, GameMeta, GameSession, GameSessionInput, GameSettings, GameSetup, LocationInput, Narrator, NarratorInput, Note, NoteInput, ProseDoc, ProseImage, ProseSound, SceneInput, SceneMeta, SessionDraft, SoundKind, StoryEntry, StoryLocation } from '@solo-rpg/shared'
+import type { AssetKind, Character, CharacterInput, GameAiConfig, GameDetail, GameMeta, GameSession, GameSessionInput, GameSettings, GameSetup, GraphChange, GraphChangesQuery, GraphEntityCreateInput, GraphEntityUpdateInput, GraphLinkInput, GraphOrigin, GraphSnapshot, GraphWriteResult, LocationInput, Narrator, NarratorInput, Note, NoteInput, ProseDoc, ProseImage, ProseSound, SceneInput, SceneMeta, SessionDraft, SoundKind, StoryEntry, StoryLocation } from '@solo-rpg/shared'
 
 export interface AssetInput {
   /** Druh obrázku, nebo druh zvuku (knihovna zvuků) */
@@ -111,6 +111,36 @@ export interface StorageProvider {
   appendEvent(name: string, event: GameEventInput): Promise<void>
   /** Poslední události hry daných druhů, od nejnovější (`limit` nejvýš 500) */
   listEvents(name: string, query: { kinds: readonly string[]; sceneId?: string; limit?: number }): Promise<GameEvent[]>
+
+  // ---------- graf entit (docs/TASK_GRAPH_2_CORE.md §7.1) ----------
+  // Mluví v id. Každý zápis bere původ změny, zapíše ji do historie (`graph.change`) a vrátí provedené
+  // i přeskočené změny. Ochranu před návratem děje (změna od AI ze starší scény) vynucuje úložiště.
+
+  /** Entity a vazby grafu bez textů tajemství */
+  getGraph(name: string): Promise<GraphSnapshot>
+  /** Texty tajemství daných entit (jen server; klientovi až na výslovné odkrytí) */
+  getGraphSecrets(name: string, entityIds: readonly string[]): Promise<Record<string, string>>
+  /** Založí entitu; kolize jména v rámci druhu → ConflictError s `existingId` */
+  createGraphEntity(name: string, input: GraphEntityCreateInput, origin: GraphOrigin): Promise<GraphWriteResult>
+  updateGraphEntity(name: string, entityId: string, input: GraphEntityUpdateInput, origin: GraphOrigin): Promise<GraphWriteResult>
+  deleteGraphEntity(name: string, entityId: string, origin: GraphOrigin): Promise<GraphWriteResult>
+  /** Sloučí `removeId` do `keepId` (stejný druh): přesune vazby, další jména a scény; kolizní vazby spojí */
+  mergeGraphEntities(name: string, keepId: string, removeId: string, origin: GraphOrigin): Promise<GraphWriteResult>
+  /** Založí nebo přepíše vazbu mezi dvěma entitami (mezi dvojicí nejvýš jedna, bez ohledu na směr) */
+  setGraphLink(name: string, aId: string, bId: string, input: GraphLinkInput, origin: GraphOrigin): Promise<GraphWriteResult>
+  removeGraphLink(name: string, aId: string, bId: string, origin: GraphOrigin): Promise<GraphWriteResult>
+  /** Přiřadí scénám dějovou linku (null = žádná) */
+  setScenesStoryline(name: string, sceneIds: readonly string[], storylineId: string | null, origin: GraphOrigin): Promise<GraphWriteResult>
+  /** Nastaví místo scény (null = žádné) */
+  setSceneLocation(name: string, sceneId: string, locationId: string | null, origin: GraphOrigin): Promise<GraphWriteResult>
+  /** Historie změn grafu od nejnovější; `revealSecrets` pošle i hodnoty tajemství */
+  listGraphChanges(name: string, query: GraphChangesQuery, options?: { revealSecrets?: boolean }): Promise<GraphChange[]>
+  /** Vrátí jednu změnu (jako novou změnu s `revertOf`) */
+  revertGraphChange(name: string, changeId: number, origin: GraphOrigin): Promise<GraphWriteResult>
+  /** Vrátí všechny dosud nevrácené změny běhu v opačném pořadí */
+  revertGraphRun(name: string, runId: string, origin: GraphOrigin): Promise<GraphWriteResult>
+  /** „Obnovit tuto verzi“: nastaví pole entity nebo větu vazby na hodnotu před (`before`) či po (`after`) starší změně */
+  restoreGraphChange(name: string, changeId: number, side: 'before' | 'after', origin: GraphOrigin): Promise<GraphWriteResult>
 }
 
 export interface GameEventInput {
@@ -126,5 +156,13 @@ export interface GameEvent extends GameEventInput {
 }
 
 export class NotFoundError extends Error {}
-export class ConflictError extends Error {}
+export class ConflictError extends Error {
+  /** Id existující entity, se kterou zápis koliduje (graf entit – volající může použít ji) */
+  constructor(
+    message: string,
+    readonly existingId?: string,
+  ) {
+    super(message)
+  }
+}
 export class ValidationError extends Error {}
