@@ -16,11 +16,11 @@ odpovídat stručně a upřímně, i když to znamená opravit dřívější tvr
 | Oblast | Rozhodnutí |
 |---|---|
 | Primární úložiště | **PostgreSQL v Dockeru** (image `pgvector/pgvector:pg17`), Drizzle ORM. Obsidian už **není** úložiště – jen jednosměrný export. |
-| Datový model | Jedna tabulka `entities` (společné sloupce + `fields jsonb` per typ, `schema_version`), tabulka `links` (generické hrany), tabulka `events` (log). Validace Zod per `kind`. |
+| Datový model | Jedna tabulka `entities` (společné sloupce + `fields jsonb` per typ, `schema_version`), tabulka `links` (generické hrany), tabulka `events` (log). Validace Zod per `kind`. Druhy: postava, vypravěč (jeden na kampaň), scéna, místo, sezení, poznámkový list; graf entit a dějové linky jsou další krok (`docs/ARCHITECTURE_ENTITY_GRAPH.md`). |
 | Identita | Všude **ID** (`npc_…`, `loc_…` + nanoid). Jméno je měnitelné pole; doplňuje se jen pro UI a do promptu. |
 | Assety | **Filesystem** (`./data/assets/<hash>`), rozhraní `AssetStore` tvarované podle S3; v cloudu `S3AssetStore` (Cloudflare R2). Žádné MinIO/RustFS/LocalStack. |
 | Záloha | Dva soubory: `pg_dump` + ZIP složky `./data/assets` → OneDrive. Aplikační export hry (JSON + assety) až později kvůli SaaS. |
-| AI | **Úzké, konkrétní úlohy na pokyn hráče** (vypravěč hrané scény, shrnutí, próza, korekce, prompty obrázků); výstup je vždy návrh → přijmout / odmítnout. Kampaň má vlastní pojmenované AI přiřazené k použitím. Stav entit spravuje hráč, ne AI. Vše širší je **modul**. |
+| AI | **Úzké, konkrétní úlohy na pokyn hráče** (shrnutí, próza, korekce, prompty obrázků v jádru; tah vypravěče, začátek scény, náhodná tabulka jako moduly); výstup je návrh → přijmout / odmítnout (výjimka: tah vypravěče jde rovnou do scény). Kampaň má vlastní pojmenované AI přiřazené k použitím. Stav entit spravuje hráč, ne AI. Vše širší je **modul**. |
 | Rozšíření | **Moduly** zapínané per kampaň (`docs/ARCHITECTURE_MODULES.md`); jádro funguje i bez nich. |
 | Nasazení | Lokálně. SaaS je vzdálený cíl – drží se jen připravenost (`tenant_id` ve schématu, `AssetStore` podle S3). |
 | Zůstává | Fastify 5 + TS, Vite + React 19 SPA, `packages/shared` + Zod, npm workspaces, Windows/PowerShell 5 (`npm.cmd`, bez `&&`). |
@@ -31,7 +31,7 @@ odpovídat stručně a upřímně, i když to znamená opravit dřívější tvr
 
 ### 1.1 Cíle (platné od 5. 12. 2026)
 - **Správce sólového hraní RPG** nezávislý na herním systému: kampaň, scény (hrané repliky i próza), postavy,
-  vypravěči, nitě, questy, frakce, lokace, lore, poznámky, herní sezení. Každá entita umí odkazovat na jakoukoli jinou.
+  vypravěč, místa, poznámky, herní sezení; graf entit s dějovými linkami je další krok (`ARCHITECTURE_ENTITY_GRAPH.md`).
 - **Hráč má kampaň v rukou.** Entity a jejich stav spravuje sám; AI je nástroj pro konkrétní úkoly (§4), ne autonomní
   vypravěč celé kampaně.
 - **Rozšiřitelnost přes moduly**, které jdou v kampani kdykoli zapnout a vypnout (pomůcky pro konkrétní pravidla,
@@ -118,7 +118,7 @@ services:
 games     ( id, tenant_id, name, settings jsonb, created_at, updated_at, deleted_at )
 entities  ( id, tenant_id, game_id, kind, name, aliases text[],
             fields jsonb, schema_version int,
-            ai_state text,          -- nevyužito (původně text vlastněný AI; zrušeno, viz §4)
+            ai_state text,          -- stav místa (`StoryLocation.state`); u ostatních druhů prázdné
             notes text,             -- text vlastněný uživatelem, AI nesahá
             created_at, updated_at, deleted_at )
 links     ( id, game_id, from_id, to_id, kind, note, created_at )      -- generické hrany
@@ -127,12 +127,12 @@ assets    ( … viz 2.3 )
 scene_entries ( id, game_id, scene_id, order, speaker_id, text, markdown bool, created_at )  -- repliky
 scene_documents ( scene_id PK, game_id, doc jsonb, updated_at )  -- próza: text scény v režimu „textový editor“
 ```
-- **Sloupec** = to, podle čeho se filtruje/joinuje nebo je společné všem. **JSONB** = per‑typ (stance, relations, clock, objectives…).
+- **Sloupec** = to, podle čeho se filtruje/joinuje nebo je společné všem. **JSONB** = per‑typ (např. režim a vzhled scény).
 - Nová entita = nový `kind` + Zod schéma, **žádná DB migrace**. Zrušení = smazat schéma + řádky. Zásadní změna = nová verze schématu.
 - Výhled: `pgvector` sloupec/tabulka pro paměť až když graf+recency nestačí. `tenant_id` zatím konstanta.
 - Proč ne per‑typ tabulky: každá změna = migrace + ORM typ + repository; polymorfní FK pro hrany. Proč ne NoSQL: relace, event log,
   pgvector a jeden backup chceme v jedné DB; JSONB dává totéž „hoď tam dokument“.
-- **Režim scény** (`fields.mode`): `play` = repliky v `scene_entries` + AI vypravěč; `prose` = souvislý text psaný jako v Notionu
+- **Režim scény** (`fields.mode`): `play` = repliky v `scene_entries` (tah vypravěče přes modul); `prose` = souvislý text psaný jako v Notionu
   (TipTap/ProseMirror), uložený jako JSON strom v `scene_documents.doc` (`ProseDoc` ve shared). Obrázky v textu nesou v `attrs.src`
   odkaz do vaultu (`assets/<id>.<ext>`, kind `illustration`) a `attrs.layout` (`full` | `left` | `right` – obtékání textem); na URL se
   překládají až ve FE. Vzhled prózy je per scéna: `proseBackground` (obrázek kind `texture` + režim `repeat`/`repeat-x`/`repeat-y`/
@@ -161,20 +161,20 @@ scene_documents ( scene_id PK, game_id, doc jsonb, updated_at )  -- próza: text
 ### 3.2 Entita (shared typ, orientačně)
 ```ts
 Entity {
-  id: string            // 'npc_V1StGXR8', 'loc_…', 'thr_…', 'fac_…', 'qst_…', 'lor_…', 'scn_…', 'nar_…'
+  id: string            // 'npc_V1StGXR8', 'loc_…', 'scn_…', 'nar_…', …
   kind: EntityKind
   name: string
   aliases: string[]     // nevyužito (původně pro resolver jmen z výstupu AI)
   fields: unknown       // validuje Zod schéma per kind, verze schema_version
   notes: string         // uživatel
-  aiState: string       // nevyužito (sloupec ai_state)
+  aiState: string       // sloupec ai_state – stav místa
   links: Link[]         // { to, kind?, note? } – dopočítané backlinky ve FE / dotazem
 }
 ```
 - Čitelné prefixy + nanoid: modelům se s nimi pracuje spolehlivěji než s UUID, snadný debug.
 - Duplicitní jména se nezakazují (jen FE varování). Přejmenování = update jednoho řádku.
-- Typovaná pole nechat jen tam, kde mají sémantiku (vůdce frakce, nadřazená lokace/quest); zbytek přes `links.kind`
-  (`member`, `enemy`, `located_in`, `part_of`, `knows`, …).
+- Typovaná pole nechat jen tam, kde mají sémantiku (nadřazené místo, postavy scény); zbytek přes `links.kind`.
+  Návrh grafu entit (druhy, vazby, dějové linky) je v `ARCHITECTURE_ENTITY_GRAPH.md` §3.
 
 ### 3.3 Verzování a migrace `fields`
 - Každé `kind` má `CURRENT_VERSION` a řetězec čistých funkcí `migrations[v]: (old) => new` (v → v+1).
@@ -194,19 +194,20 @@ Entity {
 > Director (puls kampaně, tabulky, `NarrativeBrief`), automatický výběr kontextu kampaně a po každém přijatém textu
 > extrakce stavu do entit (`Patch`). Director a kontext kampaně byly implementovány jako „pokročilý“ režim AI scény
 > a při hraní se **neosvědčily** – úloha je pro dnešní modely příliš široká a obecná. Proto:
-> - Director, puls, brief, události i automatický kontext kampaně **odešly z jádra** do vypínatelného modulu
->   „Experimentální AI vypravěč“ (`docs/ARCHITECTURE_MODULES.md` §9, zadání `docs/TASK_MODULES_PHASE1.md`).
+> - Director, puls, brief, události i automatický kontext kampaně **odešly z jádra** do modulu „Experimentální AI
+>   vypravěč“, který byl 9. 12. 2026 smazán úplně (úklid, `docs/TASK_GRAPH_1_CLEANUP.md`).
 > - Extrakce stavu → `Patch` → diff UI, text entity vlastněný AI (`ai_state`), resolver jmen z výstupu AI a
->   „důvod odmítnutí jako constraint entity“ se **ruší bez náhrady**. Entity (postavy, nitě, questy, frakce, lokace,
->   lore) si spravuje hráč sám.
+>   „důvod odmítnutí jako constraint entity“ se **ruší bez náhrady**. Entity si spravuje hráč sám.
 > - Další práce s AI půjde cestou **úzkých, konkrétně zadaných úloh řízených per scéna**, každá jako samostatný modul.
+> - **Úklid 9. 12. 2026:** vestavěný AI vypravěč hrané scény (smyčka návrh → přijetí) zmizel – nahradil ho modul
+>   „Tah vypravěče“; zrušeno i více vypravěčů v kampani, nitě, frakce, questy a lore (připravuje se graf entit).
 
 ### 4.1 Zásady
 - **AI dělá jednu konkrétní věc na výslovný pokyn hráče** (napiš pokračování scény, shrň scénu, oprav text, připrav
   prompt obrázku). Jádro neobsahuje nic, co by „vedlo kampaň“.
 - **AI nikdy nezapisuje přímo.** Výstup je návrh, který hráč přijme, upraví nebo odmítne. Výjimka: modul „Tah
   vypravěče“ vkládá tah rovnou do scény; hráč ho upraví, smaže nebo přegeneruje (rozhodl Lukáš).
-- **Stav kampaně vlastní hráč.** AI smí nanejvýš navrhnout (např. návrhy questů po shrnutí scény), nic neaplikuje sama.
+- **Stav kampaně vlastní hráč.** AI smí nanejvýš navrhnout (např. název scény při shrnutí), nic neaplikuje sama.
 - Vše širší nebo experimentální patří do **modulu**, ne do jádra.
 
 ### 4.2 AI kampaně
@@ -226,38 +227,31 @@ Entity {
 ### 4.3 Použití AI v jádru
 | Použití | Co dělá | Kde |
 |---|---|---|
-| `narrator` | návrh pokračování hrané scény | `ai/sceneAi.ts`, `ai/scenePrompt.ts` |
-| `summary`, `summary-adult` | shrnutí scény (+ návrhy questů, pojmenování scény s výchozím názvem) | `ai/sceneSummary.ts` |
+| `narrator` | výchozí AI pro moduly bez vlastního přiřazení (např. Tah vypravěče, Začátek scény) – jádro ji samo nevolá | `ai/gameAi.ts` |
+| `summary`, `summary-adult` | shrnutí scény (+ pojmenování scény s výchozím názvem) | `ai/sceneSummary.ts` |
 | `prose` | pokračování / přepis úseku v editoru prózy | `ai/proseAi.ts` |
 | `correction` | jazyková korekce a revize textů | `ai/correction.ts`, `ai/correctionRewrite.ts` |
 | `image-prompt` | příprava promptu pro generátor obrázků | `ai/imagePrompt.ts` |
 
-**Vypravěč hrané scény** dostane jen to, co se týká scény: výchozí prompt (`prompts/scene-prompt.md`), při zapnutém
-`rulesInAi` sekci o kostkách a pravidlech, postavy hráče a postavy hrané AI, popis scény a doplňující popis situace,
-dosavadní průběh scény (ořezaný od nejstarších na rozpočet tokenů), pokyny vypravěče, důvody odmítnutí předchozích
-návrhů a případný jednorázový pokyn hráče. Přesné pořadí je v záhlaví `ai/scenePrompt.ts`. Žádný kontext kampaně –
-ten může do promptu doplnit jen zapnutý modul.
+Vypravěče hrané scény jádro nemá: tah vypravěče píše modul `narrator-turn` přes společný běh generování (§4.5).
 
-### 4.4 Smyčka návrh → přijetí
-`narrative/suggestions.ts`: `generate` vrátí `AiSuggestion` (nic neukládá), hráč návrh v panelu upraví a **přijme**
-(celý nebo po částech – repliky se připíší do scény), nebo **odmítne** s důvodem (posledních 5 důvodů jde do dalšího
-pokusu). Rozpracovaný návrh je v paměti procesu per scéna (restart BE = hráč si vygeneruje nový). Každý krok se
-zapisuje do `events` (`ai.suggestion.created / accepted / rejected`). Jednorázový pokyn hráče se uloží do scény jako
-záznam `kind: 'prompt'` až s první přijatou replikou; texty od AI nesou `ai: true` a `promptId`.
+### 4.4 Smyčka návrh → přijetí (zrušeno)
+Vestavěný AI vypravěč s návrhem v panelu, přijetím po částech a důvody odmítnutí byl odstraněn (úklid 9. 12. 2026).
+Staré záznamy `ai.suggestion.*` v tabulce `events` zůstávají jako historie. Generátory modulů dávají výsledek hráči
+ke vložení do scény (`actions.insertIntoScene`), „Tah vypravěče“ ho vkládá rovnou.
 
 ### 4.5 Rozšiřování AI moduly
-Moduly se do AI zapojují třemi způsoby (`docs/ARCHITECTURE_MODULES.md` §6.3 a §7): **hooky vypravěče** (modul přidá
-sekce do promptu, může generování podmínit a dozví se o přijetí či odmítnutí návrhu), **vlastní použití AI**
+Moduly se do AI zapojují dvěma způsoby (`docs/ARCHITECTURE_MODULES.md` §7): **vlastní použití AI**
 (modul si sám poskládá prompt a zavolá AI, kterou mu hráč v 🧠 přiřadil) a **generátory**
 (`docs/ARCHITECTURE_AI_GENERATION.md`): úzké úlohy spouštěné hráčem z nabídky ✨ ve scéně. Pro generátory jádro
 dodává společný běh (`ctx.generation.run`) se zadáním kampaně (`GameAiConfig.generationBrief`), zadáním scény
 (`SceneMeta.aiPrompt`), kontextem od vybraného **sestavovače kontextu** (`GameAiConfig.contextBuilder`) a **skrytou
 pamětí scény** (tabulka `scene_memory`); každý běh se ukládá se stopou (tabulka `generation_runs`, posledních 200 na
-kampaň, prohlížeč 🔍). Výsledek vkládá do scény až hráč (`actions.insertIntoScene`).
+kampaň, prohlížeč 🔍). Výsledek vkládá do scény hráč (`actions.insertIntoScene`); výjimkou je „Tah vypravěče“.
 
 ### 4.6 Hranice systém ↔ AI
-V DB (entity, `links`, `events`, repliky `speaker_id`) jen ID. Do promptu jdou jména; odpověď vypravěče se na mluvčí
-páruje podle jmen a přezdívek postav scény (`parseSpeakerLines`). Export do Obsidianu odvozuje názvy souborů
+V DB (entity, `links`, `events`, repliky `speaker_id`) jen ID. Do promptu jdou jména; odpověď modulu „Tah vypravěče“ se
+na mluvčí páruje podle jmen a přezdívek postav scény (`parseSpeakerLines` v SDK). Export do Obsidianu odvozuje názvy souborů
 a wikilinky ze jmen při generování.
 
 ---
@@ -269,9 +263,8 @@ packages/shared/            typy + Zod schémata sdílená BE a FE
 packages/module-sdk/        kontrakt modulů (manifest, server, client, úložiště)
 modules/<id>/               moduly zapínané per kampaň (registrace v modules/manifests.ts, server.ts, client.ts)
 solo-rpg-be/src/
-  ai/         provideři, AI kampaně, vypravěč, shrnutí, próza, korekce, prompty obrázků, historie požadavků
-  moduleHost/ načtení modulů, hooky vypravěče, routy a úložiště modulů
-  narrative/  smyčka návrh → přijetí (suggestions.ts)
+  ai/         provideři, AI kampaně, shrnutí, próza, korekce, prompty obrázků, historie požadavků
+  moduleHost/ načtení modulů, běh generování, routy a úložiště modulů
   routes/     games.ts, ai.ts, vault.ts
   storage/    Postgres (Drizzle schéma, PostgresProvider, kinds.ts), AssetStore, VaultImporter, ObsidianExporter
   vault/      StorageProvider (interface), zbytky v1: VaultManager, ObsidianVaultProvider (čtečka pro import / zapisovač exportu)
@@ -280,7 +273,7 @@ solo-rpg-fe/src/            pages/StoryEditor.tsx (editor kampaně), components/
 ```
 
 ### Známý technický dluh
-- **API a FE mluví jmény, DB používá ID.** Scéna v API nese jména postav a vypravěče, kampaň se adresuje názvem;
+- **API a FE mluví jmény, DB používá ID.** Scéna v API nese jména postav a místa, kampaň se adresuje názvem;
   překlad jméno ↔ id dělá `PostgresProvider` (`Snapshot`). Funguje to (unikátní index nedovolí dvě stejně pojmenované
   entity téhož druhu v kampani), ale je to mezivrstva navíc a `StorageProvider` má desítky metod po typech.
 - **Zbytky v1** po Obsidianu jako úložišti: `VaultManager`, `x-vault-path`, `routes/vault.ts`, `system/dialogs.ts`,
@@ -294,25 +287,30 @@ solo-rpg-fe/src/            pages/StoryEditor.tsx (editor kampaně), components/
 ### Hotovo
 - **Úložiště v2:** Postgres + Drizzle, generické entity a hrany, assety na disku, import ze starého vaultu,
   jednosměrný export do Obsidianu, záloha (`scripts/backup.ps1`).
-- **Smyčka návrh → přijetí** pro AI vypravěče hraných scén, jednorázový pokyn hráče, způsoby schvalování textů.
 - **Scény v režimu prózy** (editor, knihovny obrázků a zvuků, AI pokračování a přepis), poznámkové listy, herní sezení.
 - **AI kampaně** (více providerů, pojmenované AI, přiřazení k použitím), historie AI požadavků, korekce, shrnutí scén
-  s návrhy questů, prompty obrázků.
-- **Moduly** – framework (`packages/module-sdk`, host na BE i FE) a přestěhování pokročilého režimu do modulu
-  „Experimentální AI vypravěč“ (`docs/TASK_MODULES_PHASE1.md`).
+  s návrhem názvu, prompty obrázků.
+- **Moduly** – framework (`packages/module-sdk`, host na BE i FE; `docs/TASK_MODULES_PHASE1.md`).
 - **AI generování – jádro** (`docs/TASK_AI_GENERATION_PHASE1.md` fáze 1 a 2): generátory a sestavovač kontextu
   v kontraktu modulů, běh generování se stopou, skrytá paměť scény, zadání kampaně a scény pro AI; na klientu
   spouštěč ✨, prohlížeč stopy 🔍, dialog skryté paměti 🔒 a vkládání výsledku do scény. Bez modulu s generátorem
   se UI nemění.
+- **Moduly AI generování** – „Začátek scény“, „Náhodná tabulka“, „Tah vypravěče“ (`docs/TASK_AI_GENERATION_PHASE1.md`
+  fáze 3–5), dále D&D 5.5 a namlouvání replik.
+- **Úklid před grafem entit** (`docs/TASK_GRAPH_1_CLEANUP.md`, 9. 12. 2026): pryč modul „Experimentální AI vypravěč“,
+  vestavěný AI vypravěč, více vypravěčů v kampani, nitě, frakce, questy a lore; místo zjednodušené na název, nadřazené
+  místo, obrázek a stav.
 
 ### Zrušeno
-- Director a automatický kontext kampaně **v jádru** (→ modul „Experimentální AI vypravěč“).
-- Extrakce stavu → `Patch` → diff UI, text entity vlastněný AI, resolver jmen z výstupu AI, důvod odmítnutí jako
-  constraint entity. Sloupce `entities.ai_state` a `entities.aliases` zůstávají ve schématu nevyužité.
+- Director a automatický kontext kampaně (modul „Experimentální AI vypravěč“ smazán 9. 12. 2026).
+- Vestavěný AI vypravěč hraných scén a smyčka návrh → přijetí (nahrazeno modulem „Tah vypravěče“).
+- Více vypravěčů v kampani; nitě, frakce, questy a lore (nahradí je graf entit).
+- Extrakce stavu → `Patch` → diff UI, resolver jmen z výstupu AI, důvod odmítnutí jako constraint entity.
+  Sloupec `entities.aliases` zůstává ve schématu nevyužitý; `entities.ai_state` dnes nese stav místa.
 
 ### Plán
-1. **Moduly AI generování** – „Začátek scény“, „Náhodná tabulka“, „Tah vypravěče“ (`docs/TASK_AI_GENERATION_PHASE1.md`
-   fáze 3–5); až se „Tah vypravěče“ osvědčí, vestavěný AI vypravěč z jádra zmizí (`ARCHITECTURE_AI_GENERATION.md` §11).
+1. **Graf entit a kontext z dějových linek** (`docs/ARCHITECTURE_ENTITY_GRAPH.md` §9) – úklid (krok 1) hotový, dál
+   `docs/TASK_GRAPH_2_CORE.md` a `docs/TASK_GRAPH_3_MODULES.md`.
 2. **Jednotlivé moduly** podle potřeby (D&D 5.5 – `docs/TASK_MODULE_DND.md`, generátor místností dungeonu, narativní
    generátor scén, Mythic GME 2e…); každý nový rozšiřující bod se nejdřív doplní do kontraktu (`ARCHITECTURE_MODULES.md` §8.6).
 3. **Přechod API a FE na ID + úklid v1** – samostatný krok až po modulech (odstraní technický dluh z §5; rozhodnuto
@@ -321,7 +319,7 @@ solo-rpg-fe/src/            pages/StoryEditor.tsx (editor kampaně), components/
    `AssetStore` podle S3). Auth, metering tokenů, kvóty, billing a `S3AssetStore` až jednou.
 
 ### Bez termínu (jen aby se nezapomnělo)
-Structured output v `ai/provider.ts` (návrhy questů se dnes parsují z JSON bloku v textu); zpracování obrázků při
+Structured output v `ai/provider.ts` (návrh názvu scény se dnes parsuje z JSON bloku v textu); zpracování obrázků při
 uploadu (`sharp`), dedupe GC a kvóty assetů; eager migrace `fields` + fixture testy per verzi; soft‑delete; streaming
 odpovědí AI.
 

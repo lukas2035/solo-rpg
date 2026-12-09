@@ -21,6 +21,15 @@ komunikuje **česky**, je fullstack (React i Java/Spring Boot na stejné úrovni
 > nebo hook, nejdřív se obecně doplní do jádra a katalogu, teprve pak ho modul použije (`ARCHITECTURE_MODULES.md` §8.6).
 > `docs/ARCHITECTURE_V2.md` je k témuž dni přepsaná: plán „AI vede kampaň“ (Director v jádru, extrakce stavu) je zrušen.
 
+> **9. 12. 2026 – úklid před grafem entit (`docs/TASK_GRAPH_1_CLEANUP.md`) je hotový.** Z aplikace zmizely: vestavěný
+> AI vypravěč 🤖 (návrh → přijetí, `SuggestionService`, `scene-prompt.md`, pole scény `ai`/`rulesInAi`/`aiReview`,
+> záznamy `kind: 'prompt'`), modul `experimental-narrator` (Director, puls, kontext kampaně), **více vypravěčů**
+> (kampaň má jediného: jméno = `narratorName`, entita nese portrét; `SceneMeta.narrator` a `Narrator.aiPrompt` zrušeny)
+> a entity **nitě, frakce, questy a lore** (i návrhy questů po shrnutí scény). Místo má už jen název, nadřazené místo,
+> obrázek a stav (`state`). Tah vypravěče dělá modul `narrator-turn`; použití AI `narrator` = „Výchozí AI pro moduly“.
+> Popisy těchto částí níže (§3 Vypravěči, Dějové nitě, Frakce, Questy, AI vypravěč, Director, layout vaultu…) jsou
+> **historické**. Další práce: graf entit – `docs/ARCHITECTURE_ENTITY_GRAPH.md`, `docs/TASK_GRAPH_2_CORE.md`.
+
 ---
 
 ## 1. Vize projektu (co Lukáš chce)
@@ -94,6 +103,8 @@ solo-rpg/
 ```
 
 ### Layout vaultu (na hru)
+(Stav v1. Po úklidu 9. 12. 2026 export nepíše `threads/`, `factions/`, `quests/`, `lore/`; `narrators/` má jediný
+soubor, místa jen `id`, `title`, `parentLocation`, `image` a tělo = stav. Aktuální přehled je v `README.md`.)
 ```
 vault/<Název hry>/
   game.md                 frontmatter: name, createdAt, updatedAt, background, narrator (legacy wikilink `[[Jméno]]` | null – jen fallback pro scény
@@ -183,7 +194,7 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
 - Mluvčí dopsaný v Obsidianu bez souboru postavy = dočasná postava (`id: tmp-…`); klik na ni otevře dialog a vytvoří soubor.
 - V UI (pás, taby, repliky) se zobrazuje nickname.
 
-### Vypravěči (FE)
+### Vypravěči (FE) – historické, od 9. 12. 2026 jediný vypravěč kampaně
 - **Jeden vypravěč kampaně, jedno jméno** (`GameSettings.narratorName`; Postgres `games.narrator_name`, vault `game.md narratorName`;
   prázdné = „Vypravěč“, helper `campaignNarratorName` ve shared). První políčko v `NarratorPickerModal`, ukládá se setup autosavem.
   Pod tímto jménem jde vypravěč **všude ven**: AI prompt + přepis (`scenePrompt.ts`), shrnutí scény, 📋 kopie, textový export
@@ -226,7 +237,7 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   přepíše seznamy ve scénách; soubor scény bez klíče `characters` = všechny postavy hry (zpětná kompatibilita).
 - Sdílené: `ImageDropField` (klik/drop/URL), `utils/forms.ts` (`selectAll`, `inputClass`).
 
-### Dějové nitě / Threads (FE + BE)
+### Dějové nitě / Threads (FE + BE) – odstraněno 9. 12. 2026
 - Zadání přišlo od ChatGPT; **odchylky odsouhlasené s Lukášem**: vazby jsou wikilinky podle názvu (ne `char_marek` ID),
   žádná generická `links:{locations,quests,factions}` struktura ani `entityType` (YAGNI – přidá se až s entitami),
   složka malým `threads/`, jediné markdown tělo místo `## Description`/`## Notes` sekcí, výčty jako stabilní lowercase
@@ -244,7 +255,7 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   tečkami, checklist postav, select scény, markdown popis, Smazat s confirm, 409 hláška). `StoryEditor` drží `threads`
   stav, propisuje rename/delete postav a scén i lokálně.
 
-### Frakce / Factions (FE + BE)
+### Frakce / Factions (FE + BE) – odstraněno 9. 12. 2026
 - Zadání opět od ChatGPT (počítalo s neexistujícími Quests, `EntityLinks`, ID vazbami a backlink systémem); **odchylky
   odsouhlasené s Lukášem**: wikilinky podle názvu, žádné Quests/Locations (`headquartersLocationId` se přidá až s lokacemi),
   9 typů místo 12 (political/military/religious/criminal/commercial/clan/secret/supernatural/other), **jeden výčet
@@ -264,7 +275,7 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   select vůdce a nadřazené frakce, cíle CRUD + pořadí, checklist postav, editor vztahů + příchozí vztahy, dopočítané
   podfrakce a nitě (klik otevře příslušný modal), popis, sbalitelná tajemství. Vytvoření s emblémem = create → asset → update.
 
-### Questy / Quests (FE + BE)
+### Questy / Quests (FE + BE) – odstraněno 9. 12. 2026
 - Zadání od ChatGPT (počítalo s `links.{characters,locations,quests,threads,factions}` podle ID, `entityType`, `## Description`
   sekcemi, PascalCase výčty); **odchylky odsouhlasené s Lukášem**: wikilinky podle názvu jako u nití/frakcí, složka `quests/`,
   žádné `links`/`entityType`/Locations, lowercase výčty + české popisky (`utils/quests.ts`), popis volitelný, `optional`
@@ -314,7 +325,7 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   „🏁 Ukončit a uložit sezení“ (POST, pak `timer.clear()`), historie (řazená od nejnovější, celkem/průměr, inline ✏️ úprava fun+popisu, ✕ smazání).
   `CharacterBar` tlačítko ⏱️ (`onOpenSession`, `sessionRunning` = zelené + pulzující tečka, `sessionPaused` = oranžové).
 
-### AI vypravěč / OpenRouter (FE + BE) – první verze
+### AI vypravěč / OpenRouter (FE + BE) – první verze; vestavěný vypravěč odstraněn 9. 12. 2026 (nahradil ho modul `narrator-turn`)
 - **Rozhodnutí Lukáše:** samostatné tlačítko 🤖 + dialog scény (ne v NarratorPickeru); AI řádky za hráčovy postavy i neznámá
   jména se **ukládají** (neznámé jméno → záznam vypravěče s prefixem `Jméno: `), uživatel si je smaže; AI odpoví po **každém**
   záznamu hráče v AI módu (i za vypravěče). Bez streamování (zatím jen indikátor „🤖 <vypravěč> píše…“).
@@ -604,7 +615,7 @@ GET  /vault/*  (statické soubory z aktuálně otevřené složky s hrami)
   FE: „🎨 Vygenerovat do schránky 📋“ (`navigator.clipboard.writeText`, při selhání hláška) / „Jen vygenerovat“; výsledek
   v upravitelném poli s „📋 Kopírovat“; zadání se pamatuje ve `StoryEditor` mezi otevřeními. Midjourney nemá API → jen schránka.
 
-### Director v1 – režie beatu (`solo-rpg-be/src/director/`, FE `DirectorPanel`) – jen scény s `aiMode === 'advanced'`
+### Director v1 – režie beatu (`solo-rpg-be/src/director/`, FE `DirectorPanel`) – jen scény s `aiMode === 'advanced'` (odstraněno s `experimental-narrator`)
 > *Historické:* celá sekce popisuje stav před přestěhováním do modulu `modules/experimental-narrator/` (fáze 3–4 zadání
 > `TASK_MODULES_PHASE1.md`). Logika zůstala, ale cesty, routy, ukládání (data modulu místo `SceneFields.director`,
 > nastavení modulu místo `GameSettings.rulesSystem/pulseOverride`) a názvy událostí jsou jiné – viz README modulu.
@@ -680,9 +691,10 @@ npm.cmd run dev          # BE http://127.0.0.1:3001 + FE http://localhost:5173
 ```
 
 ## 5. Co je DALŠÍ na řadě
-**Řídí se `docs/ARCHITECTURE_V2.md` §6** – kroky 1–3 hotové, další je **krok 4 (Extrakce → Patch → events)**: po přijetí
-návrhu AI navrhne strukturované změny (stav nití/questů, hodiny, nové entity), hráč je v panelu schválí, teprve pak se zapíší.
-Před tím: play‑test Directoru s reálným Mistralem (`AI_DEBUG=1`). Níže starší v1 nápady, část už pokrytá:
+**Stav k 9. 12. 2026:** úklid (`docs/TASK_GRAPH_1_CLEANUP.md`) je hotový; další je **graf entit a dějové linky** –
+`docs/ARCHITECTURE_ENTITY_GRAPH.md`, zadání `docs/TASK_GRAPH_2_CORE.md` → `docs/TASK_GRAPH_3_MODULES.md`. Celkový plán
+je v `docs/ARCHITECTURE_V2.md` §6. Níže **historické** v1 nápady – nitě, frakce, questy, lore, Director i vestavěný
+vypravěč z nich už v aplikaci nejsou, takže se neplní:
 1. **AI vypravěč – další kroky:** ~~AI context builder pro nitě/frakce/questy/lokace/lore (oddělit `description` od `secrets`)~~ hotovo (krok 2);
    play‑test kroku 2 s reálným Mistralem a doladění vah v `contextBuilder.ts`; SSE streaming odpovědi;
    `ModelRouter` (přepínání modelů, mature flag); strukturované návrhy změn cílů/stavu questů a nití po scéně (krok 4).

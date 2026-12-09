@@ -9,7 +9,7 @@ Rozšíření aplikace, která se zapínají **per kampaň**. Závazný návrh j
 modules/<id>/
   manifest.ts        id, název, popis, nastavení, data, použití AI, generátory – izomorfní (bez Reactu a Node API)
   shared/            Zod schémata a typy modulu – izomorfní
-  server/index.ts    defineServerModule({...}) – služby, routy, hooky AI vypravěče, sestavovač kontextu
+  server/index.ts    defineServerModule({...}) – služby, routy, životní cyklus, sestavovač kontextu
   client/index.tsx   defineClientModule({...}) – komponenty do slotů, panely, nastavení, dialogy generátorů
   test/              testy modulu (běží v `npm.cmd run test -w solo-rpg-be`)
   README.md          co modul dělá, jaká data drží, které sloty a hooky používá
@@ -51,8 +51,8 @@ Vždy dva oddělené kroky:
 1. **Nejdřív obecný slot / hook v jádru** (samostatný commit, bez zmínky o modulu):
    - pojmenuj ho podle **místa v aplikaci** (`character.portraitBadge`), ne podle modulu (`dnd.levelBadge`);
    - props navrhni pro **libovolný** modul (kontext místa: id entity, druh, `form`);
-   - přidej ho do `SlotId` v `packages/module-sdk/src/client.tsx` (hook do `NarratorHooks` v `server.ts`),
-     vlož `<ModuleSlot name="…" />` do komponenty jádra a doplň katalog v
+   - přidej ho do `SlotId` v `packages/module-sdk/src/client.tsx` (hook do `ServerModule` v `server.ts`
+     a do hostu `solo-rpg-be/src/moduleHost/`), vlož `<ModuleSlot name="…" />` do komponenty jádra a doplň katalog v
      [`docs/ARCHITECTURE_MODULES.md`](../docs/ARCHITECTURE_MODULES.md) §8.3 (hooky §6.3);
    - ověř, že bez modulů se aplikace nezměnila.
 2. **Teprve pak modul**, který slot nebo hook použije.

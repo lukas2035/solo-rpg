@@ -37,7 +37,7 @@ function LocationRow({ location, indent, onEdit }: {
           {location.title}
         </button>
         {(stateLine || (parents.length > 0 && indent === 0) || location.childCount > 0) && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text)] opacity-80">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-left text-[var(--text)] opacity-80">
             {parents.length > 0 && indent === 0 && (
               <span className="truncate" title={parents.map(p => p.title).join(' → ')}>⤴ {parents[parents.length - 1].title}</span>
             )}

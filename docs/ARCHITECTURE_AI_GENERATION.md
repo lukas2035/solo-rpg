@@ -6,7 +6,8 @@ Výstup rozhovoru Lukáš ↔ Copilot (Claude Fable 5.2) ze 7. 12. 2026. Psáno 
 v `docs/TASK_AI_GENERATION_PHASE1.md`.
 
 Stav: **jádro je v kódu** (fáze 1 – server, fáze 2 – klient; `docs/TASK_AI_GENERATION_PHASE1.md`), z modulů §9 jsou
-hotové `scene-opening` (fáze 3), `random-table` (fáze 4) a `narrator-turn` (fáze 5). Upřesnění z implementace jsou
+hotové `scene-opening` (fáze 3), `random-table` (fáze 4) a `narrator-turn` (fáze 5). Vestavěný AI vypravěč byl
+9. 12. 2026 odstraněn (§11). Upřesnění z implementace jsou
 u příslušných oddílů (§4.2, §8.5, §9.1, §9.2, §9.3). Co je
 v textu označené „neověřeno“, je potřeba při implementaci ověřit.
 
@@ -24,16 +25,16 @@ v textu označené „neověřeno“, je potřeba při implementaci ověřit.
 | Sledování | Každý běh generování se **ukládá do DB** včetně přesných zpráv poslaných AI, použitého kontextu a odpovědi; drží se posledních 200 běhů na kampaň. V UI jen za tlačítkem 🔍, nikdy samo od sebe. (Rozhodl Lukáš.) |
 | Zadání kampaně pro AI | Jeden text na kampaň – jen to, co platí **po celou kampaň** (hra a edice, svět, fakta o něm, jazyk a forma psaní), který jádro přiloží ke **každému** běhu generování – i bez builderu. Jediné místo místo promptů rozesetých po vypravěčích. (§5a) |
 | Zadání scény pro AI | **Atmosféra a typ scény se mění scénu od scény** (horor → rozhovor ve food courtu → erotika → snídaně), proto nepatří do zadání kampaně ani do builderu. Je to vlastnost scény (stávající pole `SceneMeta.aiPrompt`), kterou jádro přiloží ke každému běhu v té scéně. Scéna označená 🔞 může použít jinou AI. (§5b; rozhodnuto 7. 12. 2026) |
-| Vestavěný AI vypravěč (🤖) | **Zatím beze změny, ale na odchodu.** Jeho roli převezme modul **„Tah vypravěče“** (`narrator-turn`) postavený nově na této architektuře. Až se při hraní osvědčí, vestavěný vypravěč se z jádra **odstraní** (§11). Kód se nestěhuje 1:1. (Rozhodnuto 7. 12. 2026 po druhém kole rozhovoru.) |
-| Modul `experimental-narrator` | Zůstává, jak je; nepoužívá se a s touto architekturou nesouvisí. |
+| Vestavěný AI vypravěč (🤖) | **Odstraněn 9. 12. 2026** (úklid, `docs/TASK_GRAPH_1_CLEANUP.md`; §11). Jeho roli převzal modul **„Tah vypravěče“** (`narrator-turn`) postavený nově na této architektuře (§9.3). Kód se nestěhoval 1:1. |
+| Modul `experimental-narrator` | **Odstraněn 9. 12. 2026** i s daty (stál na hoocích vestavěného vypravěče). |
 
 ---
 
 ## 1. Proč takhle
 
 ### 1.1 Co se neosvědčilo
-Široká AI, která si sama staví kontext celé kampaně a rozhoduje o ději (Director → modul `experimental-narrator`),
-při hraní nefungovala. Úloha je příliš obecná.
+Široká AI, která si sama staví kontext celé kampaně a rozhoduje o ději (Director → modul `experimental-narrator`,
+9. 12. 2026 odstraněn), při hraní nefungovala. Úloha je příliš obecná.
 
 ### 1.2 Co Lukáš chce
 - Příběh rozdělený do **malých scén**. Od AI se chce vždy jen malá, přesně zadaná část: popis začátku scény, tabulka
@@ -43,6 +44,7 @@ při hraní nefungovala. Úloha je příliš obecná.
 - **Kontext zvlášť a vyměnitelně.** Spolehlivý zdroj souvislostí konečně existuje: **poznámkové listy připnuté ke
   scénám** (`SceneMeta.notes`) označují scény, které spolu souvisejí; jako kontext se pošlou jejich **shrnutí**
   (`SceneMeta.summary`), ne celé texty. Jak přesně kontext stavět, se bude ladit – proto je to vyměnitelný modul.
+  (Kontext z poznámkových listů byl 9. 12. 2026 opuštěn ve prospěch grafu entit – §9.4.)
 - **Vidět, co se AI poslalo** – na vyžádání, kvůli ladění.
 
 ### 1.3 Zvažované varianty
@@ -267,10 +269,11 @@ Upřesnění z implementace (fáze 1):
 Generátor ho čte z `material.detail`, `material.scene` a z `ctx.storage` (`getSceneEntries`, `getSceneDocument`).
 Aby se formátování neopisovalo:
 
-- `formatTranscript` a `parseSpeakerLines` se přesunou ze `solo-rpg-be/src/ai/scenePrompt.ts` do SDK
-  (`@solo-rpg/module-sdk/server`), jádro je re‑exportuje (plán z `ARCHITECTURE_MODULES.md` §7). `estimateTokens`
-  a `transcriptCutoff` tam už jsou.
-- **Kdo koho hraje** (`SceneMeta.characters`, `aiCharacters`, `narrator`) a **pravidla hry** (`GameSettings.rules`)
+- `formatTranscript`, `parseSpeakerLines`, `storyEntries`, `estimateTokens` a `transcriptCutoff` jsou v SDK
+  (`@solo-rpg/module-sdk/server`); používá je i jádro (shrnutí scény). Původní `ai/scenePrompt.ts` zmizel
+  s vestavěným vypravěčem.
+- **Kdo koho hraje** (`SceneMeta.characters`, `aiCharacters`; vypravěč je v kampani jediný – jméno
+  `campaignNarratorName(setup.narratorName)`) a **pravidla hry** (`GameSettings.rules`)
   zůstávají daty jádra – jsou to fakta o scéně a kampani, ne nastavení jedné AI. Generátor je čte z `material`.
   Zda pravidla do promptu poslat, je přepínač generátoru (nastavení modulu), ne věc builderu: pravidla musí jít
   poslat i bez builderu a builder je vyměnitelný.
@@ -355,8 +358,8 @@ Builder je obyčejný modul: má `ctx` (`storage`, `data`, `settings`, `ai`, `me
 Prázdné sekce → prázdný řetězec (žádný nadpis).
 
 ### 5.5 Co builder není
-- Není to hook vestavěného vypravěče 🤖 (ten má `NarratorHooks`). Vestavěný vypravěč, próza, shrnutí ani korekce
-  builder **nepoužívají**. Kdyby to bylo někdy potřeba, přidá se to jako samostatné rozhodnutí.
+- Není to hook do AI jádra. Próza, shrnutí ani korekce builder **nepoužívají** (vestavěný vypravěč 🤖, který měl
+  vlastní `NarratorHooks`, byl odstraněn). Kdyby to bylo někdy potřeba, přidá se to jako samostatné rozhodnutí.
 - Není povinný: generátor musí dávat smysl s prázdným kontextem.
 
 ---
@@ -364,8 +367,9 @@ Prázdné sekce → prázdný řetězec (žádný nadpis).
 ## 5a. Zadání kampaně pro AI
 
 **Problém:** generátor tabulek musí vědět, že se hraje Vampire: the Masquerade (5. edice, současnost, upíři skrytí
-ve společnosti) – i když žádný builder není. Dnes je tahle informace schovaná v promptu vypravěče (entita
-`Narrator`) a slouží jen vestavěnému vypravěči. Lukáš ji chce mít na jednom místě, ne u vypravěče.
+ve společnosti) – i když žádný builder není. Dřív byla tahle informace schovaná v promptu vypravěče (entita
+`Narrator`, pole `aiPrompt` – zrušeno v úklidu) a sloužila jen vestavěnému vypravěči. Lukáš ji chce mít na jednom
+místě, ne u vypravěče.
 
 **Řešení:** `GameAiConfig.generationBrief: string` (výchozí prázdný; markdown, do 20 000 znaků) – text psaný hráčem.
 Patří sem **jen to, co platí po celou kampaň**: jaká hra a edice se hraje, svět a jeho fakta, jazyk a forma psaní
@@ -381,7 +385,7 @@ Patří sem **jen to, co platí po celou kampaň**: jaká hra a edice se hraje, 
 - Není to kontext (nic se nestaví, nic se nevybírá) a nejde vypnout; prázdný text = žádný blok.
 - Co je specifické pro jeden generátor (jak dlouhé odstavce má psát „Tah vypravěče“), patří do nastavení toho
   modulu, ne sem.
-- Prompt vypravěče (`Narrator.aiPrompt`) generátory **nečtou**. Zůstává jen vestavěnému vypravěči, dokud existuje (§11).
+- Prompt vypravěče (`Narrator.aiPrompt`) už neexistuje – zrušen s vestavěným vypravěčem (§11).
 
 ---
 
@@ -404,8 +408,7 @@ stát. Žádná změna tvaru `fields`. Jádro ho přiloží ke každému běhu v
 <text>
 ```
 
-- Editace: pole se přidá do formuláře scény (`SceneModal`, popisek „Zadání scény pro AI“); v dialogu vestavěného
-  vypravěče zůstává, dokud ten existuje (je to totéž pole). Generátor `scene-opening` ho nabídne ve svém dialogu
+- Editace: pole je ve formuláři scény (`SceneModal`, popisek „Zadání scény pro AI“). Generátor `scene-opening` ho nabídne ve svém dialogu
   a uloží do scény, protože atmosféru hráč určuje typicky právě při zakládání scény.
 - Prázdné = žádný blok; generátor pak vychází jen z popisu scény a zadání kampaně.
 - Přednastavené atmosféry (horor, akce, rozhovor, romantika…) na jedno kliknutí zatím **nejsou** – volný text stačí,
@@ -591,8 +594,8 @@ export type SceneInsert =
 ```
 
 - **Hraná scéna:** připíše na konec scény záznamy (`ai: true`, `markdown: true` u víceřádkového textu; vypravěč =
-  `scene.narrator`) stejnou cestou, jakou `StoryEditor` ukládá vlastní repliky. Scéna bez vypravěče nebo neznámá
-  postava → chyba (promise se zamítne, UI generátoru zůstane otevřené).
+  jediný vypravěč kampaně) stejnou cestou, jakou `StoryEditor` ukládá vlastní repliky. Postava, která ve scéně není
+  → chyba (promise se zamítne, UI generátoru zůstane otevřené).
 - **Próza:** `{ markdown }` vloží do dokumentu editoru – na pozici kurzoru, bez kurzoru na konec (`ProseEditor` už
   vkládání markdownu od AI umí: `insertContentAt(…, { contentType: 'markdown' })`). `{ entries }` v próze → chyba.
 - **Výsledek** `{ entryIds }` – id vložených replik hrané scény (v próze prázdné). Modul si je může zapamatovat
@@ -616,15 +619,13 @@ Tím se nahrazuje plán `ctx.narrator.propose` / `actions.insertProse` z `ARCHIT
 - vše **ve výchozím stavu sbalené**; tajný běh až po potvrzení (§6.3).
 
 ### 8.4 Odeslání prázdného políčka (Enter)
-Dnes v hrané scéně Enter v prázdném políčku pro psaní spustí vestavěného vypravěče („AI pokračuje“), je‑li ve scéně
-zapnutý. Modul, který pokračuje ve scéně, musí umět totéž – obecně, bez podmínky na konkrétní modul:
+Modul, který pokračuje ve scéně, může obsadit Enter v prázdném políčku pro psaní hrané scény – obecně, bez podmínky
+na konkrétní modul (dřív tím šel vestavěný vypravěč „AI pokračuje“, odstraněn v úklidu, §11):
 
 - SDK: hook `useEmptySubmitAction(fn: (request: { sceneId: string }) => void | Promise<void>)` – modul jím
   zaregistruje akci pro odeslání prázdného políčka hrané scény.
-- Jádro (`InputArea` / `StoryEditor`): při odeslání prázdného políčka **(1)** má‑li scéna zapnutého vestavěného
-  vypravěče, spustí se on (dnešní chování, dokud existuje); **(2)** jinak se zavolá akce prvního zapnutého modulu,
-  který nějakou zaregistroval (pořadí registrace modulů); **(3)** jinak se nestane nic, jako dnes.
-- Po odstranění vestavěného vypravěče (§11) zůstane jen (2) a (3).
+- Jádro (`InputArea` / `StoryEditor`): při odeslání prázdného políčka se zavolá akce prvního zapnutého modulu,
+  který nějakou zaregistroval (pořadí registrace modulů); jinak se nestane nic.
 
 ### 8.5 Upřesnění z implementace (fáze 2)
 - **Dialog generátoru** dostane props `{ sceneId, close }` (`GeneratorDialogProps`). Při přepnutí scény ho host
@@ -636,8 +637,8 @@ zapnutý. Modul, který pokračuje ve scéně, musí umět totéž – obecně, 
   generátoru (generátor do paměti typicky právě zapsal). „Smazat“ se také potvrzuje.
 - **Zadání pro generátory** (🧠, §5a) se ukládá samo – chvíli po psaní, při opuštění pole a při zavření dialogu.
 - **`insertIntoScene` v hrané scéně** ukládá repliky stejnou cestou jako hráčovy (`persistStory`): selhání uložení
-  na serveru se jen zaloguje, promise se nezamítne. Zamítne se při chybě, kterou jde poznat předem (scéna bez
-  vypravěče, postava, která ve scéně není, repliky do prózy, editor prózy ještě nenačtený).
+  na serveru se jen zaloguje, promise se nezamítne. Zamítne se při chybě, kterou jde poznat předem (postava,
+  která ve scéně není, repliky do prózy, editor prózy ještě nenačtený).
 - **Prázdný Enter** (§8.4): chybu akce modulu (výjimku i zamítnutou promise) ukáže editor v pruhu hlášek.
 - **🔍 v historii AI požadavků** (`AiRequestHistory`) otevře stopu i mimo editor kampaně (dialog 🧠).
 
@@ -671,7 +672,7 @@ Ověření, že kontrakt stačí. Závazné jsou první tři (zadání ve fází
   klientovi pošle **jen viditelný text**; tajná část zůstane ve výstupu běhu (`secret: true`). Do skryté paměti
   scény se zapíše až ve chvíli, kdy hráč text **vloží do scény** (routa modulu `accept`) – zahozený nebo znovu
   generovaný pokus žádné tajemství nezanechá.
-- **Generátory:** `opening` (text; `aiUsage: 'text'`, fallback `narrator`) a druhé volání téhož generátoru
+- **Generátory:** `opening` (text; `aiUsage: 'text'`, fallback `narrator` = „Výchozí AI pro moduly“) a druhé volání téhož generátoru
   s `options.aiUsage: 'image-prompt'` (fallback `image-prompt`, `memory: false`, `context: false`, `parentRunId` =
   běh textu) – prompt obrázku vzniká z hotového (případně hráčem upraveného) textu.
 - **Materiál scény:** název, popis, lokace, postavy scény; má‑li už scéna text, i jeho konec. Zadání scény (§5b)
@@ -690,11 +691,11 @@ Upřesnění z implementace (fáze 3; modul `modules/scene-opening/`, podrobnost
   paměti má titulek „Tajné pozadí scény“ (vidí ho hráč v 🔒, nesmí nic prozradit).
 - **Prompt obrázku** se spouští automaticky po textu (je‑li zaškrtnutý) a ručně tlačítkem z upraveného textu; jeho
   zpráva obsahuje jen zadání kampaně, zadání scény, název a lokaci scény a text úvodu.
-- **Materiál scény:** lokace s popisem, ale **bez tajemství lokace**; postavy v hrané scéně rozdělené na hráčovy
-  a ostatní (`aiCharacters`). Konec dosavadního textu: hraná scéna ~1500 tokenů přepisu, próza posledních
+- **Materiál scény:** místo se svým stavem (`StoryLocation.state`; do úklidu 9. 12. 2026 popis místa bez tajemství);
+  postavy v hrané scéně rozdělené na hráčovy a ostatní (`aiCharacters`). Konec dosavadního textu: hraná scéna ~1500 tokenů přepisu, próza posledních
   5000 znaků (obojí oříznuté na hranici repliky / odstavce).
 - **Prompty** jsou tři soubory v `server/prompts/` (úvod, tajné pozadí, prompt obrázku) a čtou se při každém běhu.
-- **Ikona** 🌅 (🎬 už má `experimental-narrator`).
+- **Ikona** 🌅 (🎬 měl v době vzniku `experimental-narrator`, dnes odstraněný).
 - Snapshoty zpráv testují čisté `buildOpeningMessages` s testovacími prompty – úprava promptů snapshot nemění.
 
 ### 9.2 `random-table` – „Náhodná tabulka“
@@ -729,7 +730,7 @@ Upřesnění z implementace (fáze 4; modul `modules/random-table/`, podrobnosti
 - **Parsování tabulky:** JSON pole řetězců (toleruje blok kódu a text okolo); záložně očíslovaný seznam. Číslování
   v řádcích se odstraní, prázdné řádky vynechají; jiný počet než N → `rejected`.
 - **Generátor `interpret` nemá dialog**, takže se v nabídce ✨ nezobrazuje. Obě použití AI (`text`, `text-adult`)
-  sdílí tabulka i výklad; bez nastavení se použije AI vypravěče.
+  sdílí tabulka i výklad; bez nastavení se použije výchozí AI pro moduly (použití `narrator`).
 - **Nastavení modulu** = poslední volby dialogu (velikost, skrytá); formulář v okně Moduly modul nemá.
 - `sceneMarkdown` a konec přepisu jsou zkopírované ze `scene-opening` (moduly se navzájem neimportují); při třetím
   výskytu je čas přesunout je do `module-sdk`.
@@ -738,7 +739,8 @@ Upřesnění z implementace (fáze 4; modul `modules/random-table/`, podrobnosti
 - **Co dělá:** hráč odehrál svůj tah („podívám se za roh“), teď je na tahu vypravěč: odpoví za svět a za postavy
   hrané AI. Vychází z přepisu scény, zadání kampaně, kontextu a **skryté paměti scény**. Scénu nezakládá (to dělá
   `scene-opening`) a tabulky nevyrábí.
-- **Je to nástupce vestavěného vypravěče 🤖**, ale psaný znovu jako generátor – ne přestěhovaný kód (§11).
+- **Je to nástupce vestavěného vypravěče 🤖** (ten byl 9. 12. 2026 odstraněn), psaný znovu jako generátor – ne
+  přestěhovaný kód (§11).
 - **Režimy:** `play`.
 - **UI:** dvě tlačítka ve slotu `scene.inputToolbar` – **„Tah vypravěče“** a **„Tah s pokynem“** (jednorázový
   pokyn hráče) – plus položka ve spouštěči ✨. Tah se **vloží rovnou do scény** (výjimka ze zásady „AI nezapisuje
@@ -746,12 +748,12 @@ Upřesnění z implementace (fáze 4; modul `modules/random-table/`, podrobnosti
   `scene.entryActions` tlačítko **🔁 Přegenerovat** (§9.3 níže). Dialog generátoru (`generators`) slouží jako
   nastavení a ruční spuštění.
 - **Kdy jsou tlačítka vidět:** v každé hrané scéně, dokud je modul v kampani zapnutý; žádný vypínač po scénách
-  (rozhodl Lukáš). Nemá‑li scéna vybraného vypravěče jako mluvčího (`SceneMeta.narrator`; běžně se dědí z předchozí
-  scény), tlačítka zůstávají a po kliknutí řeknou „Scéna nemá vypravěče – vyber ho v pásu kampaně.“
-- **Enter v prázdném políčku** spustí „Tah vypravěče“ – přes `useEmptySubmitAction` (§8.4), stejně jako dnes
+  (rozhodl Lukáš). Kampaň má vždy právě jednoho vypravěče, takže tah nic nastavovat nepotřebuje (dřívější hláška
+  „Scéna nemá vypravěče“ zmizela s úklidem).
+- **Enter v prázdném políčku** spustí „Tah vypravěče“ – přes `useEmptySubmitAction` (§8.4), stejně jako dřív
   u vestavěného vypravěče (rozhodl Lukáš).
-- **Vstup z jádra:** postavy scény a kdo je hraje (`SceneMeta.characters`, `aiCharacters`), vypravěč scény jen jako
-  mluvčí (jeho `aiPrompt` se nečte), přepis přes `formatTranscript` ořezaný na rozpočet, volitelně pravidla hry.
+- **Vstup z jádra:** postavy scény a kdo je hraje (`SceneMeta.characters`, `aiCharacters`), vypravěč kampaně jen
+  jako mluvčí (jméno), přepis přes `formatTranscript` ořezaný na rozpočet, volitelně pravidla hry.
 - **Výstup:** řádky `Jméno: text` → `parseSpeakerLines` → `insertIntoScene({ entries })`.
 - **Stav:** id replik napsaných tahem (a běh, který napsal jejich aktuální text) drží modul v `ctx.data` u scény.
 - **Nastavení modulu:** posílat pravidla hry (ano/ne), délka odpovědi, vlastní doplněk promptu.
@@ -772,20 +774,23 @@ Upřesnění z implementace (fáze 5; modul `modules/narrator-turn/`, podrobnost
   předchozího běhu repliky.
 - **Přepnutí scény během generování:** klient výsledek do scény nevloží (vkládá se vždy do aktuální) – zůstane jen
   v historii generování.
-- **Enter v prázdném políčku:** má‑li scéna zapnutého vestavěného 🤖, má přednost on (jádro, §8.4).
-- **Zpráva pro AI** má strukturu vestavěného vypravěče (jméno vypravěče, postavy hráče / hrané AI, scéna, přepis,
-  pokyn hráče) plus bloky jádra (zadání kampaně a scény, kontext, paměť). Lokace jde s popisem, bez
-  tajemství. Přepis se ořezává od nejstarších na 8000 tokenů (konstanta – stejná jako výchozí `AI_TRANSCRIPT_TOKENS`;
+- **Zpráva pro AI** má strukturu převzatou od vestavěného vypravěče (jméno vypravěče, postavy hráče / hrané AI,
+  scéna, přepis, pokyn hráče) plus bloky jádra (zadání kampaně a scény, kontext, paměť). Místo jde se svým stavem
+  (`StoryLocation.state`). Přepis se ořezává od nejstarších na 8000 tokenů (konstanta – stejná jako výchozí `AI_TRANSCRIPT_TOKENS`;
   konfiguraci jádra modul nevidí).
 - **Pravidla** (nastavení „posílat pravidla hry“) = vlastní kopie `rules-prompt.md` + pravidla kampaně; výchozí
   vypnuto. **Délka** (krátká / střední / delší, výchozí střední) určuje pokyn v úkolu i `maxTokens`.
 - **Parsování:** `parseSpeakerLines` s `unknownSpeaker: 'narrator'`; aliasy vypravěče = název vypravěče kampaně
-  a dřívější vypravěči scény (`previousNarratorNames`, kopie z jádra). Prázdný výsledek → `rejected`.
+  a jiná jména vypravěče u replik scény (`previousNarratorNames`, kopie z jádra; pozůstatek více vypravěčů). Prázdný výsledek → `rejected`.
 - **Jazyková korekce** vestavěného vypravěče modul nemá.
 - `characterBlock` a sestavení scény jsou třetí kopií (jádro, `scene-opening`, `narrator-turn`) – kandidát na přesun
   do `module-sdk`.
 
-### 9.4 `context-notes` – „Kontext podle poznámkových listů“ (výhled, první builder)
+### 9.4 ~~`context-notes` – „Kontext podle poznámkových listů“~~ (zrušeno)
+**Padá** (9. 12. 2026): poznámkové listy nejsou součástí grafu entit a do kontextu nejdou. Prvním builderem bude
+`context-graph` – kontext z grafu entit a dějových linek (`docs/ARCHITECTURE_ENTITY_GRAPH.md` §3.2, §5). Modul
+`context-notes` nikdy v kódu nebyl. Původní výhled (jen pro historii):
+
 Vezme scény, které mají s aktuální scénou společný aspoň jeden připnutý poznámkový list (`SceneMeta.notes`) a jsou
 před ní; pošle jejich **shrnutí** (`summary`), od nejnovější, dokud se vejdou do rozpočtu, v promptu chronologicky.
 Scény bez shrnutí nebo se zastaralým shrnutím hlásí ve `warnings` (hráč je doplní stávajícím „Doplnit shrnutí“).
@@ -804,8 +809,8 @@ Komprese při stovkách scén (výtah z výtahů) je věc tohoto nebo dalšího 
 
 ## 10. Co záměrně není
 
-- **Kontext, zadání kampaně a skrytá paměť pro vestavěného vypravěče 🤖, prózu, shrnutí a korekci.** Vestavěný
-  vypravěč se nerozšiřuje – nahradí ho modul (§11).
+- **Kontext, zadání kampaně a skrytá paměť pro prózu, shrnutí a korekci** (AI jádra mimo generátory). Vestavěný
+  vypravěč 🤖, kterého se to dřív týkalo také, byl odstraněn (§11).
 - **„Role“ modulů vynucovaná jádrem** (právě jeden modul pro pokračování scény). Jediný výběr „jeden z více“ je builder.
 - **Sledování AI požadavků jádra** – stopa se ukládá jen u běhů generování z modulů. (Rozhodl Lukáš.)
 - **Builder per scéna / více builderů najednou.** Jeden na kampaň, platí hned.
@@ -818,6 +823,11 @@ Komprese při stovkách scén (výtah z výtahů) je věc tohoto nebo dalšího 
 ---
 
 ## 11. Budoucnost vestavěného AI vypravěče
+
+**Provedeno 9. 12. 2026** (úklid, `docs/TASK_GRAPH_1_CLEANUP.md`, fáze 1–3): vestavěný vypravěč 🤖 a modul
+`experimental-narrator` jsou z kódu pryč, kampaň má jediného vypravěče (jméno `GameSettings.narratorName`, entita
+nese portrét), `SceneMeta.narrator` i `Narrator.aiPrompt` zmizely. Použití AI `narrator` zůstalo jako „Výchozí AI
+pro moduly“. Text níže je původní rozhodnutí a plán – platí jako historie.
 
 **Otázka (Lukáš):** nepřesunout vestavěného vypravěče 🤖 do modulu, aby šel vyměnit a dostal se k tajným věcem?
 
@@ -850,4 +860,6 @@ Postup („škrtič“ – nové vedle starého, pak staré pryč):
    - `SceneMeta.aiCharacters` zůstává (kdo koho hraje je fakt scény); nastavuje se v dialogu postav / scény.
    - použití AI `narrator` v `AiUsageSchema` zůstane jako výchozí (fallback) pro moduly.
 
-Do té doby platí: vestavěný vypravěč se **nerozšiřuje** (žádná skrytá paměť, žádný builder, žádné nové funkce).
+Do odstranění platilo: vestavěný vypravěč se **nerozšiřuje** (žádná skrytá paměť, žádný builder, žádné nové funkce).
+Body 1–3 jsou splněné; zadání bodu 3 bylo `docs/TASK_GRAPH_1_CLEANUP.md` (více vypravěčů: vítěz = vypravěč s nejvíce
+replikami, jeho portrét zůstal).

@@ -54,8 +54,8 @@ VENICE_MODEL=venice-uncensored-1-2
 V `.env` se zadávají jen API klíče providerů (`*_MODEL` je model předvyplněný u nové AI). Která AI se k čemu použije, se nastavuje
 pro každou kampaň zvlášť tlačítkem 🧠 **Nastavení AI**:
 
-- **Použití** – která AI píše za vypravěče ve hraných scénách, shrnuje běžné scény, shrnuje scény s obsahem pro dospělé 🔞,
-  vybírá kontext, píše prózu a dělá korekci.
+- **Použití** – která AI je výchozí pro moduly (pokud modulu nepřiřadíš jinou), shrnuje běžné scény, shrnuje scény
+  s obsahem pro dospělé 🔞, píše prózu, dělá korekci a připravuje prompty obrázků; pod nimi použití zapnutých modulů.
 - **AI** – seznam AI kampaně (jméno, provider + model, označení „necenzurovaná“). Každá kampaň začíná se dvěma: *Necenzurovaná AI*
   (Venice AI / DeepSeek uncensored) pro psaní a shrnutí 🔞 scén a *AI s restrikcemi* (OpenRouter / GPT-6.2 Sol) pro shrnutí běžných scén a korekci.
 - **Provideři** – informativní přehled providerů daných natvrdo v aplikaci (adresa API, stav klíče).
@@ -74,7 +74,7 @@ v `solo-rpg-be/prompts/correction-prompt.md`.
   `<hra> YYYY-MM-DD_HH-mm.zip` → hra se vyexportuje do vaultu a její složka se zabalí do zipu (`archiver`).
   Zálohu **všech** dat (DB dump + obrázky) dělá `npm run backup`.
 - **Export hry do textu** – tlačítko 📤 v horní liště otevřené hry stáhne `<hra>.md`: jeden Markdown soubor
-  s vypravěči, postavami, lokacemi, frakcemi, questy, nitěmi, lore a přepisem všech scén (včetně shrnutí a tajemství).
+  s vypravěčem, postavami, místy (se stavem) a přepisem všech scén (včetně shrnutí).
   Jen text – obrázky se vynechají, wikilinky se převedou na prostý text. Hodí se jako kontext pro ChatGPT / Gemini.
   Poznámkové listy se přikládají podle připnutí k exportovaným scénám (nemá-li některá scéna žádný, jdou všechny);
   tlačítkem **📝 Poznámkové listy** v dialogu exportu lze ručně přidat i další.
@@ -84,49 +84,29 @@ v `solo-rpg-be/prompts/correction-prompt.md`.
   víc postav (dvě Kláry), dialog je vypíše a nechá tě vybrat, o kterou jde – do té doby se nic neuloží. Řádky bez jména navazují na
   předchozí repliku jako víceřádkový markdown, neznámé tučné jméno vytvoří dočasnou postavu (v pásu postav ji můžeš uložit).
 
-### AI vypravěč (OpenRouter)
+### Vypravěč a AI ve scénách
 
-- 🤖 v horním pásu otevře nastavení AI pro **aktuální scénu**: zapnutí, rozdělení postav scény na „hraju já“ / „hraje AI“,
-  volitelný **doplňující popis situace** (shrnutí jen pro AI, vloží se za popis scény) a tlačítko „Nechat AI pokračovat“.
-  Ukládá se do frontmatteru scény (`ai`, `aiCharacters`, `aiPrompt`); nová scéna dědí z poslední zapnutí a AI postavy (ne popis).
-- Kampaň má **jednoho vypravěče s jedním jménem** (🎭 → políčko „Jméno vypravěče“: DM, Storyteller, GM…; výchozí „Vypravěč“).
-  Pod tímto jménem jde vypravěč do AI, do Obsidianu i do všech exportů. Jednotliví vypravěči v seznamu pod ním jsou jen
-  jeho **styly** – ve hrané scéně se zobrazí jako „Jméno vypravěče + jméno stylu“ (např. `DM Seduction`) s portrétem stylu;
-  styl, jehož jméno názvem vypravěče už začíná (`DM`, `DM seduction`), se nezdvojuje. V próze se vkládá jen jméno vypravěče.
-- Odpovídá vždy **vypravěč (styl) aktuální scény** (🎭; ukládá se per scéna, nová scéna ho dědí z předchozí). Každý má vedle popisu i vlastní **AI prompt** (v souboru za značkou
-  `<!-- ai-prompt -->`), který se připojí na konec požadavku.
-- Požadavek = `prompts/scene-prompt.md` (system) + postavy hráče a AI s popisy + popis scény + celý dosavadní průběh scény
-  (formát jako 📋 kopírování) + prompt vypravěče. Odpověď ve tvaru `Jméno: text` se rozparsuje na záznamy a uloží do scény.
-- V AI módu se vypravěč nespouští automaticky – vpravo od záložky vypravěče je tlačítko **🤖 AI pokračuje**, které nechá
-  AI napsat další text do scény (počká na uložení tvého posledního záznamu). Stejný efekt má Enter v prázdném zadávacím
-  políčku. AI postavy jsou v pásu označené 🤖 AI.
-- **✍️ Zadat prompt** (vedle „AI pokračuje“): dialog s markdown políčkem pro jednorázový pokyn vypravěči („nech vejít
-  cizince, neprozrazuj kdo to je“). Pokyn platí jen pro toto volání; po přijetí první repliky se zapíše do scény jako
-  záznam **💬 Prompt AI** (není součást příběhu – AI ho příště nevidí, do exportu ani kopírování markdownu nejde).
-  Při odmítnutí návrhu s novým pokusem můžeš prompt upravit nebo smazat. Zaškrtávátko **💬 Prompty** v liště scény prompty
-  mezi texty skryje/zobrazí. Texty vygenerované AI mají při editaci ikonku 🤖 AI; tooltip ukáže začátek promptu, pokud nějaký byl.
-- **Schvalování textů od AI** (dialog 🤖 AI, per scéna, dědí se do nové): **📋 Panel** – každá replika v panelu pod příběhem
-  s možností upravit text a mluvčího; **📝 V textu** – replika se ukáže rovnou jako běžný text ve scéně s tlačítky
-  Přijmout / Odmítnout / Znovu pod ním, fokus je na Přijmout (stačí Enter); **⚡ Automaticky** – vše se bez schvalování
-  rovnou zapíše do scény.
+Jádro žádného AI vypravěče nemá (vestavěný vypravěč 🤖 byl odstraněn 9. 12. 2026, viz
+[`docs/TASK_GRAPH_1_CLEANUP.md`](docs/TASK_GRAPH_1_CLEANUP.md)). AI ve scénách dodávají **moduly** zapínané v 🧩 Moduly
+([`modules/README.md`](modules/README.md)):
+
+- **🗣️ Tah vypravěče** (`modules/narrator-turn`) – AI odehraje další krok hrané scény za vypravěče a postavy hrané AI.
+  Spouští se tlačítkem „Tah vypravěče“ / „Tah s pokynem“ u psaní nebo Enterem v prázdném políčku; tah se vloží rovnou
+  do scény a repliku tahu jde přegenerovat 🔁. Podrobnosti v [README modulu](modules/narrator-turn/README.md).
+- Další generátory jsou v nabídce ✨ v liště scény (🌅 Začátek scény, Náhodná tabulka…).
+- Kampaň má **jediného vypravěče**. Jeho jméno (Storyteller, GM…; výchozí „Vypravěč“) se nastavuje v ⚙️ Nastavení
+  kampaně a pod ním jde vypravěč do AI, do Obsidianu i do všech exportů; 🎭 v pásu kampaně otevře jeho portrét.
+- Kdo z postav scény hraje AI, se volí v dialogu scény (✏️) – 🤖 u vybrané postavy. Tamtéž je **zadání scény pro AI**
+  (atmosféra a typ scény), které dostane každý generátor v té scéně. Texty od AI mají značku 🤖 AI.
 - **Shrnutí děje scény**: dialog scény (✏️) má víceřádkové markdown pole „Shrnutí děje scény“ – rychlý kontext pro tebe
-  i AI. Tlačítko „🤖 Shrnout pomocí AI“ pošle přepis scény stejnému modelu s promptem `prompts/scene-summary-prompt.md`
-  (`AI_SUMMARY_PROMPT_PATH`) a výsledek vloží do pole; uloží se až tlačítkem „Uložit“ (do souboru scény za značku `<!-- summary -->`).
+  i AI. Tlačítko „🤖 Shrnout pomocí AI“ pošle přepis scény AI přiřazené shrnutí (u 🔞 scén shrnutí pro dospělé)
+  s promptem `prompts/scene-summary-prompt.md` (`AI_SUMMARY_PROMPT_PATH`) a výsledek vloží do pole (scéně s výchozím
+  názvem „Scéna N“ navrhne i název); uloží se až tlačítkem „Uložit“ (v exportu do Obsidianu za značkou `<!-- summary -->` v souboru scény).
 - **Kostky a pravidla pod příběhem**: tlačítko 🎲 v horní liště otevře dialog s markdown popisem pravidlového systému,
-  který pod příběhem používáš (VtM 5e, D&D 5e, Fate…, případně vlastní tabulka pro výklad orákula). Zda se popis posílá
-  AI vypravěči, nastavíš **pro každou scénu zvlášť** v dialogu 🤖 AI (zaškrtávátko „Posílat informace o kostkách
-  a pravidlech AI vypravěči“, nová scéna ho dědí z předchozí). Týká se jen generování nových textů vypravěče ve scéně
-  řízené AI: se zapnutým přepínačem se k požadavku připojí prompt `prompts/rules-prompt.md` (`AI_RULES_PROMPT_PATH`)
-  vysvětlující, že si házíš kostkami jako orákulem a výsledky zapisuješ do textu, plus tvůj popis pravidel. S vypnutým
-  přepínačem se vypravěči o kostkách neposílá vůbec nic (čistě příběhové scény). Ke shrnutí scény i do textového exportu
-  hry (📤) jdou pravidla vždy – export používá stejný text (`rules-prompt.md` + tvůj popis) jako AI, takže úprava souboru
-  se projeví i v něm.
-  Popis se ukládá do `game.md` za značku `<!-- rules -->` (tvé poznámky nad ní zůstávají), přepínač do scény jako `rulesInAi`.
-- **Režim AI scény**: v dialogu 🤖 AI zvolíš pro každou scénu **📜 Základní** (vypravěč dostane jen svůj prompt, postavy,
-  popis scény a její průběh – bez kontextu kampaně a bez režie) nebo **🎬 Pokročilá** (kontext z ostatních scén, panel
-  Režie, události přes více beatů, puls kampaně). V pokročilém režimu dialog ukazuje i probíhající událost, přijaté
-  beaty a připravený brief. Nová scéna dědí režim z předchozí, první scéna nové hry je základní; události se vážou
-  ke konkrétní scéně a do další se nepřenášejí.
+  který pod příběhem používáš (VtM 5e, D&D 5e, Fate…, případně vlastní tabulka pro výklad orákula). Ke shrnutí scény
+  i do textového exportu hry (📤) jdou pravidla vždy spolu s promptem `prompts/rules-prompt.md` (`AI_RULES_PROMPT_PATH`),
+  který vysvětluje, že si házíš kostkami jako orákulem. Zda je dostane i generátor modulu, je nastavení modulu
+  (např. „posílat pravidla hry“ u Tahu vypravěče). V exportu do Obsidianu je popis v `game.md` za značkou `<!-- rules -->`.
 
 ### Herní sezení (stopky)
 
@@ -146,13 +126,12 @@ vault/
     ├── game.md              # nastavení hry (frontmatter) + volné poznámky
     ├── sessions.md          # herní sezení (stopky): souhrn + blok na sezení (začátek, konec, délka v s, zábavnost, popis)
     ├── characters/<Celé jméno>.md  # jedna postava (PC i NPC) = jeden soubor (frontmatter + markdown poznámky)
-    ├── narrators/<Jméno>.md  # vypravěči (styly jediného vypravěče kampaně) – jméno + markdown popis; styl scény je ve frontmatteru scény (`narrator: [[Jméno]]`)
-    ├── threads/<Název>.md   # dějové nitě (threads) – otevřené komplikace, hrozby, záhady… (frontmatter + markdown popis)
-    ├── factions/<Název>.md  # frakce – organizace ve světě (frontmatter + markdown popis, tajemství za `<!-- secrets -->`)
-    ├── locations/<Název>.md # lokace – hierarchická místa světa (`parentLocation`), popis + tajemství za `<!-- secrets -->`
-    ├── lore/<Název>.md      # lore – encyklopedie světa (historie, legendy, náboženství…), obsah + skutečná pravda za `<!-- secrets -->`
-    ├── portraits/           # portréty postav podle celého jména; portraits/narrators/ = vypravěči, portraits/factions/ = emblémy frakcí, portraits/locations/ = obrázky lokací
+    ├── narrators/<Jméno>.md  # jediný vypravěč kampaně (soubor podle jeho jména) – markdown popis, portrét
+    ├── locations/<Název>.md # místa – hierarchie (`parentLocation`), obrázek; tělo = stav místa
+    ├── notes/<Název>.md     # poznámkové listy (připínají se ke scénám)
+    ├── portraits/           # portréty postav podle celého jména; portraits/narrators/ = vypravěč, portraits/locations/ = obrázky míst
     ├── backgrounds/         # pozadí hry + obrázky scén (podle názvu scény)
+    ├── illustrations/, textures/, sounds/  # obrázky, textury a zvuky z prózy
     └── scenes/001 - Název.md  # scény = popis + záznamy příběhu
 ```
 
@@ -175,14 +154,14 @@ Shrnutí děje scény (ručně nebo od AI) – co se stalo, klíčové body, ote
 Víceřádkový markdown vypravěče.
 ```
 
-Postavy jsou wikilinky na soubory v `characters/` (celé jméno) s aliasem = nickname, vypravěči wikilinky na soubory
-v `narrators/` s aliasem = jméno vypravěče kampaně (`narratorName` v `game.md`) – v Obsidianu se tak všude zobrazí
-jednotně (např. „DM“), odkaz přitom vede na konkrétní styl. Můžeš dopisovat záznamy
+Postavy jsou wikilinky na soubory v `characters/` (celé jméno) s aliasem = nickname, vypravěč wikilink na svůj soubor
+v `narrators/` s aliasem = jméno vypravěče kampaně (`narratorName` v `game.md`). Můžeš dopisovat záznamy
 i ručně v Obsidianu (`**[[Celé jméno]]**: text` nebo `**Nickname**: text`) – aplikace změnu souborů zaznamená
 (BE sleduje složku hry) a nabídne tlačítko „Načíst aktuální stav“.
 Soubor scény bez značky `<!-- entries -->` se čte celý jako záznamy (starý formát); záznamy `**DM**:` / `**Vypravěč**:` / `**<jméno vypravěče kampaně>**:`
-se čtou jako vypravěč bez souboru.
-Nová hra nemá žádného vypravěče – vytvoří se tlačítkem „Zadat vypravěče“ (bez vypravěče nelze psát jeho text).
+se čtou jako vypravěč kampaně.
+Každá kampaň má právě jednoho vypravěče – vzniká s kampaní, nejde přidat další ani ho smazat. Starší vault s více
+soubory v `narrators/` se při importu bere jako jeden vypravěč (soubor se jménem vypravěče kampaně, jinak první).
 Starší hry s `dm` v `game.md` se při otevření automaticky převedou na soubor v `narrators/`.
 Aplikace při zápisu zachovává vlastní frontmatter klíče a tělo poznámek u postav i hry.
 Přejmenování postavy v aplikaci přejmenuje soubor, portrét i odkazy ve scénách; přejmenování scény
@@ -191,139 +170,27 @@ Pořadí scén určuje frontmatter `order` (= prefix `001 - ` v názvu souboru).
 novou scénu vložit před libovolnou stávající nebo existující scénu přesunout; následující scény se automaticky přečíslují
 (přepíší se jejich soubory, `id` zůstává). Po smazání scény se mezera v číslování také zaplní.
 
-### Dějové nitě (threads)
+### Místa (locations)
 
-Dějová nit je otevřená nitka příběhu, která může později něco způsobit – komplikace, hrozba, záhada, příležitost,
-závazek nebo vztah. Panel 🧵 v horním pásu zobrazí otevřené nitě (skryté / aktivní / eskalované), vyřešené a vyhaslé jsou
-sbalené v archivu; filtrovat lze podle typu, stavu, horizontu a jistoty, hledat podle názvu. Stav a hodiny (±1) se mění
-přímo v seznamu, klik na název otevře detail.
-
-```yaml
----
-id: thread-1700000000000
-title: Kamera u Phoenixu
-type: complication        # complication | threat | mystery | opportunity | obligation | relationship
-status: latent            # latent | active | escalated | resolved | expired
-horizon: short-term       # immediate | short-term | long-term
-certainty: unresolved     # confirmed | unresolved (zatím není jisté, zda se to ve fikci opravdu stalo)
-revealCondition: Někdo si prohlédne záznam z kamery.   # jen popis, nic se neděje automaticky
-clock:                    # volitelné hodiny postupu/eskalace, ručně spravované
-  current: 1
-  max: 4
-characters:
-  - '[[Marek Novák]]'
-scene: '[[Vloupání]]'     # scéna, ve které nit vznikla (volitelné)
----
-
-Markdown popis nitě – co představuje a proč vznikla.
-```
-
-Hodnoty výčtů jsou v souboru stabilní anglické klíče, UI zobrazuje české popisky. Vazby jsou wikilinky podle názvu
-(stejně jako u scén); přejmenování/smazání postavy nebo scény se do nití propíše automaticky. Přejmenování nitě
-přejmenuje soubor, `id` zůstává. Zpětné vazby (postava → nitě) se dopočítávají, nikam se neduplikují.
-Nit může mít i `factions: ['[[Název frakce]]']` – frakce pak na svém detailu zobrazí související nitě.
-
-### Frakce (factions)
-
-Frakce je organizovaná síla ve světě – stát, cech, kult, gang, klan, tajná společnost… Záložka 🏴 v postranním
-panelu (vedle nití) ukazuje aktivní frakce s postojem k družině (rychle měnitelný v seznamu), vůdcem, nadřazenou frakcí
-a počtem otevřených nití; neaktivní/rozpuštěné/zničené jsou sbalené. Filtry podle typu, stavu a postoje.
-Typ `group` (👥 Volná skupina / parta) je odlehčená varianta pro neformální partu („Markovi kamarádi“): formulář
-nabízí jen název, obrázek, členy, popis a tajemství; vůdce, hierarchie, cíle a vztahy se skrývají a ukládají prázdné.
-
-```yaml
----
-id: faction-1700000000000
-title: Pražská Camarilla
-type: political            # political | military | religious | criminal | commercial | clan | secret | supernatural | group | other
-status: active             # active | dormant | disbanded | destroyed | unknown
-stance: tense              # postoj k družině: allied | friendly | neutral | tense | hostile | unknown
-leader: '[[Kníže Pražský]]'        # existující postava, nebo null
-parentFaction: '[[Camarilla]]'     # nadřazená frakce, nebo null (podfrakce se dopočítávají)
-goals:                     # obecné záměry organizace (prosté texty, v pořadí)
-  - Udržet Maškarádu
-characters:                # důležité postavy
-  - '[[Marek Novák]]'
-relations:                 # vztahy k jiným frakcím – uložené jen u frakce, kde vznikly
-  - faction: '[[Anarchové]]'
-    stance: hostile
-    note: Boj o vliv nad městem.
-emblem: portraits/factions/Pražská Camarilla.png
----
-
-Veřejný markdown popis – co frakce je, kde působí, jakou má roli.
-
-<!-- secrets -->
-
-Tajemství: pravda kampaně, kterou družina nemusí znát (do budoucna dostupné jen AI vypravěči).
-```
-
-Druhá strana vztahu ho vidí jako „příchozí“ (jen pro čtení, s odkazem na zdrojovou frakci) – jeden vztah = jeden
-záznam. Nadřazená frakce nesmí být frakce sama ani vytvořit cyklus (400). Přejmenování/smazání postavy se propíše do
-`leader`/`characters`, přejmenování/smazání frakce do `parentFaction`, `relations` ostatních frakcí a `factions` nití.
-
-### Lokace (locations)
-
-Lokace je fyzické místo ve světě – kontinent, region, ostrov, město, čtvrť, budova, dungeon, divočina, památka… Záložka 📍
-v postranním panelu bez filtru zobrazuje lokace jako strom (odsazení podle hloubky), s filtrem plochý seznam; hledat lze
-podle názvu, filtrovat podle typu a stavu, stav se mění přímo v seznamu. Detail ukazuje breadcrumb od kořene
-(`Severní kontinent → Laern → Starý přístav`), nadřazenou lokaci, podřízené lokace (s tlačítkem „Podřízená lokace“) a
-dopočítané vazby: scény, questy, nitě, frakce a lore, které na lokaci odkazují. Vazby vlastní druhá strana
-(`locations: ['[[Laern]]']` u nitě/questu/frakce, `location: '[[Laern]]'` u scény) – lokace sama drží jen rodiče.
+Místo je fyzické místo ve světě (město, čtvrť, budova…); scéna se k němu může vázat. Postranní panel má jedinou
+záložku 📍 Místa: strom podle nadřazeného místa, hledání podle názvu. Místo má jen název, nadřazené místo, obrázek
+a **stav** – víceřádkový text o tom, jak to tam teď vypadá; čtou ho generátory modulů (Tah vypravěče, Začátek scény,
+Náhodná tabulka). Typ, stav ze seznamu, popis a tajemství místa byly v úklidu 9. 12. 2026 zrušeny (popis se převedl do
+stavu, tajemství do poznámek entity). Dějové nitě, frakce, questy a lore byly odstraněny úplně.
 
 ```yaml
 ---
 id: location-1700000000000
 title: Laern
-type: city                 # continent | region | island | city | town | village | district | building | dungeon | wilderness | landmark | other
-status: visited            # unknown (postavy ji ještě neobjevily) | known | visited | abandoned | destroyed
-parentLocation: '[[Severní kontinent]]'   # nadřazená lokace, nebo null (podřízené se dopočítávají)
+parentLocation: '[[Severní kontinent]]'   # nadřazené místo, nebo null (podřízená se dopočítávají)
 image: portraits/locations/Laern.png
 ---
 
-Veřejný markdown popis – jak místo vypadá, kdo tam žije.
-
-<!-- secrets -->
-
-Tajemství místa, které postavy nemusí znát.
+Stav místa – jak to tam teď vypadá.
 ```
 
-Nadřazená lokace nesmí být lokace sama ani vytvořit cyklus (400). Přejmenování/smazání lokace se propíše do
-`parentLocation` ostatních lokací, `locations` nití, questů, frakcí a lore i `location` scén.
-
-### Lore
-
-Lore je encyklopedie světa – historie, legenda, náboženství, kultura, magie, kosmologie, politika, událost, proroctví.
-Není to úkol ani hrozba, ale informace. Záložka 📖 hledá v názvu i obsahu, filtruje podle typu, znalosti a pravdivosti;
-obě osy se mění přímo v seznamu. Dvě nezávislé osy: `knowledge` (co o tom postavy vědí: unknown | rumored | known)
-a `truth` (je to skutečně pravda: unknown | confirmed | partial | debunked) – legenda může být `known` + `debunked`.
-
-```yaml
----
-id: lore-1700000000000
-title: Velký požár Laernu
-type: history              # history | legend | religion | culture | magic | cosmology | politics | event | prophecy | other
-truth: confirmed           # unknown | confirmed | partial | debunked (záměrně ne true/false – YAML by četl boolean)
-knowledge: rumored         # unknown | rumored | known
-characters: []
-locations:
-  - '[[Laern]]'
-factions:
-  - '[[Přístavní cech]]'
-quests: []
-threads:
-  - '[[Pohřešovaní lidé]]'
----
-
-Obsah tak, jak je znám ve světě.
-
-<!-- secrets -->
-
-Skutečná pravda – co se opravdu stalo.
-```
-
-Vazby vlastní záznam lore; postava, lokace, frakce, quest i nit na svém detailu zobrazí související lore
-(dopočítané). Přejmenování/smazání kterékoli z těchto entit se do lore propíše automaticky.
+Nadřazené místo nesmí být místo samo ani vytvořit cyklus (400). Přejmenování / smazání místa se propíše do
+`parentLocation` ostatních míst i do `location` scén.
 
 ## API (výběr)
 
@@ -332,18 +199,17 @@ GET/POST      /api/games
 GET/PATCH/DEL /api/games/:game
 PUT           /api/games/:game/setup
 POST/PUT/DEL  /api/games/:game/characters[/:id]
-POST/PUT/DEL  /api/games/:game/narrators[/:id]   ({ name, description?, image? })
-GET/POST/PUT/DEL /api/games/:game/threads[/:id]  ({ title, type, status?, horizon?, certainty?, revealCondition?, clock?, characters?, scene?, factions?, description? })
-GET/POST/PUT/DEL /api/games/:game/factions[/:id] ({ title, type, status?, stance?, leader?, parentFaction?, goals?, characters?, relations?, emblem?, description?, secrets?, locations? })
-GET/POST/PUT/DEL /api/games/:game/locations[/:id] ({ title, type, status?, parentLocation?, image?, description?, secrets? })
-GET/POST/PUT/DEL /api/games/:game/lore[/:id]     ({ title, type, truth?, knowledge?, characters?, locations?, factions?, quests?, threads?, content?, secrets? })
-GET/POST/PUT/DEL /api/games/:game/sessions[/:id] ({ startedAt, durationSeconds, fun (0–10 po 0,5), description? }) – herní sezení v sessions.md
-POST          /api/games/:game/assets            (multipart: kind portrait|narrator|faction|location|background|scene, ownerName?, file)
+PUT           /api/games/:game/narrator          ({ description?, image? } – jediný vypravěč kampaně; jméno = narratorName v nastavení)
+GET/POST/PUT/DEL /api/games/:game/locations[/:id] ({ title, parentLocation?, image?, state? } – state = stav místa, čte ho AI)
+GET/POST/PUT/DEL /api/games/:game/notes[/:id]    (poznámkové listy; obsah GET/PUT …/notes/:id/doc)
+GET/POST/PUT/DEL /api/games/:game/sessions[/:id] ({ startedAt, durationSeconds, fun (0–10 po 0,5), description? }) – herní sezení
+POST          /api/games/:game/assets            (multipart: kind portrait|narrator|location|background|scene|illustration|texture, ownerName?, file)
 POST          /api/games/:game/assets/from-url   ({ kind, url, ownerName? })
-GET/POST      /api/games/:game/scenes            (POST: { title, description?, image?, characters?, location?, ai?, aiCharacters? })
-GET/PUT/PATCH/DEL /api/games/:game/scenes/:scene (PUT = záznamy, PATCH = název/popis/shrnutí/obrázek/postavy/lokace/AI nastavení)
-POST          /api/games/:game/scenes/:scene/ai  ({ prompt? } – jednorázový pokyn hráče; AI vypravěč navrhne pokračování; → AiSuggestion)
-POST          /api/games/:game/scenes/:scene/summary (AI shrnutí děje scény, nic neukládá; → { summary, raw })
+GET/POST      /api/games/:game/scenes            (POST: { title, description?, image?, characters?, location?, aiCharacters?, aiPrompt?, … })
+GET/PUT/PATCH/DEL /api/games/:game/scenes/:scene (PUT = záznamy, PATCH = název/popis/shrnutí/obrázek/postavy/místo/zadání pro AI)
+POST          /api/games/:game/scenes/:scene/summary (AI shrnutí děje scény, nic neukládá; → { summary, title, raw })
+…             /api/games/:game/modules/…         (stav, data a routy modulů – docs/ARCHITECTURE_MODULES.md)
+GET           /api/games/:game/generation/runs[/:runId] (běhy generování se stopou – docs/ARCHITECTURE_AI_GENERATION.md §6.4)
 GET           /api/games/:game/events            (SSE – změny souborů hry provedené mimo aplikaci)
 POST          /api/games/:game/backup            ({ targetPath } – zip celé složky hry; → { path, bytes })
 GET/PUT       /api/vault                         (aktuální složka s hrami; PUT { path, create? } ji přepne)
@@ -358,6 +224,6 @@ GET           /vault/<Hra>/<cesta>                (statické soubory z aktuáln�
 
 ## Další kroky (plán)
 
-- AI vypravěč: streamování odpovědi, přepínání modelů (`ModelRouter`, mature flag), strukturované návrhy změn nití/questů
-- Automatické návrhy dějových nití z AI shrnutí scén; automatika hodin
+- Graf entit a dějové linky, kontext pro generátory z grafu – [`docs/ARCHITECTURE_ENTITY_GRAPH.md`](docs/ARCHITECTURE_ENTITY_GRAPH.md),
+  zadání `docs/TASK_GRAPH_2_CORE.md` a `docs/TASK_GRAPH_3_MODULES.md`
 - Cloudový `StorageProvider` (databáze/S3) a účty uživatelů

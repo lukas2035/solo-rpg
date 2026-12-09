@@ -151,8 +151,8 @@ export interface CampaignActions {
   notify(message: string, kind?: 'info' | 'error'): void
   /**
    * Vloží text od AI do aktuální scény jako přijatý hráčem (docs/ARCHITECTURE_AI_GENERATION.md §8.2): hraná scéna
-   * = repliky na konec scény, próza = text na pozici kurzoru (bez kurzoru na konec). Nejde‑li to (scéna bez
-   * vypravěče, neznámá postava, repliky v próze), promise se zamítne s hláškou pro hráče.
+   * = repliky na konec scény, próza = text na pozici kurzoru (bez kurzoru na konec). Nejde‑li to (neznámá
+   * postava, repliky v próze), promise se zamítne s hláškou pro hráče.
    */
   insertIntoScene(content: SceneInsert): Promise<SceneInsertResult>
   /**

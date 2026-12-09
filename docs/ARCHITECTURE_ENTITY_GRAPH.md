@@ -179,7 +179,8 @@ uvnitř API grafu, ne modul – události modulů dostávají předponu `module.
 
 ## 4. Co z jádra zmizí
 
-Samostatný úklidový krok **před** stavbou grafu.
+Samostatný úklidový krok **před** stavbou grafu. **Hotovo 9. 12. 2026** (`docs/TASK_GRAPH_1_CLEANUP.md`, commity
+„Úklid 1/5“ až „Úklid 5/5“); místa zatím zůstala ve zjednodušené podobě (název, nadřazené místo, obrázek, stav).
 
 - **Staré entity:** typy a schémata ve `packages/shared`, metody `StorageProvider` (`list/create/update/delete`
   pro nitě, frakce, questy, lore), routy v `routes/games.ts`, FE panely a dialogy (`ThreadsPanel`, `ThreadModal`,
@@ -469,7 +470,8 @@ vůbec.
 
 ## 9. Postup
 
-1. **Úklid** (§4): odstranění `experimental-narrator`, vestavěného vypravěče a starých entit. Před tím záloha.
+1. ~~**Úklid** (§4): odstranění `experimental-narrator`, vestavěného vypravěče a starých entit. Před tím záloha.~~
+   **Hotovo 9. 12. 2026.**
 2. **Graf v jádru** (§3, §7): druhy, stav, vazby, linka u scény, prohlížeč, záznam změn.
 3. **Modul `graph-update`** (§6) – aby se graf začal plnit při hraní.
 4. **Modul `context-graph`** (§5) + náhled kontextu před generováním (`context-preview`, už ve výhledu).

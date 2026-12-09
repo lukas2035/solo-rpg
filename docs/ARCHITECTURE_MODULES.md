@@ -16,12 +16,11 @@ Stav: **návrh, nic z toho ještě není v kódu.** Ověřeno je jen to, co je v
 |---|---|
 | Forma modulu | **Složka v repu** `modules/<id>/`, kompilovaná s aplikací. Žádné pluginy načítané za běhu. (Rozhodl Lukáš.) |
 | Zapnutí / vypnutí | Příznak **per kampaň** (`games.modules`). Kód je přítomen vždy; vypnutý modul se nikde neprojeví. Lze kdykoli zapnout, vypnout a znovu zapnout – data modulu při vypnutí zůstávají. |
-| Jak modul rozšiřuje aplikaci | Jen přes **pevně dané, typované rozšiřující body**: sloty v UI, panely v levém okně modulů, hooky v pipeline AI vypravěče, vlastní API routy, vlastní data, vlastní použití AI. Jádro o konkrétním modulu nic neví. |
+| Jak modul rozšiřuje aplikaci | Jen přes **pevně dané, typované rozšiřující body**: sloty v UI, panely v levém okně modulů, hooky životního cyklu, vlastní API routy, vlastní data, vlastní použití AI, generátory a sestavovač kontextu (`docs/ARCHITECTURE_AI_GENERATION.md`). Jádro o konkrétním modulu nic neví. |
 | Data modulu | Tabulka `module_data` (JSONB, Zod, verze + migrace) – data na úrovni kampaně i „přilepená“ k libovolné entitě (postava, scéna…). Jádro si do svých `fields` modulová data **nikdy** nepřidává. |
 | Přístup k datům kampaně | Modul má na serveru celý `StorageProvider`, na klientu snímek kampaně (`useCampaign()`). Moduly jsou vlastní, důvěryhodný kód – žádný sandbox. |
 | AI | Modul deklaruje vlastní „použití AI“; v dialogu Nastavení AI (🧠) se mu přiřadí některá z AI kampaně. |
-| Pokročilý AI vypravěč | Z jádra **celý pryč** (Režie/Director, puls, brief, události **i** automatický kontext kampaně a výběr kontextových scén) → modul `experimental-narrator` „Experimentální AI vypravěč“. Jádro umí jen dnešní **základní** režim. (Rozhodl Lukáš.) |
-| Stávající data pokročilého režimu | **Zahodit**, nepřevádět. Všechny scény přejdou na základní režim, modul je všude vypnutý. (Rozhodl Lukáš.) |
+| AI vypravěč | Jádro **žádného AI vypravěče nemá**. Pokročilý vypravěč (Režie/Director, puls, kontext kampaně) se 5. 12. 2026 přestěhoval do modulu `experimental-narrator`; ten i vestavěný základní vypravěč 🤖 byly 9. 12. 2026 odstraněny (úklid, `docs/TASK_GRAPH_1_CLEANUP.md`). Tah vypravěče dělá modul `narrator-turn` (generátor, `docs/ARCHITECTURE_AI_GENERATION.md` §9.3). |
 
 ---
 
@@ -60,7 +59,7 @@ Stav: **návrh, nic z toho ještě není v kódu.** Ověřeno je jen to, co je v
 - **SDK** – balíček `packages/module-sdk` (`@solo-rpg/module-sdk`). Jen **kontrakty** (typy, `defineXxxModule`,
   React hooky bez implementace hostu) a malá sada sdílených UI prvků. Jediné, co smí modul z „aplikace“ importovat.
 - **Host** – implementace kontraktu v jádru: `solo-rpg-be/src/moduleHost/` a `solo-rpg-fe/src/moduleHost/`.
-- **Rozšiřující bod** – místo, kde jádro dá modulům slovo: *slot* (UI), *panel*, *hook* (pipeline), *routy*, *data*,
+- **Rozšiřující bod** – místo, kde jádro dá modulům slovo: *slot* (UI), *panel*, *hook* (životní cyklus), *routy*, *data*,
   *použití AI*, *nastavení*, *generátor* a *sestavovač kontextu* (oba v `docs/ARCHITECTURE_AI_GENERATION.md`).
 - **Generátor** – úzká AI úloha modulu spouštěná hráčem z nabídky ✨ ve scéně (vlastní dialog, společný běh
   generování se stopou, vložení výsledku do scény). **Sestavovač kontextu** – modul, který generátorům dodává
@@ -87,7 +86,7 @@ packages/
   module-sdk/                  @solo-rpg/module-sdk
     src/
       index.ts                 izomorfní část: ModuleManifest, defineManifest, ModuleDataSpec, stav modulů (Zod), id slotů
-      server.ts                ServerModule, ModuleServerContext, NarratorHooks, StorageProvider (interface) + chybové třídy
+      server.ts                ServerModule, ModuleServerContext, generování a skrytá paměť, StorageProvider (interface) + chybové třídy
       client.tsx               ClientModule, sloty a jejich props, hooky (useCampaign, useModule, …), ModuleSlot
       ui/                      sdílené UI prvky: FloatingWindow, NestedDialog, ChipGroup, inputClass, ToolbarButton, InputBar…
 modules/                       workspace @solo-rpg/modules (jeden package.json pro všechny moduly)
@@ -95,7 +94,7 @@ modules/                       workspace @solo-rpg/modules (jeden package.json p
   manifests.ts                 export const MODULE_MANIFESTS = [...]            ← agregace (izomorfní)
   server.ts                    export const SERVER_MODULES = [...]              ← agregace pro BE
   client.ts                    export const CLIENT_MODULES = [...]              ← agregace pro FE
-  experimental-narrator/
+  <id>/                        např. narrator-turn, scene-opening, random-table, entry-voice, dnd-5-5
     manifest.ts                id, název, popis, nastavení, data, použití AI (bez Reactu a bez Node API)
     shared/                    Zod schémata a typy modulu (DTO pro jeho API, tvar jeho dat)
     server/index.ts            defineServerModule({...}) + služby, routy, prompty, tabulky
@@ -276,7 +275,7 @@ index  (game_id, module_id, key)
 
 - **Data kampaně:** `entity_id = null` (stav dungeonu, tabulky Mythicu, seznam chaos faktoru…).
 - **Rozšíření entity:** `entity_id` = postava / scéna / cokoli (D&D: `key = 'sheet'` u postavy → `{ level, xp }`;
-  experimentální vypravěč: `key = 'scene'` u scény → zda je pro scénu aktivní + stav Režie).
+  Tah vypravěče: `key = 'turn'` u scény → repliky napsané tahem).
 - **Kolekce:** `key = '<kolekce>/<id>'`, výpis podle prefixu. Vlastní druhy entit v tabulce `entities` moduly
   v první verzi nemají (viz §11).
 - Čtení **vždy** přes specifikaci z manifestu: migrace `schema_version → version`, pak Zod. Data, která neprojdou,
@@ -316,8 +315,8 @@ API (znovu načte i po `campaign.reloaded` a po zápisu téže cesty jinde v mod
 
 ### 5.4 Ostatní úložiště
 - **Log událostí:** modul zapisuje do existující tabulky `events` přes `ctx.events.append/list`; host mu vynutí prefix
-  druhu `module.<id>.` (např. `module.experimental-narrator.beat.accepted`).
-- **Statická data modulu** (tabulky Režie, tabulky Mythicu): soubory ve složce modulu (`server/tables/*.json`).
+  druhu `module.<id>.` (např. `module.mythic.chaos.changed`).
+- **Statická data modulu** (např. tabulky Mythicu): soubory ve složce modulu (`server/tables/*.json`).
 - **Uživatelská data mimo kampaň** (JSON s nestvůrami z Monster Manualu – Lukášův soubor, ne součást repa):
   `DATA_DIR/modules/<id>/`; cestu modul dostane jako `ctx.dataDir`. Leží vedle `data/assets`, takže ji pokryje stejná záloha.
 - **Obrázky:** přes stávající assety jádra (`AssetStore`), modul si drží jen `ImageRef`.
@@ -339,8 +338,6 @@ export interface ServerModule {
   setup?(ctx: ModuleServerContext): void | Promise<void>
   /** Vlastní routy; `app` je zapouzdřená instance s prefixem `/api/games/:game/modules/<id>` */
   routes?(app: FastifyInstance, ctx: ModuleServerContext): void
-  /** Hooky do pipeline AI vypravěče hraných scén (§6.3) */
-  narrator?: NarratorHooks
   /** Sestavovač kontextu pro generátory – jen u modulů s `manifest.contextBuilder` (docs/ARCHITECTURE_AI_GENERATION.md §5) */
   contextBuilder?: ContextBuilder
   lifecycle?: {
@@ -365,7 +362,7 @@ export const defineServerModule = (module: ServerModule) => module
 export interface ModuleServerContext {
   moduleId: string
   log: FastifyBaseLogger
-  /** Celé úložiště kampaně – čtení i zápis všeho, co umí jádro (postavy, scény, repliky, nitě, questy, …) */
+  /** Celé úložiště kampaně – čtení i zápis všeho, co umí jádro (postavy, scény, repliky, místa, poznámkové listy, …) */
   storage: StorageProvider
   /** Vlastní data modulu (§5.3) */
   data: ModuleDataStore
@@ -394,7 +391,7 @@ export interface ModuleServerContext {
   přesunou do SDK (`@solo-rpg/module-sdk/server`); původní soubory v BE je jen re‑exportují, takže se v jádru nemění
   žádný import. Důvod: modul je potřebuje typově a nesmí importovat z `solo-rpg-be`.
 - **Pravidlo zápisu:** modul smí přes `storage` měnit data jádra tak, jak by to udělal hráč v UI (vytvořit postavu,
-  připsat repliku, založit quest). Vlastní stav si ukládá **jen** do `ctx.data` / `ctx.events`.
+  připsat repliku, upravit scénu). Vlastní stav si ukládá **jen** do `ctx.data` / `ctx.events`.
 - **Routy:** host je registruje jako Fastify plugin s prefixem a `preHandler`em, který ověří existenci kampaně a
   `enabled` (jinak `409 { error: 'Modul „…“ není v této kampani zapnutý.' }`). Chyby jdou stávajícím `sendError`.
   Parametr `:game` je dostupný v `request.params`.
@@ -542,17 +539,17 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
 | Slot | Kde | Props | K čemu |
 |---|---|---|---|
 | `campaign.toolbar` | `CharacterBar` – pás tlačítek kampaně | – (`Record<never, never>`) | rychlá akce modulu v pásu kampaně (např. otevření jeho panelu) |
-| `scene.inputToolbar` | `InputArea` – horní řádek u psaní hrané scény, vlevo (jen když je otevřená scéna) | `{ sceneId }` | akce nad aktuální scénou (🎬 Režie, Tah vypravěče, 🔊 Hromadně); tlačítka s textem stylem `inputBarButtonClass` |
+| `scene.inputToolbar` | `InputArea` – horní řádek u psaní hrané scény, vlevo (jen když je otevřená scéna) | `{ sceneId }` | akce nad aktuální scénou (Tah vypravěče, 🔊 Hromadně); tlačítka s textem stylem `inputBarButtonClass` |
 | `scene.inputOptions` | `InputArea` – horní řádek u psaní hrané scény, vpravo před ikonkami jádra | `{ sceneId }` | přepínače a ikonky modulu (▶️ značky namluvených replik); přepínač přes `InputBarToggle` |
-| `scene.dock` | `StoryEditor` – nad vstupem hrané scény, kde je dnes `DirectorPanel` | `{ sceneId }` | panel modulu ukotvený ke scéně |
+| `scene.dock` | `StoryEditor` – nad vstupem hrané scény | `{ sceneId }` | panel modulu ukotvený ke scéně (hromadné namlouvání u `entry-voice`) |
 | `scene.entryActions` | `StoryPanel` – u každé repliky hrané scény, vpravo nahoře na textu vedle 🤖 AI; vidět jen u repliky rozkliknuté k editaci, aby tlačítka nerušila čtení (ne u změn pozadí); klik na akci editaci neukončí | `{ sceneId, entryId }` | akce modulu nad jednou replikou (🔁 Přegenerovat u `narrator-turn`, 🔊 Namluvit u `entry-voice`) |
 | `scene.entryBadges` | `StoryPanel` – u každé repliky hrané scény, vpravo nahoře na textu (za akcemi a 🤖 AI); vidět pořád (ne u změn pozadí); klik na značku repliku nerozklikne ani neukončí editaci | `{ sceneId, entryId }` | malá trvalá značka stavu repliky (▶️ namluveno u `entry-voice`) – drobná, ať neruší čtení |
 | `scene.proseToolbar` | `ProseEditor` – lišta editoru prózy scény, vpravo před stavem uložení (jen próza scén, ne poznámkový list) | `{ sceneId }` | akce a přepínače modulu nad prózou (🔊 Namlouvání u `entry-voice`); tlačítka stylem `inputBarButtonClass` |
 | `scene.proseDock` | `StoryEditor` – pod stránkou prózy scény | `{ sceneId }` | panel modulu ukotvený k próze (obdoba `scene.dock`); okraje si panel dává sám |
 | `scene.proseBlockBadges` | `ProseEditor` – u každého textového bloku prózy s id a textem (§8.4 Id bloků prózy), v pravém okraji stránky u začátku bloku, mimo editovatelný text; vidět pořád | `{ sceneId, blockId }` | malá trvalá značka stavu bloku (▶️ namluveno u `entry-voice`) – drobná, okraj stránky je úzký |
-| `scene.form` | `SceneModal` – formulář scény | `{ sceneId \| null }` + `form` | pole modulu u scény (výběr kontextových scén) |
+| `scene.form` | `SceneModal` – formulář scény | `{ sceneId \| null }` + `form` | pole modulu u scény (dnes ho žádný modul nepoužívá) |
 | `entity.form` | formuláře entit – dnes `CharacterModal` otevřený z editoru (ne rychlé založení postavy z výběru) | `{ kind, entityId \| null }` + `form` | rozšíření parametrů entity (D&D: úroveň, XP) |
-| `sidePanel.tab` *(zatím nevloženo)* | `SidePanel` – záložky Nitě / Frakce / … | – | vlastní záložka modulu |
+| `sidePanel.tab` *(zatím nevloženo)* | `SidePanel` – vedle záložky Místa | – | vlastní záložka modulu |
 
 - Tlačítka: SDK dodá `ToolbarButton` (ikona, title, aktivní stav, tečka „něco čeká“) ve stylu stávajících tlačítek, aby
   moduly vypadaly jako aplikace. Styl = Tailwind + CSS proměnné aplikace (`var(--accent)`). Pro horní řádek u psaní
@@ -563,9 +560,10 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
   jádro po úspěšném uložení entity zavolá všechny zaregistrované funkce s id uložené entity (funguje i pro novou
   entitu, která před uložením id nemá). Zrušení formuláře = nic se neuloží. Selže‑li uložení sekce modulu, entita
     jádra zůstane uložená a editor ukáže hlášku s chybou.
-- V první fázi se do jádra vloží jen sloty, které potřebuje `experimental-narrator` (`scene.inputToolbar`, `scene.dock`,
-  `scene.aiSettings`, `scene.form`) a `campaign.toolbar` + levé okno modulů s panely (§8.4). `entity.form` přibyl
-  s modulem D&D 5.5; `sidePanel.tab` je navržený a přidá se s prvním modulem, který ho použije.
+- Sloty přibývaly s moduly, které je potřebovaly (první fáze: `scene.inputToolbar`, `scene.dock`, `scene.form`,
+  `campaign.toolbar` + levé okno modulů s panely, §8.4; `entity.form` s modulem D&D 5.5; ostatní s `narrator-turn`
+  a `entry-voice`). Slot `scene.aiSettings` (dialog vestavěného vypravěče) zmizel s ním v úklidu
+  (`docs/TASK_GRAPH_1_CLEANUP.md`). `sidePanel.tab` je navržený a přidá se s prvním modulem, který ho použije.
 
 ### 8.4 Panely modulů, události, akce prázdného Enteru
 - **Panely a levé okno modulů.** Modul nabídne jeden nebo více **panelů** (`ClientModule.panels`) – větší pracovní
@@ -590,7 +588,7 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
   `campaign.reloaded`, `scene.entriesWritten { sceneId, entryIds, change: 'added' | 'edited', by: 'player' | 'ai' |
   'import' }` (do hrané scény přibyly repliky nebo se změnil jejich text, ohlásí se po uložení; `ai` =
   `insertIntoScene` / `updateSceneEntry` z modulu, korekce 🩹; změny pozadí se nehlásí –
-  odebírá ho např. automatické namlouvání `entry-voice`). Dnešní `refreshDirector(...)` rozesetý po `StoryEditoru` se tím změní na odběr v modulu.
+  odebírá ho např. automatické namlouvání `entry-voice`).
 - **Odeslání prázdného políčka (Enter):** modul může přes `useEmptySubmitAction(fn)` zaregistrovat
   `(request: { sceneId: string }) => void | Promise<void>` – co se stane, když hráč v hrané scéně odešle prázdné
   políčko pro psaní (typicky „pokračuj ve scéně“). Jádro (`InputArea` → `StoryEditor`) zavolá akci prvního zapnutého
@@ -639,7 +637,7 @@ modulů a tlačítkem „Nastavení modulů…“, které otevře tento dialog n
 - Dialog se zavírá Esc a klikem mimo jako ostatní dialogy aplikace.
 
 ### 8.6 Když modul potřebuje místo, které ještě neexistuje (závazný postup)
-Časem přijde modul, který bude chtít něco zobrazit tam, kde žádný slot není (nový řádek v dialogu frakce, odznak
+Časem přijde modul, který bude chtít něco zobrazit tam, kde žádný slot není (nový řádek v dialogu místa, odznak
 u portrétu, položka v kontextovém menu repliky…). **Zakázané řešení:** vložit komponentu modulu, jeho import nebo
 podmínku `if (modul zapnutý)` přímo do souboru jádra. **Správný postup – vždy dva oddělené kroky:**
 
@@ -667,7 +665,8 @@ většinu samostatných nástrojů a nový slot nepotřebuje.
 - Shodu hlídá `scripts/check-module-boundaries.mjs`: každé jméno ze `SlotId` musí být v tabulce §8.3 a naopak
   (u navržených, ještě nevložených slotů je v tabulce poznámka „zatím nevloženo“). Stejně tak selže, když soubor
   jádra importuje cokoli z `modules/<id>/`.
-- Totéž pro hooky: seznam v §6.3 odpovídá rozhraním v `packages/module-sdk/src/server.ts`.
+- Hooky (§6.3) skript nekontroluje (jediné jsou `lifecycle`); popis v §6.3 drž ručně ve shodě se `ServerModule`
+  v `packages/module-sdk/src/server.ts`.
 
 ---
 
@@ -687,7 +686,7 @@ Modul (Director, puls, výběr kontextových scén, hooky vypravěče) byl odstr
 | D&D 5.5: stavba encounteru z JSONu nestvůr | panel modulu v levém okně (`panels`), případně víc panelů (encounter, družina…); nestvůry z `ctx.dataDir` přes routu modulu; rozpracované encountery jako kolekce `encounters`; úrovně družiny z `data.sheet` (`byEntity`). |
 | Generátor místností dungeonu přes AI | panel s formulářem („nový dungeon“, popis, zadání místnosti); stav dungeonu a místnosti v datech kampaně modulu; routa modulu poskládá prompt z `ctx.storage` (scéna, shrnutí, postavy) a vlastních dat, zavolá `ctx.ai.chat(game, 'rooms', …)`. |
 | Narativní generátor scén | generátor (`manifest.generators` + dialog v `ClientModule.generators`), běh přes `ctx.generation.run`; výsledek vloží do scény hráč přes `actions.insertIntoScene` (docs/ARCHITECTURE_AI_GENERATION.md). |
-| Mythic GME 2e | data kampaně (chaos faktor, seznamy), statické tabulky v modulu, panel s hody; volitelně hook `beforeGenerate` (sekce `direction` s výsledkem věštby). |
+| Mythic GME 2e | data kampaně (chaos faktor, seznamy), statické tabulky v modulu, panel s hody; výklad věštby do scény jako generátor (`ctx.generation.run`, výsledek do skryté paměti scény, aby ho znaly i další generátory). |
 | Dva moduly nad stejnými pravidly | `requires` + import `shared/` druhého modulu (např. generátor encounterů vyžaduje `dnd-5-5`). |
 
 ---
@@ -695,12 +694,13 @@ Modul (Director, puls, výběr kontextových scén, hooky vypravěče) byl odstr
 ## 11. Co záměrně (zatím) není
 
 - **Vlastní druhy entit modulů** v tabulce `entities` (s vazbami `links` a místem v grafu kampaně). Kolekce v
-  `module_data` pro začátek stačí; až bude modul potřebovat entitu, na kterou se odkazují scény či questy, navrhne se
+  `module_data` pro začátek stačí; až bude modul potřebovat entitu, na kterou se odkazují scény, navrhne se
   registrace `kind` z manifestu.
 - ~~**Vkládání textu do scény z modulu**~~ – hotovo jinak, než bylo plánováno: `actions.insertIntoScene(content)` na
   klientu vloží text, který hráč v dialogu generátoru přijal (docs/ARCHITECTURE_AI_GENERATION.md §8.2).
   `ctx.narrator.propose` ani `actions.insertProse` nebudou.
-- **Hooky mimo vypravěče hraných scén** (próza, shrnutí, korekce, export hry do Markdownu).
+- **Serverové hooky mimo životní cyklus** (shrnutí scény, próza, korekce, export hry do Markdownu) – přidají se obecně
+  podle §8.6, až je modul bude potřebovat.
 - **Export modulových dat do Obsidianu** a import zpět.
 - **Globální data per uživatel v DB** (mimo kampaň) – zatím jen soubory v `DATA_DIR/modules/<id>/`.
 - **Sandbox, oprávnění, cizí moduly.** Moduly jsou vlastní kód. Kdyby někdy přišel SaaS s moduly třetích stran, je to
