@@ -1,5 +1,6 @@
 import { defineClientModule } from '@solo-rpg/module-sdk/client'
 import { manifest } from '../manifest.js'
+import { CharacterVoiceSection } from './CharacterVoiceSection.js'
 import { EntryActions, EntryBadges, VoiceDock, VoiceOptions, VoiceToolbar } from './slots.js'
 import { VoiceProvider } from './VoiceProvider.js'
 
@@ -12,6 +13,7 @@ const entryVoiceClient = defineClientModule({
     'scene.dock': VoiceDock,
     'scene.entryActions': EntryActions,
     'scene.entryBadges': EntryBadges,
+    'entity.form': CharacterVoiceSection,
   },
 })
 

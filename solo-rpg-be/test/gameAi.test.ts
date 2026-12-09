@@ -16,9 +16,10 @@ describe('výchozí nastavení AI kampaně', () => {
       { id: 'uncensored', name: 'Necenzurovaná AI', uncensored: true, provider: 'venice', model: 'deepseek-v4-1-flash-1017-uncensored' },
       { id: 'restricted', name: 'AI s restrikcemi', uncensored: false, provider: 'openrouter', model: 'openai/gpt-6.2-sol' },
       { id: 'image-prompt', name: 'AI pro prompty obrázků', uncensored: false, provider: 'openrouter', model: 'openai/gpt-6-luna' },
-      { id: 'speech', name: 'Hlasová AI', kind: 'speech', uncensored: false, provider: 'elevenlabs', model: 'eleven_v4', voice: { id: 'cgSgspJ2msm6clMCkdW9', name: 'Jessica - Playful, Bright, Warm' } },
+      { id: 'speech', name: 'Ženská hlasová AI', kind: 'speech', uncensored: false, provider: 'elevenlabs', model: 'eleven_v4', voice: { id: 'cgSgspJ2msm6clMCkdW9', name: 'Jessica - Playful, Bright, Warm' } },
+      { id: 'speech-male', name: 'Mužská hlasová AI', kind: 'speech', uncensored: false, provider: 'elevenlabs', model: 'eleven_v4', voice: { id: 'iP95p4xoKVk53GoZ742B', name: 'Chris - Charming, Down-to-Earth' } },
     ])
-    expect(ai.seededAis).toEqual(['speech'])
+    expect(ai.seededAis).toEqual(['speech', 'speech-male'])
     expect(ai.usage).toEqual({ narrator: 'uncensored', summary: 'restricted', 'summary-adult': 'uncensored', prose: 'uncensored', correction: 'restricted', 'image-prompt': 'image-prompt' })
     expect(ai.correctionEnabled).toBe(false)
     expect(GameAiConfigSchema.safeParse(ai).success).toBe(true)
@@ -74,30 +75,47 @@ describe('validateGameAiConfig', () => {
     const { 'image-prompt': _added, ...oldUsage } = base().usage
     const old = { ...base(), ais: base().ais.filter(a => a.id !== 'image-prompt'), usage: oldUsage }
     const upgraded = GameAiConfigSchema.parse(upgradeGameAiConfig(old))
-    expect(upgraded.ais.map(a => a.id)).toEqual(['uncensored', 'restricted', 'speech', 'image-prompt'])
+    expect(upgraded.ais.map(a => a.id)).toEqual(['uncensored', 'restricted', 'speech', 'speech-male', 'image-prompt'])
     expect(upgraded.usage['image-prompt']).toBe('image-prompt')
     expect(validateGameAiConfig(upgraded)).toBeNull()
 
     const own = { ...old, ais: [...old.ais, { id: 'mine', name: 'AI pro prompty obrázků', uncensored: false, provider: 'mistral' as const, model: 'm' }] }
     const reused = GameAiConfigSchema.parse(upgradeGameAiConfig(own))
-    expect(reused.ais).toHaveLength(4)
+    expect(reused.ais).toHaveLength(5)
     expect(reused.usage['image-prompt']).toBe('mine')
   })
 
-  it('uložené nastavení z doby před výchozí hlasovou AI: doplní ji jednou, smazaná se nevrátí', () => {
-    const { seededAis: _flag, ...old } = { ...base(), ais: base().ais.filter(a => a.id !== 'speech') }
+  it('uložené nastavení z doby před výchozími hlasovými AI: doplní je jednou, smazaná se nevrátí', () => {
+    const { seededAis: _flag, ...old } = { ...base(), ais: base().ais.filter(a => a.provider !== 'elevenlabs') }
     const upgraded = GameAiConfigSchema.parse(upgradeGameAiConfig(old))
-    expect(upgraded.ais.at(-1)).toMatchObject({ id: 'speech', kind: 'speech', provider: 'elevenlabs', model: 'eleven_v4', voice: { id: 'cgSgspJ2msm6clMCkdW9' } })
-    expect(upgraded.seededAis).toEqual(['speech'])
+    expect(upgraded.ais.slice(-2)).toMatchObject([
+      { id: 'speech', name: 'Ženská hlasová AI', kind: 'speech', provider: 'elevenlabs', model: 'eleven_v4', voice: { id: 'cgSgspJ2msm6clMCkdW9' } },
+      { id: 'speech-male', name: 'Mužská hlasová AI', kind: 'speech', provider: 'elevenlabs', model: 'eleven_v4', voice: { id: 'iP95p4xoKVk53GoZ742B' } },
+    ])
+    expect(upgraded.seededAis).toEqual(['speech', 'speech-male'])
     expect(validateGameAiConfig(upgraded)).toBeNull()
     // Hráč ji smazal → zůstane smazaná
     const deleted = { ...upgraded, ais: upgraded.ais.filter(a => a.id !== 'speech') }
     expect(upgradeGameAiConfig(deleted)).toBe(deleted)
     // AI se stejným jménem už má → nepřidá druhou, jen si poznamená, že doplnění proběhlo
-    const own = { ...old, ais: [...old.ais, { id: 'mine', name: 'hlasová ai', kind: 'speech' as const, uncensored: true, provider: 'elevenlabs' as const, model: 'm', voice: { id: 'v', name: 'Eva' } }] }
+    const own = { ...old, ais: [...old.ais, { id: 'mine', name: 'mužská hlasová ai', kind: 'speech' as const, uncensored: true, provider: 'elevenlabs' as const, model: 'm', voice: { id: 'v', name: 'Petr' } }] }
     const kept = GameAiConfigSchema.parse(upgradeGameAiConfig(own))
-    expect(kept.ais.filter(a => a.provider === 'elevenlabs').map(a => a.id)).toEqual(['mine'])
-    expect(kept.seededAis).toEqual(['speech'])
+    expect(kept.ais.filter(a => a.provider === 'elevenlabs').map(a => a.id)).toEqual(['mine', 'speech'])
+    expect(kept.seededAis).toEqual(['speech', 'speech-male'])
+  })
+
+  it('kampaň s dřívější výchozí „Hlasovou AI“: přejmenuje ji na ženskou a jednou doplní mužskou', () => {
+    const female = { ...base().ais.find(a => a.id === 'speech')!, name: 'Hlasová AI' }
+    const old = { ...base(), ais: [...base().ais.filter(a => a.provider !== 'elevenlabs'), female], seededAis: ['speech'] }
+    const upgraded = GameAiConfigSchema.parse(upgradeGameAiConfig(old))
+    expect(upgraded.ais.filter(a => a.provider === 'elevenlabs').map(a => [a.id, a.name])).toEqual([
+      ['speech', 'Ženská hlasová AI'],
+      ['speech-male', 'Mužská hlasová AI'],
+    ])
+    expect(upgraded.seededAis).toEqual(['speech', 'speech-male'])
+    // Jméno, které hráč změnil, zůstane
+    const custom = { ...upgraded, ais: upgraded.ais.map(a => (a.id === 'speech' ? { ...a, name: 'Vypravěčka' } : a)) }
+    expect(upgradeGameAiConfig(custom)).toBe(custom)
   })
 
   it('uložené nastavení z doby výběru kontextových scén v jádru: použití `context` zahodí', () => {

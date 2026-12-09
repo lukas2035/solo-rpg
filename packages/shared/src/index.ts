@@ -1581,7 +1581,7 @@ export const GameAiConfigSchema = z.object({
   generationBrief: z.string().max(20000).default(''),
   /**
    * Výchozí AI, které kampaň už jednou dostala (`upgradeGameAiConfig`) – hráčem smazaná se znovu nedoplní.
-   * Dnes jen `speech` (výchozí hlasová AI).
+   * Dnes `speech` (ženská hlasová AI) a `speech-male` (mužská hlasová AI).
    */
   seededAis: z.array(z.string().min(1).max(64)).max(50).default([]),
 })
@@ -1591,14 +1591,17 @@ const DEFAULT_UNCENSORED_AI_ID = 'uncensored'
 const DEFAULT_RESTRICTED_AI_ID = 'restricted'
 const DEFAULT_IMAGE_PROMPT_AI_ID = 'image-prompt'
 const DEFAULT_SPEECH_AI_ID = 'speech'
+const DEFAULT_MALE_SPEECH_AI_ID = 'speech-male'
+/** Jméno, které měla výchozí (ženská) hlasová AI dřív – nepřejmenovaná se přejmenuje (`upgradeGameAiConfig`) */
+const OLD_SPEECH_AI_NAME = 'Hlasová AI'
 
 /** Výchozí AI pro přípravu promptů obrázků – levnější model, stačí na krátký anglický prompt */
 const defaultImagePromptAi = (): GameAi => ({ id: DEFAULT_IMAGE_PROMPT_AI_ID, name: 'AI pro prompty obrázků', uncensored: false, provider: 'openrouter', model: 'openai/gpt-6-luna' })
 
-/** Výchozí hlasová AI: ElevenLabs v4 (nejnovější model), výchozí hlas ElevenLabs „Jessica“ */
+/** Výchozí ženská hlasová AI: ElevenLabs v4 (nejnovější model), hlas ElevenLabs „Jessica“ */
 const defaultSpeechAi = (): GameAi => ({
   id: DEFAULT_SPEECH_AI_ID,
-  name: 'Hlasová AI',
+  name: 'Ženská hlasová AI',
   kind: 'speech',
   uncensored: false,
   provider: 'elevenlabs',
@@ -1606,10 +1609,24 @@ const defaultSpeechAi = (): GameAi => ({
   voice: { id: 'cgSgspJ2msm6clMCkdW9', name: 'Jessica - Playful, Bright, Warm' },
 })
 
+/** Výchozí mužská hlasová AI: ElevenLabs v4, hlas ElevenLabs „Chris“ */
+const defaultMaleSpeechAi = (): GameAi => ({
+  id: DEFAULT_MALE_SPEECH_AI_ID,
+  name: 'Mužská hlasová AI',
+  kind: 'speech',
+  uncensored: false,
+  provider: 'elevenlabs',
+  model: 'eleven_v4',
+  voice: { id: 'iP95p4xoKVk53GoZ742B', name: 'Chris - Charming, Down-to-Earth' },
+})
+
+/** Výchozí AI, které se do uložené kampaně doplní jednou (podle `seededAis`) */
+const SEEDED_AIS: ReadonlyArray<() => GameAi> = [defaultSpeechAi, defaultMaleSpeechAi]
+
 /**
  * Výchozí nastavení AI nové kampaně (a kampaně, která ještě žádné AI nemá): necenzurovaná AI pro psaní příběhu
  * a shrnutí scén s obsahem pro dospělé, AI s restrikcemi pro shrnutí běžných scén a korekci (do budoucna i překlad),
- * AI pro prompty obrázků a hlasová AI.
+ * AI pro prompty obrázků a ženská a mužská hlasová AI.
  */
 export function defaultGameAiConfig(): GameAiConfig {
   return {
@@ -1618,6 +1635,7 @@ export function defaultGameAiConfig(): GameAiConfig {
       { id: DEFAULT_RESTRICTED_AI_ID, name: 'AI s restrikcemi', uncensored: false, provider: 'openrouter', model: 'openai/gpt-6.2-sol' },
       defaultImagePromptAi(),
       defaultSpeechAi(),
+      defaultMaleSpeechAi(),
     ],
     usage: {
       narrator: DEFAULT_UNCENSORED_AI_ID,
@@ -1631,7 +1649,7 @@ export function defaultGameAiConfig(): GameAiConfig {
     correctionEnabled: false,
     contextBuilder: null,
     generationBrief: '',
-    seededAis: [DEFAULT_SPEECH_AI_ID],
+    seededAis: SEEDED_AIS.map(ai => ai().id),
   }
 }
 
@@ -1648,8 +1666,9 @@ const findSameAi = (ais: unknown[], target: GameAi): { id?: unknown } | undefine
  * - `image-prompt` dostane nově přidanou výchozí „AI pro prompty obrázků“ (když už AI s tím id nebo jménem existuje,
  *   použije se ta; když je seznam AI plný, převezme ho AI korekce);
  * - zruší se zaniklé použití `context` (výběr kontextových scén je dnes použitím modulu);
- * - jednou (podle `seededAis`) doplní výchozí hlasovou AI, pokud AI se stejným id nebo jménem ještě nemá a seznam
- *   není plný – když ji hráč smaže, už se nevrátí.
+ * - jednou (podle `seededAis`) doplní výchozí hlasové AI (ženskou a mužskou), pokud AI se stejným id nebo jménem ještě
+ *   nemá a seznam není plný – když ji hráč smaže, už se nevrátí;
+ * - výchozí hlasovou AI se starým jménem „Hlasová AI“ přejmenuje na „Ženská hlasová AI“ (jméno, které hráč změnil, nechá).
  * Jiný než očekávaný tvar vrací beze změny.
  */
 export function upgradeGameAiConfig(raw: unknown): unknown {
@@ -1671,14 +1690,25 @@ export function upgradeGameAiConfig(raw: unknown): unknown {
       added['image-prompt'] = imageAi.id
     } else if (current.correction !== undefined) added['image-prompt'] = current.correction
   }
-  const seeded = Array.isArray(seededAis) ? seededAis : []
-  const seedSpeech = !seeded.includes(DEFAULT_SPEECH_AI_ID)
-  if (seedSpeech) {
-    const speechAi = defaultSpeechAi()
-    if (!findSameAi(nextAis, speechAi) && nextAis.length < 30) nextAis = [...nextAis, speechAi]
+  const renamed = nextAis.some(a => {
+    const ai = a as { id?: unknown; name?: unknown } | null
+    return ai?.id === DEFAULT_SPEECH_AI_ID && ai.name === OLD_SPEECH_AI_NAME
+  })
+  if (renamed) {
+    nextAis = nextAis.map(a => ((a as { id?: unknown }).id === DEFAULT_SPEECH_AI_ID ? { ...(a as object), name: defaultSpeechAi().name } : a))
   }
-  if (Object.keys(added).length === 0 && !removed && !seedSpeech) return raw
-  return { ...raw, ais: nextAis, usage: { ...current, ...added }, ...(seedSpeech ? { seededAis: [...seeded, DEFAULT_SPEECH_AI_ID] } : {}) }
+  const seeded = Array.isArray(seededAis) ? seededAis : []
+  const toSeed = SEEDED_AIS.map(create => create()).filter(ai => !seeded.includes(ai.id))
+  for (const ai of toSeed) {
+    if (!findSameAi(nextAis, ai) && nextAis.length < 30) nextAis = [...nextAis, ai]
+  }
+  if (Object.keys(added).length === 0 && !removed && !renamed && toSeed.length === 0) return raw
+  return {
+    ...raw,
+    ais: nextAis,
+    usage: { ...current, ...added },
+    ...(toSeed.length ? { seededAis: [...seeded, ...toSeed.map(ai => ai.id)] } : {}),
+  }
 }
 
 /** Kontrola vazeb, které schéma nepohlídá; vrací hlášku pro uživatele, nebo null = v pořádku */

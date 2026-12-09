@@ -683,6 +683,11 @@ export default function StoryEditor() {
     return saving
   }
 
+  /** Ohlásí modulům uložené repliky scény, která byla aktuální při volání (`scene.entriesWritten`) */
+  const emitEntriesWritten = (entryIds: string[], change: 'added' | 'edited', by: 'player' | 'ai') => {
+    if (currentSceneId && entryIds.length) moduleRuntime.emit('scene.entriesWritten', { sceneId: currentSceneId, entryIds, change, by })
+  }
+
   // „+“ v pásu postav: výběr postav aktuální scény (odtud jde vytvořit i nová); bez scény rovnou nová postava
   const handleAddCharacter = () => {
     if (currentScene) setCharacterPickerOpen(true)
@@ -871,6 +876,9 @@ export default function StoryEditor() {
     setStoryEntries(prev => [...prev, ...resolved.entries])
     setScenes(prev => prev.map(s => (s.id === sceneId ? { ...s, summaryStale: true, entryCount: s.entryCount + result.entries.length } : s)))
     setAiSuggestion(result.suggestion)
+    if (resolved.entries.length) {
+      moduleRuntime.emit('scene.entriesWritten', { sceneId, entryIds: resolved.entries.map(e => e.id), change: 'added', by: 'ai' })
+    }
     if (!result.suggestion) {
       moduleRuntime.emit('suggestion.resolved', { sceneId, suggestionId, outcome: 'accepted' })
     }
@@ -966,6 +974,9 @@ export default function StoryEditor() {
     setScenes(prev => prev.map(s => (s.id === sceneId
       ? { ...s, summaryStale: true, entryCount: s.entryCount + result.entries.length, characters: [...s.characters, ...result.addedCharacters.filter(n => !s.characters.includes(n))] }
       : s)))
+    if (resolved.entries.length) {
+      moduleRuntime.emit('scene.entriesWritten', { sceneId, entryIds: resolved.entries.map(e => e.id), change: 'added', by: 'import' })
+    }
     return result
   }
 
@@ -988,7 +999,7 @@ export default function StoryEditor() {
     const newEntries = [...storyEntries, newEntry]
     setStoryEntries(newEntries)
     // AI se už nespouští automaticky – hráč ji volá tlačítkem 🤖 vedle vypravěče (`handleGenerateAi`)
-    persistStory(newEntries)
+    void persistStory(newEntries).then(() => emitEntriesWritten([newEntry.id], 'added', 'player'))
   }
 
   /** Hlídače generování z modulů (`useNarratorGuard`); false = AI nepsat */
@@ -1034,11 +1045,13 @@ export default function StoryEditor() {
   }
 
   const handleEntryEdit = (entryId: string, newText: string) => {
+    const before = storyEntries.find(entry => entry.id === entryId)
     const newEntries = storyEntries.map(entry =>
       entry.id === entryId ? { ...entry, text: newText } : entry
     )
     setStoryEntries(newEntries)
-    persistStory(newEntries)
+    const saving = persistStory(newEntries)
+    if (before && before.text !== newText) void saving.then(() => emitEntriesWritten([entryId], 'edited', 'player'))
   }
 
   /** Ruční korekce hrané scény (🩹): korektor opraví repliky a opravy se rovnou uloží; výsledek hlásí pruh nad vstupem */
@@ -1075,6 +1088,7 @@ export default function StoryEditor() {
       if (changed > 0) {
         setStoryEntries(next)
         await persistStory(next)
+        emitEntriesWritten(next.filter(e => fixes.get(e.id)?.corrected === e.text).map(e => e.id), 'edited', 'ai')
       }
       const failed = result.failed > 0 ? ` ${result.failed} ${result.failed === 1 ? 'replika se nepodařila' : result.failed < 5 ? 'repliky se nepodařily' : 'replik se nepodařilo'} opravit: ${result.errors.join(' · ')}` : ''
       setSceneCorrection({
@@ -1798,6 +1812,7 @@ export default function StoryEditor() {
     const next = [...storyEntriesRef.current, ...newEntries]
     setStoryEntries(next)
     await persistStory(next)
+    emitEntriesWritten(newEntries.map(e => e.id), 'added', 'ai')
     return { entryIds: newEntries.map(e => e.id) }
   }
 
@@ -1813,6 +1828,7 @@ export default function StoryEditor() {
     )
     setStoryEntries(next)
     await persistStory(next)
+    emitEntriesWritten([entryId], 'edited', 'ai')
   }
 
   /** Prázdný Enter v hrané scéně bez AI vypravěče: akce prvního zapnutého modulu, který ji má; false = žádná */

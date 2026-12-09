@@ -1,5 +1,5 @@
 import { NotFoundError, ValidationError, type ModuleServerContext } from '@solo-rpg/module-sdk/server'
-import { MAX_SPEECH_CHARS, speechText, textHash, VOICE_USAGE, type SceneVoices, type VoiceRecording } from '../shared/index.js'
+import { MAX_SPEECH_CHARS, speechText, textHash, VOICE_USAGE, type CharacterVoice, type SceneVoices, type SpeechAiOption, type VoiceRecording } from '../shared/index.js'
 
 const itemKey = (entryId: string) => `voices/${entryId}`
 
@@ -36,13 +36,26 @@ export class VoiceService {
     if (text.length > MAX_SPEECH_CHARS) throw new ValidationError(`Replika je na namluvení moc dlouhá (${text.length} znaků, nejvýš ${MAX_SPEECH_CHARS}).`)
 
     const scene = (await this.ctx.storage.listScenes(game)).find(s => s.id === sceneId)
-    const speech = await this.ctx.ai.speech(game, VOICE_USAGE, text, { scene: scene?.title })
+    const ai = entry.characterName ? await this.characterVoice(game, entry.characterName) : undefined
+    const speech = await this.ctx.ai.speech(game, VOICE_USAGE, text, { scene: scene?.title, ai })
     const ref = await this.ctx.files.save(game, { filename: `${entryId}.mp3`, mimeType: speech.contentType, data: speech.audio })
     const previous = await this.ctx.data.get<VoiceRecording>(game, itemKey(entryId), sceneId)
     const recording: VoiceRecording = { ref, textHash: textHash(entry.text), createdAt: Date.now() }
     await this.ctx.data.set(game, itemKey(entryId), recording, sceneId)
     if (previous && previous.ref !== ref) await this.ctx.files.delete(game, previous.ref)
     return recording
+  }
+
+  /** Hlasové AI kampaně pro výběr hlasu postavy */
+  speechAis(game: string): Promise<SpeechAiOption[]> {
+    return this.ctx.ai.speechAis(game)
+  }
+
+  /** Hlasová AI zvolená u postavy (podle jména z repliky); undefined = výchozí hlas modulu */
+  private async characterVoice(game: string, characterName: string): Promise<string | undefined> {
+    const character = (await this.ctx.storage.getGame(game))?.setup.characters.find(c => c.name === characterName)
+    if (!character) return undefined
+    return (await this.ctx.data.get<CharacterVoice>(game, 'characterVoice', character.id))?.ai
   }
 
   /** Před smazáním scény: smaže soubory jejích nahrávek (záznamy v datech zmizí se scénou) */

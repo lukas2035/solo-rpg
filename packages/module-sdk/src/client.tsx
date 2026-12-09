@@ -180,6 +180,12 @@ export interface CampaignEvents {
   'scene.saved': { sceneId: string }
   /** Kampaň se znovu načetla z BE */
   'campaign.reloaded': Record<string, never>
+  /**
+   * Do hrané scény přibyly repliky nebo se změnil jejich text – ohlásí se až po uložení. `by`: kdo text napsal
+   * (`player` = hráč psaním nebo úpravou, `ai` = AI vypravěč jádra, generátor modulu nebo korektor, `import` = import
+   * přepisu). Změny pozadí a pokyny pro AI se nehlásí.
+   */
+  'scene.entriesWritten': { sceneId: string; entryIds: string[]; change: 'added' | 'edited'; by: 'player' | 'ai' | 'import' }
 }
 export type CampaignEventName = keyof CampaignEvents
 
@@ -204,8 +210,6 @@ export interface EntryPicker {
   onPick(entryId: string): void
   /** Tooltip repliky, která vybrat nejde */
   disabledHint?: string
-  /** Replika, kterou jádro při změně posune do viditelné části scény (např. právě přehrávaná); null = žádná */
-  focus?: string | null
 }
 
 /** Akce pro odeslání prázdného políčka hrané scény (`useEmptySubmitAction`); chybu (i zamítnutou promise) ohlásí jádro */
@@ -232,6 +236,8 @@ export interface ModuleHostBridge {
   addEmptySubmitAction(moduleId: string, action: EmptySubmitAction): () => void
   /** Zapne (null = vypne) režim výběru replik modulu; zapnutý může být jen jeden – poslední vyhrává */
   setEntryPicker(moduleId: string, picker: EntryPicker | null): void
+  /** Zvýrazní repliku hrané scény za modul (null = nic); každý modul má nejvýš jednu */
+  setEntryHighlight(moduleId: string, entryId: string | null): void
 }
 
 export interface ModuleScope {
@@ -461,6 +467,19 @@ export function useEntryPicker(picker: EntryPicker | null): void {
     bridge.setEntryPicker(id, picker)
     return () => bridge.setEntryPicker(id, null)
   }, [bridge, id, picker])
+}
+
+/**
+ * Zvýraznění repliky hrané scény (§8.4), např. právě přehrávané: jádro ji orámuje a při změně posune do viditelné
+ * části scény (ne během editace repliky). Na klik ani editaci nemá vliv. `null` nebo odpojení komponenty ho zruší.
+ */
+export function useEntryHighlight(entryId: string | null): void {
+  const bridge = useBridge()
+  const { id } = useScope()
+  useEffect(() => {
+    bridge.setEntryHighlight(id, entryId)
+    return () => bridge.setEntryHighlight(id, null)
+  }, [bridge, id, entryId])
 }
 
 /** Uloží data sekce modulu, až jádro uloží formulář (sloty `scene.form`, `scene.aiSettings`, `entity.form`) */

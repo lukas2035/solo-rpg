@@ -10,14 +10,14 @@ export function EntryActions({ sceneId, entryId }: SlotProps['scene.entryActions
   const voice = useVoice()
   if (voice.sceneId !== sceneId) return null
   const recording = voice.recording(entryId)
-  const busy = voice.narrating === entryId
+  const busy = voice.narrating.has(entryId)
   return (
     <>
       {recording && !voice.settings.showBadges && <PlayButton entryId={entryId} assetRef={recording.ref} className={actionClass} />}
       <button
         type="button"
         onClick={() => void voice.narrate(entryId)}
-        disabled={voice.narrating !== null}
+        disabled={busy}
         title={recording ? 'Namluvit repliku znovu hlasovou AI (stará nahrávka se nahradí)' : 'Namluvit repliku hlasovou AI – nahrávka se uloží k replice'}
         className={`${actionClass} ${busy ? 'animate-pulse' : ''}`}
       >
@@ -32,7 +32,7 @@ export function EntryBadges({ sceneId, entryId }: SlotProps['scene.entryBadges']
   const voice = useVoice()
   if (voice.sceneId !== sceneId || !voice.settings.showBadges) return null
   const recording = voice.recording(entryId)
-  if (!recording && voice.narrating !== entryId) return null
+  if (!recording && !voice.narrating.has(entryId)) return null
   if (!recording) return <span className="px-1 rounded-md border border-[var(--accent)]/40 bg-black/80 text-[10px] leading-4 animate-pulse select-none">🔊</span>
   const stale = voice.isStale(entryId)
   return (
@@ -50,9 +50,20 @@ function PlayButton({ entryId, assetRef, className, compact, stale }: { entryId:
   const voice = useVoice()
   const url = useAssetUrl(assetRef)
   const playing = voice.playing === entryId
-  const title = `${playing ? 'Zastavit nahrávku' : 'Přehrát namluvenou repliku'}${stale ? ' – text se od namluvení změnil, nahrávka je ze starší verze' : ''}`
+  const title = `${playing ? 'Zastavit nahrávku' : 'Přehrát namluvenou repliku'} (pravým tlačítkem: přehrávat od ní dál až do konce scény)${stale ? ' – text se od namluvení změnil, nahrávka je ze starší verze' : ''}`
   return (
-    <button type="button" disabled={!url} onClick={() => voice.toggle(entryId)} title={title} className={className}>
+    <button
+      type="button"
+      disabled={!url}
+      onClick={() => voice.toggle(entryId)}
+      onContextMenu={e => {
+        e.preventDefault()
+        e.stopPropagation()
+        voice.playFrom(entryId)
+      }}
+      title={title}
+      className={className}
+    >
       {playing ? '⏹' : '▶️'}{compact ? '' : playing ? ' Zastavit' : ' Přehrát'}{stale ? ' ⚠️' : ''}
     </button>
   )
@@ -68,7 +79,9 @@ export function VoiceToolbar({ sceneId }: SlotProps['scene.inputToolbar']) {
   const voice = useVoice()
   if (voice.sceneId !== sceneId) return null
   const bulkOpen = !!voice.bulk
-  const listenOpen = !!voice.listen
+  const listenOpen = voice.listenOpen
+  // Přehrávání běží i se zavřeným panelem – tlačítko to ukazuje
+  const listening = !!voice.listen.entry
   return (
     <>
       <button
@@ -82,26 +95,49 @@ export function VoiceToolbar({ sceneId }: SlotProps['scene.inputToolbar']) {
       <button
         type="button"
         onClick={() => (listenOpen ? voice.closeListen() : voice.openListen())}
-        title="Přehrávání scény: klikni na namluvenou repliku a nahrávky se přehrají jedna po druhé až do konce scény"
-        className={`${inputBarButtonClass} ${listenOpen ? 'bg-[var(--accent)]/20' : ''}`}
+        title={listenOpen ? 'Skrýt panel přehrávání (přehrávání běží dál)' : 'Přehrávání scény: ukázat panel přehrávání'}
+        className={`${inputBarButtonClass} ${listenOpen || listening ? 'bg-[var(--accent)]/20' : ''}`}
       >
-        🎧 Přehrávat
+        🎧 {listening ? (voice.listen.paused ? 'Pozastaveno' : 'Hraje…') : 'Přehrávat'}
       </button>
     </>
   )
 }
 
-/** Slot `scene.inputOptions`: zaškrtávátko „ukazovat značky namluvených replik“ – platí pro celou kampaň */
+/**
+ * Slot `scene.inputOptions`: automatické namlouvání nových replik od AI a od hráče a zaškrtávátko „ukazovat značky
+ * namluvených replik“ – vše platí pro celou kampaň
+ */
 export function VoiceOptions({ sceneId }: SlotProps['scene.inputOptions']) {
   const voice = useVoice()
   if (voice.sceneId !== sceneId) return null
   return (
-    <InputBarToggle
-      icon="▶️"
-      title="Ukazovat u namluvených replik značku ▶️ (platí pro celou kampaň)"
-      checked={voice.settings.showBadges}
-      onChange={checked => void voice.setShowBadges(checked)}
-    />
+    <>
+      <InputBarToggle
+        icon="🔊🤖"
+        title="Automaticky namlouvat nové texty od AI (Tah vypravěče, AI pokračuje, přegenerování repliky, která už nahrávku měla) – platí pro celou kampaň"
+        checked={voice.settings.autoAi}
+        onChange={checked => void voice.setAutoOption('autoAi', checked)}
+      />
+      <InputBarToggle
+        icon="🔊✍️"
+        title="Automaticky namlouvat nové texty, které napíšeš ty (úpravy textu ne) – platí pro celou kampaň"
+        checked={voice.settings.autoPlayer}
+        onChange={checked => void voice.setAutoOption('autoPlayer', checked)}
+      />
+      <InputBarToggle
+        icon="🎧"
+        title="Automaticky namluvené repliky hned přehrát – postupně v pořadí, v jakém se odeslaly (čeká se vždy na tu dřívější)"
+        checked={voice.settings.autoPlay}
+        onChange={checked => void voice.setAutoOption('autoPlay', checked)}
+      />
+      <InputBarToggle
+        icon="▶️"
+        title="Ukazovat u namluvených replik značku ▶️ (platí pro celou kampaň)"
+        checked={voice.settings.showBadges}
+        onChange={checked => void voice.setShowBadges(checked)}
+      />
+    </>
   )
 }
 
@@ -110,44 +146,46 @@ export function VoiceDock({ sceneId }: SlotProps['scene.dock']) {
   const voice = useVoice()
   if (voice.sceneId !== sceneId) return null
   if (voice.bulk) return <BulkPanel />
-  if (voice.listen) return <ListenPanel />
+  if (voice.listenOpen) return <ListenPanel />
   return null
 }
 
 /** Přehrávání scény – ovládání, pozice a opakování */
 function ListenPanel() {
   const voice = useVoice()
-  const listen = voice.listen!
+  const listen = voice.listen
   const total = voice.playable.length
   const position = listen.entry ? voice.playable.indexOf(listen.entry) + 1 : 0
-  const status = !total
-    ? 'Scéna zatím nemá žádné namluvené repliky.'
-    : listen.entry
-      ? `${listen.paused ? 'Pozastaveno' : 'Hraje'} ${position} / ${total}`
-      : `Namluvených replik: ${total}`
+  const status = listen.entry
+    ? listen.waiting
+      ? `${listen.paused ? 'Pozastaveno – ' : ''}čeká na namluvení repliky…`
+      : `${listen.paused ? 'Pozastaveno' : 'Hraje'} ${position} / ${total}`
+    : total
+      ? `Namluvených replik: ${total}`
+      : 'Scéna zatím nemá žádné namluvené repliky.'
   return (
     <div className="flex flex-col gap-2 px-4 py-3 rounded-lg border border-[var(--accent)]/60 bg-black/85 text-sm">
       <div className="flex items-center gap-3 flex-wrap">
         <span className="font-bold text-[var(--accent)]">🎧 Přehrávání scény</span>
         <span className="opacity-80">{status}</span>
-        <button type="button" onClick={voice.closeListen} title="Zastavit přehrávání a zavřít panel" className={`${panelButtonClass} ml-auto`}>
+        <button type="button" onClick={voice.closeListen} title="Skrýt panel – přehrávání běží dál (zastaví ho ⏹ Stop)" className={`${panelButtonClass} ml-auto`}>
           ✕ Zavřít
         </button>
       </div>
       <div className="flex items-center gap-2 flex-wrap">
-        <button type="button" onClick={() => voice.skip(-1)} disabled={position <= 1} title="Předchozí namluvená replika" className={panelButtonClass}>
+        <button type="button" onClick={() => voice.skip(-1)} disabled={!listen.entry} title="Předchozí namluvená replika" className={panelButtonClass}>
           ⏮
         </button>
         <button
           type="button"
           onClick={voice.togglePause}
-          disabled={!total}
+          disabled={!total && !listen.entry}
           title={!listen.entry ? 'Přehrát od první namluvené repliky scény' : listen.paused ? 'Pokračovat' : 'Pozastavit'}
           className={primaryButtonClass}
         >
           {!listen.entry ? '▶️ Od začátku' : listen.paused ? '▶️ Pokračovat' : '⏸ Pauza'}
         </button>
-        <button type="button" onClick={() => voice.skip(1)} disabled={!listen.entry || position >= total} title="Další namluvená replika" className={panelButtonClass}>
+        <button type="button" onClick={() => voice.skip(1)} disabled={!listen.entry} title="Další namluvená replika" className={panelButtonClass}>
           ⏭
         </button>
         <button type="button" onClick={voice.stopListen} disabled={!listen.entry} title="Zastavit přehrávání" className={panelButtonClass}>
@@ -160,7 +198,8 @@ function ListenPanel() {
       </div>
       <div className="text-xs opacity-70">
         Klikni na namluvenou repliku – přehraje se ona a po ní všechny další namluvené až do konce scény. Repliky bez nahrávky
-        (ztlumené) se přeskočí.
+        (ztlumené) se přeskočí, na repliku, která se právě namlouvá, se počká. Panel jde skrýt, přehrávání poběží dál a klik
+        na text zase otevře editaci. Stejně funguje pravé tlačítko na ▶️ u repliky.
       </div>
     </div>
   )

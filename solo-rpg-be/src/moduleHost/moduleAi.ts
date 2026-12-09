@@ -1,3 +1,4 @@
+import { aiKindOf } from '@solo-rpg/shared'
 import { moduleAiPurpose, moduleAiUsageId, type ModuleAiUsage, type ModuleManifest } from '@solo-rpg/module-sdk'
 import type { ModuleAi } from '@solo-rpg/module-sdk/server'
 import type { Config } from '../config.js'
@@ -39,7 +40,7 @@ export function createModuleAi(manifest: ModuleManifest, storage: StorageProvide
     },
     async speech(game, usage, text, options = {}) {
       const def = usageOf(usage, 'speech')
-      const ai = requireModuleSpeechAi(config, await storage.getGameAi(game), moduleAiUsageId(manifest.id, def.key))
+      const ai = requireModuleSpeechAi(config, await storage.getGameAi(game), moduleAiUsageId(manifest.id, def.key), options.ai)
       const result = await synthesizeSpeech(ai.provider, {
         apiKey: ai.apiKey,
         model: ai.model,
@@ -48,6 +49,10 @@ export function createModuleAi(manifest: ModuleManifest, storage: StorageProvide
         meta: { purpose: moduleAiPurpose(manifest.id, def.key), game, scene: options.scene },
       })
       return { audio: result.audio, contentType: result.contentType }
+    },
+    async speechAis(game) {
+      const aiConfig = await storage.getGameAi(game)
+      return aiConfig.ais.flatMap(ai => (aiKindOf(ai) === 'speech' && ai.voice ? [{ id: ai.id, name: ai.name, voice: ai.voice.name }] : []))
     },
   }
 }

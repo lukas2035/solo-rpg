@@ -61,9 +61,10 @@ export interface ResolvedSpeechAi extends ResolvedAi {
  * AI pro hlasové použití modulu: přiřazená hlasová AI, jinak první hlasová AI kampaně. Kampaň bez hlasové AI nebo
  * AI bez klíče providera → AiError 503 s hláškou pro hráče.
  */
-export function requireModuleSpeechAi(config: Config, aiConfig: GameAiConfig, usageId: string): ResolvedSpeechAi {
+export function requireModuleSpeechAi(config: Config, aiConfig: GameAiConfig, usageId: string, preferredAiId?: string): ResolvedSpeechAi {
   const speechAis = aiConfig.ais.filter(a => aiKindOf(a) === 'speech' && a.voice)
-  const ai = speechAis.find(a => a.id === aiConfig.moduleUsage[usageId]) ?? speechAis[0]
+  const ai = (preferredAiId ? speechAis.find(a => a.id === preferredAiId) : undefined)
+    ?? speechAis.find(a => a.id === aiConfig.moduleUsage[usageId]) ?? speechAis[0]
   if (!ai?.voice) throw new AiError(503, 'Kampaň nemá žádnou hlasovou AI. Přidej ji v dialogu „Nastavení AI“ (🧠) v záložce AI.')
   const resolved: ResolvedAi = { name: ai.name, provider: ai.provider, model: ai.model, apiKey: config.ai.providers[ai.provider].apiKey }
   if (!resolved.apiKey) throw new AiError(503, missingKeyMessage(resolved))

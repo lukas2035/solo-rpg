@@ -472,12 +472,19 @@ export interface ModuleAi {
   chat(game: string, usage: string, messages: ChatMessage[], options?: { maxTokens?: number; temperature?: number; scene?: string }): Promise<string>
   /** Varianta s převodem odpovědi – když `process` vyhodí, odpověď se uloží do historie jako nepoužitelná (jako `chatCompletionWith`) */
   chatWith<T>(game: string, usage: string, messages: ChatMessage[], process: (result: ChatResult) => T | Promise<T>, options?: …): Promise<T>
-  /** Namluví text hlasovou AI hlasového použití (`kind: 'speech'`); kampaň bez hlasové AI / bez klíče → AiError 503 */
-  speech(game: string, usage: string, text: string, options?: { scene?: string }): Promise<{ audio: Buffer; contentType: string }>
+  /**
+   * Namluví text hlasovou AI hlasového použití (`kind: 'speech'`); `options.ai` = konkrétní hlasová AI kampaně (např.
+   * hlas postavy), neexistující → přiřazení použití. Kampaň bez hlasové AI / bez klíče → AiError 503
+   */
+  speech(game: string, usage: string, text: string, options?: { scene?: string; ai?: string }): Promise<{ audio: Buffer; contentType: string }>
+  /** Hlasové AI kampaně s hlasem `{ id, name, voice }` – pro výběr hlasu v UI modulu */
+  speechAis(game: string): Promise<ModuleSpeechAiInfo[]>
 }
 ```
 
 - **Hlasová použití** (`kind: 'speech'`): přiřadit jde jen hlasovou AI, nepřiřazené = první hlasová AI kampaně.
+  Modul smí pro jedno namluvení zvolit jinou hlasovou AI kampaně (`options.ai`, nabídku dá `speechAis`) – tak
+  `entry-voice` čte repliky postavy hlasem zvoleným u postavy.
   Druh použití zná jen manifest, proto `validateGameAiConfig` druh u `moduleUsage` nehlídá – BE přiřazení AI jiného
   druhu bere jako nepřiřazené a dialog nabízí jen AI správného druhu. Generátory hlasové použití mít nesmějí.
 
@@ -566,6 +573,7 @@ Hooky pro komponenty modulu (implementaci dodá host přes context; SDK definuje
 | `useEmptySubmitAction(fn)` | registrace akce pro odeslání prázdného políčka hrané scény (§8.4) |
 | `useFormSubmit(form, fn)` | registrace uložení sekce modulu ve formulářovém slotu (§8.3) |
 | `useEntryPicker(picker \| null)` | režim výběru replik hrané scény – klik vybírá místo editace (§8.4) |
+| `useEntryHighlight(entryId \| null)` | zvýraznění repliky hrané scény (rámeček, posun scény na ni), klik a editace beze změny (§8.4) |
 
 **Vykreslování (implementace hostu):** komponenty modulu ve slotech a panelech se vykreslují portálem pod jedním
 kořenem modulu (`ModuleRoot` v `solo-rpg-fe/src/moduleHost/`) – uvnitř jeho `Provider`u a error boundary. Slot
@@ -624,7 +632,10 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
     si modul vykreslí sám (`NestedDialog` ze SDK) ze svého `Provider`u, slotu nebo panelu.
 - **Události editoru** (`useCampaignEvent`): `scene.changed` (přepnutí scény), `suggestion.created`,
   `suggestion.resolved` (návrh celý přijat nebo odmítnut), `scene.saved` (uloženo nastavení/formulář scény),
-  `campaign.reloaded`. Dnešní `refreshDirector(...)` rozesetý po `StoryEditoru` se tím změní na odběr v modulu.
+  `campaign.reloaded`, `scene.entriesWritten { sceneId, entryIds, change: 'added' | 'edited', by: 'player' | 'ai' |
+  'import' }` (do hrané scény přibyly repliky nebo se změnil jejich text, ohlásí se po uložení; `ai` = přijatý návrh AI
+  vypravěče, `insertIntoScene` / `updateSceneEntry` z modulu, korekce 🩹; změny pozadí ani pokyny pro AI se nehlásí –
+  odebírá ho např. automatické namlouvání `entry-voice`). Dnešní `refreshDirector(...)` rozesetý po `StoryEditoru` se tím změní na odběr v modulu.
 - **Hlídač generování:** modul může přes `useNarratorGuard(fn)` zaregistrovat funkci
   `(request: { sceneId: string; prompt?: string }) => boolean | Promise<boolean>`; `false` = generování se nespustí
   (modul místo toho např. otevře panel a vytvoří brief); hlídač, který vyhodí chybu, generování také zastaví a editor
@@ -637,14 +648,16 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
   který nějakou zaregistroval (pořadí registrace modulů); **(3)** jinak se nestane nic. Chybu akce (i zamítnutou
   promise) ukáže editor v pruhu hlášek. Bez modulů je chování beze změny.
 - **Režim výběru replik:** modul přes `useEntryPicker(picker)` přepne hranou scénu (`StoryPanel`) do výběru –
-  `picker = { state(entryId): 'selected' | 'selectable' | 'disabled'; onPick(entryId); disabledHint?; focus? }`. Dokud je
+  `picker = { state(entryId): 'selected' | 'selectable' | 'disabled'; onPick(entryId); disabledHint? }`. Dokud je
   zapnutý, klik na repliku příběhu **neotevře editaci**, ale zavolá `onPick` (u `disabled` nic); mazání pravým tlačítkem
   a změna mluvčího nejdou, rozepsaná editace se ukončí. Jádro repliky orámuje: vybraná = plný rámeček v barvě
   aplikace, jde vybrat = přerušovaný, nejde = ztlumená. Pokyny pro AI, změny pozadí a čekající návrh se nevybírají.
   Zapnutý je nejvýš jeden výběr (poslední vyhrává); `null` nebo odpojení komponenty ho vypne. Výběr si drží modul
   (typicky v `Provider`u) a ovládání ukáže ve slotu `scene.dock` (hromadné namlouvání a přehrávání u `entry-voice`).
-  `focus` = id repliky, kterou jádro při změně posune do viditelné části scény (není‑li už celá vidět) – např. právě
-  přehrávaná replika.
+- **Zvýraznění repliky:** `useEntryHighlight(entryId | null)` – jádro repliku orámuje (jako vybranou) a při změně ji
+  posune do viditelné části scény, není‑li celá vidět; během editace repliky se scéna neposouvá. Na klik ani editaci
+  nemá vliv (na rozdíl od režimu výběru). Každý modul má nejvýš jednu zvýrazněnou repliku; scéna se posune na
+  naposledy zvýrazněnou. Použití: právě přehrávaná replika u `entry-voice`.
 
 ### 8.5 Dialog „Moduly“
 Správa modulů má **vlastní tlačítko 🧩 v pásu kampaně** (`CharacterBar`, vedle ⚙️ a 🧠) a vlastní dialog

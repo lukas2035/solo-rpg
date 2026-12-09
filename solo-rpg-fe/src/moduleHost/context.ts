@@ -94,11 +94,24 @@ export interface ModuleHostInternal {
   generationVersion: number
   /** Zapnutý režim výběru replik některého modulu (`useEntryPicker`); null = běžné chování scény */
   entryPicker: EntryPicker | null
+  /** Repliky zvýrazněné moduly (`useEntryHighlight`); `focus` = naposledy zvýrazněná */
+  entryHighlight: EntryHighlight
 }
+
+export interface EntryHighlight {
+  ids: ReadonlySet<string>
+  focus: string | null
+}
+const NO_HIGHLIGHT: EntryHighlight = { ids: new Set(), focus: null }
 
 /** Režim výběru replik modulu (null = žádný / mimo editor kampaně) */
 export function useEntryPickerInternal(): EntryPicker | null {
   return useContext(ModuleHostInternalContext)?.entryPicker ?? null
+}
+
+/** Zvýrazněné repliky modulů (mimo editor kampaně žádné) */
+export function useEntryHighlightInternal(): EntryHighlight {
+  return useContext(ModuleHostInternalContext)?.entryHighlight ?? NO_HIGHLIGHT
 }
 
 /** Otevřený dialog generátoru */

@@ -138,10 +138,21 @@ export interface ModuleAi {
   /** Varianta s převodem odpovědi – když `process` vyhodí, odpověď se uloží do historie jako nepoužitelná (jako `chatCompletionWith`) */
   chatWith<T>(game: string, usage: string, messages: ChatMessage[], process: (result: ChatResult) => T | Promise<T>, options?: ModuleAiOptions): Promise<T>
   /**
-   * Namluví text hlasovou AI přiřazenou hlasovému použití `usage` (`kind: 'speech'`) jejím hlasem. Kampaň bez
-   * hlasové AI → AiError 503; chybí‑li klíč providera → AiError 503 jako u textu.
+   * Namluví text hlasovou AI přiřazenou hlasovému použití `usage` (`kind: 'speech'`) jejím hlasem. `options.ai` =
+   * id konkrétní hlasové AI kampaně (např. hlas zvolený u postavy); neexistující nebo jiná než hlasová AI → použije se
+   * přiřazení použití. Kampaň bez hlasové AI → AiError 503; chybí‑li klíč providera → AiError 503 jako u textu.
    */
-  speech(game: string, usage: string, text: string, options?: { scene?: string }): Promise<ModuleSpeech>
+  speech(game: string, usage: string, text: string, options?: { scene?: string; ai?: string }): Promise<ModuleSpeech>
+  /** Hlasové AI kampaně s vybraným hlasem (pro výběr hlasu v UI modulu), v pořadí nastavení AI */
+  speechAis(game: string): Promise<ModuleSpeechAiInfo[]>
+}
+
+/** Hlasová AI kampaně (`ModuleAi.speechAis`) */
+export interface ModuleSpeechAiInfo {
+  id: string
+  name: string
+  /** Jméno hlasu u providera */
+  voice: string
 }
 
 /** Výsledek `ModuleAi.speech` */

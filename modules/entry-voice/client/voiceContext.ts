@@ -12,11 +12,15 @@ export interface BulkState {
   progress: { done: number; total: number } | null
 }
 
-/** Přehrávání scény: nahrávky od vybrané repliky postupně až do konce scény */
+/**
+ * Přehrávání scény: nahrávky od zvolené repliky postupně až do konce scény. Repliky bez nahrávky přeskočí, na repliku,
+ * která se teprve namlouvá, počká. Běží nezávisle na tom, jestli je panel přehrávání vidět.
+ */
 export interface ListenState {
-  sceneId: string
-  /** Replika, která právě hraje (nebo je pozastavená); null = nic nehraje */
+  /** Replika, která hraje, je pozastavená nebo se čeká na její namluvení; null = přehrávání stojí */
   entry: string | null
+  /** Čeká se, až se `entry` namluví (nebo dohraje jednotlivě puštěná nahrávka) */
+  waiting: boolean
   paused: boolean
   /** Po poslední nahrávce scény pokračovat od první */
   loop: boolean
@@ -30,14 +34,16 @@ export interface VoiceContextValue {
   recording(entryId: string): VoiceRecording | null
   /** Text repliky se od namluvení změnil */
   isStale(entryId: string): boolean
-  /** Replika, která se právě namlouvá */
-  narrating: string | null
+  /** Repliky, které se právě namlouvají (automatické namlouvání jich posílá víc naráz) */
+  narrating: ReadonlySet<string>
   narrate(entryId: string): Promise<void>
   /** Replika, jejíž nahrávka právě hraje */
   playing: string | null
-  /** Přehraje nahrávku; hraje‑li už, zastaví ji. V režimu přehrávání scény pokračuje od ní dál. */
+  /** Přehraje jen tuto nahrávku (přehrávání scény se zastaví); hraje‑li už, zastaví ji */
   toggle(entryId: string): void
   setShowBadges(show: boolean): Promise<void>
+  /** Automatické namlouvání nových replik od AI / od hráče a jejich přehrání hned po namluvení */
+  setAutoOption(option: 'autoAi' | 'autoPlayer' | 'autoPlay', on: boolean): Promise<void>
 
   /** Hromadné namlouvání v aktuální scéně; null = panel zavřený */
   bulk: BulkState | null
@@ -54,16 +60,20 @@ export interface VoiceContextValue {
   /** Zastaví hromadné namlouvání po dokončení aktuální repliky */
   stopBulk(): void
 
-  /** Přehrávání scény; null = panel zavřený */
-  listen: ListenState | null
+  /** Přehrávání scény (běží i se zavřeným panelem) */
+  listen: ListenState
+  /** Panel přehrávání je vidět – jen tehdy klik na repliku spouští přehrávání místo editace */
+  listenOpen: boolean
   /** Namluvené repliky scény v pořadí scény */
   playable: readonly string[]
+  /** Ukáže panel přehrávání */
   openListen(): void
+  /** Skryje panel přehrávání; přehrávání běží dál */
   closeListen(): void
-  /** Přehraje repliku a po ní další namluvené až do konce scény */
+  /** Přehraje repliku a po ní další namluvené až do konce scény (pravé tlačítko na ▶️, klik v panelu) */
   playFrom(entryId: string): void
   togglePause(): void
-  /** Zastaví přehrávání (panel zůstane otevřený) */
+  /** Zastaví přehrávání scény */
   stopListen(): void
   /** Přeskočí na další (+1) / předchozí (−1) namluvenou repliku */
   skip(step: 1 | -1): void

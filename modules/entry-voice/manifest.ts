@@ -1,5 +1,5 @@
 import { defineManifest } from '@solo-rpg/module-sdk'
-import { DEFAULT_SETTINGS, MODULE_ID, VOICE_USAGE, VoiceRecordingSchema, VoiceSettingsSchema, type VoiceSettings } from './shared/index.js'
+import { CharacterVoiceSchema, DEFAULT_SETTINGS, MODULE_ID, VOICE_USAGE, VoiceRecordingSchema, VoiceSettingsSchema, type VoiceSettings } from './shared/index.js'
 
 export const manifest = defineManifest<VoiceSettings>({
   id: MODULE_ID,
@@ -10,6 +10,7 @@ export const manifest = defineManifest<VoiceSettings>({
   settings: { schema: VoiceSettingsSchema, defaults: DEFAULT_SETTINGS },
   data: {
     voices: { scope: 'entity', entityKinds: ['scene'], collection: true, schema: VoiceRecordingSchema, version: 1 },
+    characterVoice: { scope: 'entity', entityKinds: ['character'], schema: CharacterVoiceSchema, version: 1, clientWritable: true },
   },
-  aiUsages: [{ key: VOICE_USAGE, kind: 'speech', label: 'Namlouvání replik', hint: 'Hlasová AI, která čte repliky scény.' }],
+  aiUsages: [{ key: VOICE_USAGE, kind: 'speech', label: 'Namlouvání replik', hint: 'Hlasová AI, která čte repliky scény (postava může mít v dialogu postavy vlastní hlas).' }],
 })

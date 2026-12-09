@@ -44,6 +44,8 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
   const [runsModal, setRunsModal] = useState<{ game: string; sceneId: string } | null>(null)
   /** Zapnutý režim výběru replik (`useEntryPicker`) a modul, kterému patří */
   const [picker, setPicker] = useState<{ moduleId: string; picker: EntryPicker } | null>(null)
+  /** Zvýrazněné repliky (`useEntryHighlight`) podle modulů; `focus` = naposledy zvýrazněná (na ni se scéna posune) */
+  const [highlight, setHighlight] = useState<{ byModule: Readonly<Record<string, string>>; focus: string | null }>({ byModule: {}, focus: null })
   const currentSceneId = snapshot.currentScene?.id ?? null
   // Přepnutí scény (nebo kampaně) zavře dialog generátoru – generoval by do jiné scény, než pro kterou byl otevřen
   if (generator && generator.sceneId !== currentSceneId) {
@@ -113,7 +115,16 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
     addEmptySubmitAction: (moduleId, action) => runtime.addEmptySubmitAction(moduleId, action),
     setEntryPicker: (moduleId, next) =>
       setPicker(prev => (next ? { moduleId, picker: next } : prev?.moduleId === moduleId ? null : prev)),
+    setEntryHighlight: (moduleId, entryId) =>
+      setHighlight(prev => {
+        if ((prev.byModule[moduleId] ?? null) === entryId) return prev
+        const byModule = { ...prev.byModule }
+        if (entryId) byModule[moduleId] = entryId
+        else delete byModule[moduleId]
+        return { byModule, focus: entryId ?? (prev.focus && Object.values(byModule).includes(prev.focus) ? prev.focus : null) }
+      }),
   }), [gameName, runtime, updateLayout, assetVersion])
+  const entryHighlight = useMemo(() => ({ ids: new Set(Object.values(highlight.byModule)), focus: highlight.focus }), [highlight])
 
   const closeGenerator = useCallback(() => {
     setGenerator(null)
@@ -143,7 +154,8 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
     },
     generationVersion,
     entryPicker: picker?.picker ?? null,
-  }), [gameName, modules, enabled, manifests, slots, panels, panelsOpen, modalOpen, updateLayout, currentSceneId, generationVersion, picker])
+    entryHighlight,
+  }), [gameName, modules, enabled, manifests, slots, panels, panelsOpen, modalOpen, updateLayout, currentSceneId, generationVersion, picker, entryHighlight])
 
   const reportError = useCallback((message: string) => latest.current.actions.notify(message, 'error'), [])
 

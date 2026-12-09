@@ -4,8 +4,10 @@ import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
 import { promptPreview } from '@solo-rpg/shared'
 import type { EntryPickState } from '@solo-rpg/module-sdk/client'
-import { useEntryPickerInternal } from '../moduleHost/context'
+import { useEntryHighlightInternal, useEntryPickerInternal } from '../moduleHost/context'
 
+/** Replika zvýrazněná modulem (`useEntryHighlight`) mimo režim výběru */
+const HIGHLIGHT_CLASS = 'ring-2 ring-[var(--accent)] shadow-[0_0_14px_rgba(170,59,255,0.35)]'
 /** Orámování repliky v režimu výběru replik modulu */
 const PICK_CLASSES: Record<EntryPickState, string> = {
   selected: 'cursor-pointer ring-2 ring-[var(--accent)] shadow-[0_0_14px_rgba(170,59,255,0.35)]',
@@ -128,17 +130,21 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
     }
   }, [entries.length, pending?.entry.id])
 
-  // Replika, na kterou modul v režimu výběru ukazuje (např. právě přehrávaná): posunout ji do viditelné části
-  const pickFocus = picker?.focus ?? null
+  // Replika zvýrazněná modulem (např. právě přehrávaná): posunout ji do viditelné části – ne při editaci, aby
+  // rozepsaná replika neujela z obrazovky
+  const highlight = useEntryHighlightInternal()
+  const highlightFocus = highlight.focus
+  const editingRef = useRef(false)
+  useEffect(() => { editingRef.current = editingId !== null || speakerEditId !== null })
   useEffect(() => {
     const el = scrollRef.current
-    if (!el || !pickFocus) return
-    const node = el.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(pickFocus)}"]`)
+    if (!el || !highlightFocus || editingRef.current) return
+    const node = el.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(highlightFocus)}"]`)
     if (!node) return
     const view = el.getBoundingClientRect()
     const box = node.getBoundingClientRect()
     if (box.top < view.top || box.bottom > view.bottom) node.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  }, [pickFocus])
+  }, [highlightFocus])
 
   // Platná změna pozadí = poslední záznam `background`, jehož horní okraj je nad spodním okrajem viditelné části
   // (už se „objevil“). Přepočítá se při scrollování, změně velikosti a změně záznamů.
@@ -376,7 +382,7 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
                 </div>
               )}
               <div
-                className={`relative text-[var(--text)] leading-relaxed rounded-lg p-3 ${darkenEntries ? 'bg-black/75' : 'bg-black/30'} ${isPrompt ? 'border border-dashed border-cyan-500/40 italic' : ''} ${readOnly ? 'border border-dashed border-cyan-400/60' : ''} ${editable && editingId !== entry.id ? 'cursor-pointer' : ''} ${pickState ? PICK_CLASSES[pickState] : ''}`}
+                className={`relative text-[var(--text)] leading-relaxed rounded-lg p-3 ${darkenEntries ? 'bg-black/75' : 'bg-black/30'} ${isPrompt ? 'border border-dashed border-cyan-500/40 italic' : ''} ${readOnly ? 'border border-dashed border-cyan-400/60' : ''} ${editable && editingId !== entry.id ? 'cursor-pointer' : ''} ${pickState ? PICK_CLASSES[pickState] : highlight.ids.has(entry.id) ? HIGHLIGHT_CLASS : ''}`}
                 title={pickState === 'disabled' ? picker?.disabledHint : undefined}
                 onContextMenu={readOnly || picker ? undefined : (e) => handleEntryContextMenu(e, entry)}
                 onClick={() => {

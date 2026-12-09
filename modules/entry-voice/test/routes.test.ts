@@ -15,7 +15,7 @@ import { openDatabase, type Database } from '../../../solo-rpg-be/src/storage/db
 import { GenerationRepository } from '../../../solo-rpg-be/src/storage/GenerationRepository.js'
 import { ModuleRepository } from '../../../solo-rpg-be/src/storage/ModuleRepository.js'
 import { PostgresProvider } from '../../../solo-rpg-be/src/storage/PostgresProvider.js'
-import { MODULE_ID, speechText, textHash, type SceneVoices, type VoiceRecording } from '../shared/index.js'
+import { MODULE_ID, speechText, textHash, VoiceSettingsSchema, type SceneVoices, type VoiceRecording } from '../shared/index.js'
 import entryVoice from '../server/index.js'
 
 const log = { warn() {}, info() {}, error() {}, debug() {}, trace() {}, fatal() {}, child: () => log } as unknown as FastifyBaseLogger
@@ -163,6 +163,35 @@ describe('namlouvání repliky', () => {
     expect(await voices()).toEqual({})
   })
 
+  it('replika postavy s vlastním hlasem se namluví zvolenou hlasovou AI, ostatní výchozím hlasem', async () => {
+    const fetch = mockSpeech()
+    const klara = await storage.createCharacter(G, { firstName: 'Klára', lastName: 'Nová', nickname: 'Klára' })
+    const petr = await storage.createCharacter(G, { firstName: 'Petr', lastName: 'Starý', nickname: 'Petr' })
+    await storage.saveSceneEntries(G, play.id, [
+      { id: 'k1', characterName: klara.name, text: 'Ahoj.', timestamp: 1 },
+      { id: 'p1', characterName: petr.name, text: 'Nazdar.', timestamp: 2 },
+    ])
+    const ais = (await app.inject({ method: 'GET', url: `/api/games/${encodeURIComponent(G)}/modules/${MODULE_ID}/speech-ais` })).json<{ id: string; name: string }[]>()
+    expect(ais.map(a => [a.id, a.name])).toEqual([['speech', 'Ženská hlasová AI'], ['speech-male', 'Mužská hlasová AI']])
+    const saved = await app.inject({
+      method: 'PUT',
+      url: `/api/games/${encodeURIComponent(G)}/modules/${MODULE_ID}/data/characterVoice?entity=${petr.id}`,
+      payload: { ai: 'speech-male' },
+    })
+    expect(saved.statusCode).toBe(200)
+
+    expect((await narrate('p1')).statusCode).toBe(200)
+    expect((await narrate('k1')).statusCode).toBe(200)
+    expect(String(fetch.mock.calls[0][0])).toContain('/v1/text-to-speech/iP95p4xoKVk53GoZ742B')
+    expect(String(fetch.mock.calls[1][0])).toContain('/v1/text-to-speech/cgSgspJ2msm6clMCkdW9')
+
+    // Zvolená AI mezitím zmizela z nastavení → výchozí hlas
+    const ai = defaultGameAiConfig()
+    await storage.saveGameAi(G, { ...ai, ais: ai.ais.filter(a => a.id !== 'speech-male') })
+    expect((await narrate('p1')).statusCode).toBe(200)
+    expect(String(fetch.mock.calls[2][0])).toContain('/v1/text-to-speech/cgSgspJ2msm6clMCkdW9')
+  })
+
   it('pokyn pro AI ani neznámou repliku namluvit nejde', async () => {
     mockSpeech()
     await storage.saveSceneEntries(G, play.id, [{ id: 'p1', kind: 'prompt', characterName: null, narratorName: null, text: 'Ať se něco stane.', timestamp: 1 }])
@@ -181,5 +210,11 @@ describe('text k namluvení', () => {
   it('otisk textu je stabilní a liší se při změně', () => {
     expect(textHash('Ahoj')).toBe(textHash('Ahoj'))
     expect(textHash('Ahoj')).not.toBe(textHash('Ahoj!'))
+  })
+})
+
+describe('nastavení', () => {
+  it('starší uložené nastavení (jen značky) projde, automatické namlouvání je vypnuté', () => {
+    expect(VoiceSettingsSchema.parse({ showBadges: false })).toEqual({ showBadges: false, autoAi: false, autoPlayer: false, autoPlay: true })
   })
 })

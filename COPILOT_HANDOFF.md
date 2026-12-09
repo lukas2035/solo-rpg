@@ -338,8 +338,10 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   V kampani ji používá modul **Namlouvání replik** (`modules/entry-voice`, viz jeho README) přes hlasové použití AI modulu
   (`ModuleAiUsage.kind: 'speech'`, `ctx.ai.speech`); nahrávky jsou soubory modulu (`ctx.files`, asset druhu `module:<id>`, ne
   v knihovně zvuků). Volání se skutečným klíčem neověřeno.
-  Výchozí „Hlasová AI“ (id `speech`, `eleven_v4`, hlas Jessica `cgSgspJ2msm6clMCkdW9`) je v `defaultGameAiConfig`; do uložených
-  nastavení ji jednou doplní `upgradeGameAiConfig` a zapíše do `GameAiConfig.seededAis` – smazaná se už nevrátí.
+  Výchozí hlasové AI v `defaultGameAiConfig`: „Ženská hlasová AI“ (id `speech`, `eleven_v4`, hlas Jessica
+  `cgSgspJ2msm6clMCkdW9`) a „Mužská hlasová AI“ (id `speech-male`, `eleven_v4`, hlas Chris `iP95p4xoKVk53GoZ742B`). Do uložených
+  nastavení je jednou doplní `upgradeGameAiConfig` a zapíše do `GameAiConfig.seededAis` – smazaná se už nevrátí; dřívější
+  nepřejmenovanou „Hlasovou AI“ (id `speech`) přejmenuje na ženskou.
 - **AI kampaně** (dialog 🧠 v `CharacterBar` → `AiSettingsModal` + `AiEditModal`; uloženo per kampaň ve sloupci `games.ai_config`,
   migrace `0012`; `GET/PUT /api/games/:game/ai`; `StorageProvider.getGameAi/saveGameAi`): `GameAiConfig { ais: GameAi[], usage, correctionEnabled }`.
   `GameAi` = pojmenovaná kombinace providera a modelu + příznak `uncensored` (jen informace od hráče, aplikace ho nevynucuje).
