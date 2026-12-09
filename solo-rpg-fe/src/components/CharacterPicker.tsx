@@ -16,6 +16,12 @@ interface CharacterPickerProps {
   onChange: (names: string[]) => void
   /** Vytvoří novou postavu hry; ta se rovnou přidá do výběru */
   onCreateCharacter?: (values: CharacterFormValues) => Promise<CharacterOption>
+  /**
+   * Celá jména vybraných postav, které hraje AI (podmnožina `selected`); s `onAiChange` má každá vybraná postava
+   * přepínač 🤖. Bez nich se přepínač neukazuje.
+   */
+  aiSelected?: string[]
+  onAiChange?: (names: string[]) => void
   /** Kolik postav nabídnout: vybrané se zobrazí vždy všechny, zbytek do tohoto počtu doplní naposledy použité */
   suggestionLimit?: number
 }
@@ -24,7 +30,7 @@ interface CharacterPickerProps {
  * Stručný výběr postav: zobrazí všechny vybrané postavy a do `suggestionLimit` doplní tipy – postavy naposledy přidané
  * do scény. Ostatní postavy hry se vybírají v dialogu (hledání, řazení), nová postava vzniká tlačítkem vpravo.
  */
-export default function CharacterPicker({ game, label, allCharacters, selected, onChange, onCreateCharacter, suggestionLimit = 6 }: CharacterPickerProps) {
+export default function CharacterPicker({ game, label, allCharacters, selected, onChange, onCreateCharacter, aiSelected, onAiChange, suggestionLimit = 6 }: CharacterPickerProps) {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   // Jména už jednou zobrazená zůstávají na svém místě i po odškrtnutí (dlaždice neskáčou a nemizí pod rukou)
@@ -45,6 +51,10 @@ export default function CharacterPicker({ game, label, allCharacters, selected, 
   const hiddenCount = allCharacters.length - shown.length
 
   const toggle = (name: string) => onChange(selected.includes(name) ? selected.filter(n => n !== name) : [...selected, name])
+  const toggleAi = (name: string) => {
+    if (!aiSelected || !onAiChange) return
+    onAiChange(aiSelected.includes(name) ? aiSelected.filter(n => n !== name) : [...aiSelected, name])
+  }
 
   const handleCreate = async (values: CharacterFormValues) => {
     if (!onCreateCharacter) return
@@ -81,6 +91,7 @@ export default function CharacterPicker({ game, label, allCharacters, selected, 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto pr-1">
             {shown.map(c => {
               const checked = selected.includes(c.name)
+              const ai = checked && (aiSelected?.includes(c.name) ?? false)
               return (
                 <label
                   key={c.name}
@@ -93,10 +104,21 @@ export default function CharacterPicker({ game, label, allCharacters, selected, 
                   <span className="w-8 h-8 rounded overflow-hidden bg-gray-800 flex-shrink-0 flex items-center justify-center text-xs">
                     {c.image ? <img src={c.image} alt="" className="w-full h-full object-cover object-top" /> : c.nickname.slice(0, 1)}
                   </span>
-                  <span className="flex flex-col min-w-0">
+                  <span className="flex flex-col min-w-0 flex-1">
                     <span className="font-semibold truncate">{c.nickname}</span>
                     {c.name !== c.nickname && <span className="text-xs opacity-60 truncate">{c.name}</span>}
                   </span>
+                  {checked && onAiChange && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); toggleAi(c.name) }}
+                      title={ai ? `${c.nickname} hraje AI – kliknutím ji budeš hrát ty` : `${c.nickname} hraješ ty – kliknutím ji předáš AI`}
+                      aria-pressed={ai}
+                      className={`flex-shrink-0 px-1 rounded text-sm transition-opacity ${ai ? 'opacity-100 bg-[var(--accent)]/30' : 'opacity-30 grayscale hover:opacity-70'}`}
+                    >
+                      🤖
+                    </button>
+                  )}
                 </label>
               )
             })}

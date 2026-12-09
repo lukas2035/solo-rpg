@@ -1,6 +1,5 @@
 /** Klientská část kontraktu modulů (docs/ARCHITECTURE_MODULES.md §8) */
 import type {
-  AiSuggestion,
   EntityKind,
   Faction,
   GameSetup,
@@ -40,8 +39,6 @@ export type SlotId =
   | 'scene.proseDock'
   /** `ProseEditor` – malé značky u textového bloku prózy s id, vpravo v okraji stránky. Props: `{ sceneId, blockId }` */
   | 'scene.proseBlockBadges'
-  /** `AiSceneModal` – dialog nastavení AI scény; přepínače modulu. Props: `{ sceneId }` + `form` */
-  | 'scene.aiSettings'
   /** `SceneModal` – formulář scény; pole modulu u scény. Props: `{ sceneId | null }` + `form` */
   | 'scene.form'
   /** Formuláře entit (dnes `CharacterModal`); rozšíření parametrů entity. Props: `{ kind, entityId | null }` + `form` */
@@ -60,7 +57,7 @@ interface SlotPropsBySlot {
   'scene.inputToolbar': { sceneId: string }
   'scene.inputOptions': { sceneId: string }
   'scene.dock': { sceneId: string }
-  /** `entryId` = id repliky (`StoryEntry.id`); pokyny pro AI a změny pozadí slot nemají */
+  /** `entryId` = id repliky (`StoryEntry.id`); změny pozadí slot nemají */
   'scene.entryActions': { sceneId: string; entryId: string }
   /** Jako `scene.entryActions`; klik na značku repliku nerozklikne */
   'scene.entryBadges': { sceneId: string; entryId: string }
@@ -68,7 +65,6 @@ interface SlotPropsBySlot {
   'scene.proseDock': { sceneId: string }
   /** `blockId` = id textového bloku prózy (`useProseBlockIds`, `proseTextBlocks`); jen u bloků s textem */
   'scene.proseBlockBadges': { sceneId: string; blockId: string }
-  'scene.aiSettings': { sceneId: string; form: ModuleForm }
   /** `sceneId` je null u nové scény (id dostane až v `form.onSubmit`) */
   'scene.form': { sceneId: string | null; form: ModuleForm }
   /** `kind` = druh entity formuláře (modul si vybere, ke kterým se přidá); `entityId` je null u nové entity */
@@ -154,16 +150,11 @@ export interface CampaignSnapshot {
    * uložení (editor ukládá s krátkým zpožděním); textové bloky s id vrátí `proseTextBlocks` z `@solo-rpg/shared`.
    */
   currentProse: ProseDoc | null
-  /** Rozpracovaný návrh AI vypravěče aktuální scény a zda AI právě píše */
-  aiSuggestion: AiSuggestion | null
-  aiBusy: boolean
 }
 
 export interface CampaignActions {
   /** Znovu načte kampaň z BE (po zápisu modulu do dat jádra) */
   reload(): Promise<void>
-  /** Spustí AI vypravěče aktuální scény – totéž co tlačítko 🤖 (včetně hlídačů generování) */
-  generateNarrator(prompt?: string): void
   /** Hláška v pruhu stavu editoru */
   notify(message: string, kind?: 'info' | 'error'): void
   /**
@@ -198,30 +189,18 @@ export interface CampaignActions {
 export interface CampaignEvents {
   /** Přepnutí scény (null = žádná scéna) */
   'scene.changed': { sceneId: string | null }
-  /** AI vypravěč vytvořil návrh */
-  'suggestion.created': { sceneId: string; suggestion: AiSuggestion }
-  /** Návrh byl celý přijat nebo odmítnut */
-  'suggestion.resolved': { sceneId: string; suggestionId: string; outcome: 'accepted' | 'rejected' }
-  /** Uloženo nastavení AI nebo formulář scény (po uložení dat modulů z `form.onSubmit`) */
+  /** Uložen formulář scény (po uložení dat modulů z `form.onSubmit`) */
   'scene.saved': { sceneId: string }
   /** Kampaň se znovu načetla z BE */
   'campaign.reloaded': Record<string, never>
   /**
    * Do hrané scény přibyly repliky nebo se změnil jejich text – ohlásí se až po uložení. `by`: kdo text napsal
-   * (`player` = hráč psaním nebo úpravou, `ai` = AI vypravěč jádra, generátor modulu nebo korektor, `import` = import
-   * přepisu). Změny pozadí a pokyny pro AI se nehlásí.
+   * (`player` = hráč psaním nebo úpravou, `ai` = generátor modulu nebo korektor, `import` = import
+   * přepisu). Změny pozadí se nehlásí.
    */
   'scene.entriesWritten': { sceneId: string; entryIds: string[]; change: 'added' | 'edited'; by: 'player' | 'ai' | 'import' }
 }
 export type CampaignEventName = keyof CampaignEvents
-
-/** Žádost o generování AI vypravěče, kterou posuzují hlídače (`useNarratorGuard`) */
-export interface NarratorRequest {
-  sceneId: string
-  prompt?: string
-}
-/** `false` = generování se nespustí */
-export type NarratorGuard = (request: NarratorRequest) => boolean | Promise<boolean>
 
 /** Stav repliky nebo bloku prózy v režimu výběru: vybraná / jde vybrat / vybrat nejde (ztlumená) */
 export type PickState = 'selected' | 'selectable' | 'disabled'
@@ -229,7 +208,7 @@ export type EntryPickState = PickState
 
 /**
  * Režim výběru replik hrané scény (`useEntryPicker`, §8.4): dokud je zapnutý, klik na repliku příběhu ji neotevře
- * k editaci, ale zavolá `onPick`; jádro repliky orámuje podle `state`. Pokyny pro AI a změny pozadí se nevybírají.
+ * k editaci, ale zavolá `onPick`; jádro repliky orámuje podle `state`. Změny pozadí se nevybírají.
  */
 export interface EntryPicker {
   state(entryId: string): EntryPickState
@@ -261,7 +240,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 export interface ModuleHostBridge {
   gameName: string
-  actions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify' | 'insertIntoScene' | 'updateSceneEntry' | 'saveProse' | 'clearProseBlockIds' | 'showGenerationRun'>
+  actions: Pick<CampaignActions, 'reload' | 'notify' | 'insertIntoScene' | 'updateSceneEntry' | 'saveProse' | 'clearProseBlockIds' | 'showGenerationRun'>
   openPanel(moduleId: string, panelId: string): void
   closePanel(moduleId: string, panelId: string): void
   saveSettings(moduleId: string, settings: unknown): Promise<void>
@@ -270,7 +249,6 @@ export interface ModuleHostBridge {
   /** URL obrázku kampaně (cesta ve vaultu / vzdálená URL) použitelná v `<img>`; null = bez obrázku */
   assetUrl(ref: ImageRef): string | null
   subscribe<E extends CampaignEventName>(name: E, handler: (payload: CampaignEvents[E]) => void): () => void
-  addGuard(guard: NarratorGuard): () => void
   /** Registrace akce prázdného Enteru; jádro použije akci prvního zapnutého modulu v pořadí registrace modulů */
   addEmptySubmitAction(moduleId: string, action: EmptySubmitAction): () => void
   /** Zapne (null = vypne) režim výběru replik modulu; zapnutý může být jen jeden – poslední vyhrává */
@@ -482,17 +460,9 @@ export function useCampaignEvent<E extends CampaignEventName>(name: E, handler: 
   useEffect(() => bridge.subscribe(name, payload => latest.current(payload)), [bridge, name, latest])
 }
 
-/** Hlídač generování AI vypravěče (§8.4) – `false` generování zastaví */
-export function useNarratorGuard(guard: NarratorGuard): void {
-  const bridge = useBridge()
-  const latest = useLatest(guard)
-  useEffect(() => bridge.addGuard(request => latest.current(request)), [bridge, latest])
-}
-
 /**
  * Akce pro odeslání prázdného políčka hrané scény (Enter bez textu; docs/ARCHITECTURE_AI_GENERATION.md §8.4).
- * Zavolá se, jen když scéna nemá zapnutého vestavěného AI vypravěče a žádný dřív registrovaný zapnutý modul
- * vlastní akci nemá.
+ * Zavolá se, jen když žádný dřív registrovaný zapnutý modul vlastní akci nemá.
  */
 export function useEmptySubmitAction(action: EmptySubmitAction): void {
   const bridge = useBridge()
@@ -567,7 +537,7 @@ export function useProseBlockHighlight(blockId: string | null): void {
   }, [bridge, id, blockId])
 }
 
-/** Uloží data sekce modulu, až jádro uloží formulář (sloty `scene.form`, `scene.aiSettings`, `entity.form`) */
+/** Uloží data sekce modulu, až jádro uloží formulář (sloty `scene.form`, `entity.form`) */
 export function useFormSubmit(form: ModuleForm, fn: (entityId: string) => Promise<void>): void {
   const latest = useLatest(fn)
   useEffect(() => form.onSubmit(entityId => latest.current(entityId)), [form, latest])

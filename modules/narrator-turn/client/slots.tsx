@@ -15,7 +15,7 @@ export function TurnToolbar({ sceneId }: SlotProps['scene.inputToolbar']) {
         type="button"
         onClick={() => void turn.run()}
         disabled={turn.busy}
-        title="Tah vypravěče: AI odehraje další krok scény za vypravěče a postavy hrané AI (nebo Enter v prázdném políčku, pokud scéna nemá zapnutého vestavěného AI vypravěče)"
+        title="Tah vypravěče: AI odehraje další krok scény za vypravěče a postavy hrané AI (nebo Enter v prázdném políčku)"
         className={`${inputBarButtonClass} ${turn.busy ? 'animate-pulse' : ''}`}
       >
         🗣️ {turn.busy ? 'Píše…' : 'Tah vypravěče'}

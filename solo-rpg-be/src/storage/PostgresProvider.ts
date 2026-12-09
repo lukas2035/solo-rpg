@@ -706,11 +706,8 @@ export class PostgresProvider implements StorageProvider {
       characters: snap.manyNames(e, 'characters'),
       location: snap.oneName(e, 'location'),
       narrator: snap.oneName(e, 'narrator'),
-      ai: e.fields.ai,
       aiCharacters: snap.manyNames(e, 'aiCharacters'),
       aiPrompt: e.fields.aiPrompt,
-      rulesInAi: e.fields.rulesInAi,
-      aiReview: e.fields.aiReview,
       darkBackground: e.fields.darkBackground,
       adult: e.fields.adult,
       mode: e.fields.mode,
@@ -1124,15 +1121,11 @@ export class PostgresProvider implements StorageProvider {
       const title = input.title.trim()
       snap.assertNameFree('scene', title)
       const position = this.clampPosition(input.order, scenes.length + 1, scenes.length + 1)
-      // Bez explicitního seznamu převzít postavy (a AI nastavení) ze scény, za kterou se nová vkládá; na začátku z dosavadní první
+      // Bez explicitního seznamu převzít postavy (a postavy hrané AI) ze scény, za kterou se nová vkládá; na začátku z dosavadní první
       const neighbor = position > 1 ? scenes[position - 2] : scenes[0]
       const characterIds = input.characters ? snap.resolveMany('character', input.characters) : neighbor ? snap.many(neighbor, 'characters').map(c => c.row.id) : []
-      const ai = input.ai ?? neighbor?.fields.ai ?? false
-      // Přepínač pravidel se dědí ze sousední scény; první scéna hry začíná bez pravidel
-      const rulesInAi = input.rulesInAi ?? neighbor?.fields.rulesInAi ?? false
       // Ztmavení pozadí se také dědí; první scéna má původní jas
       const darkBackground = input.darkBackground ?? neighbor?.fields.darkBackground ?? false
-      const aiReview = input.aiReview ?? neighbor?.fields.aiReview ?? 'panel'
       // Režim scény se nedědí (výchozí hraná scéna); vzhled prózy (pozadí, písmo) ano
       const mode = input.mode ?? 'play'
       const proseBackground = input.proseBackground ?? neighbor?.fields.proseBackground ?? DEFAULT_PROSE_BACKGROUND
@@ -1145,7 +1138,7 @@ export class PostgresProvider implements StorageProvider {
       const id = await this.insertEntity(tx, snap.game.id, 'scene', {
         name: title,
         // Doplňující popis situace (aiPrompt) je specifický pro scénu – nedědí se
-        fields: { description: input.description ?? '', ai, aiPrompt: input.aiPrompt ?? '', rulesInAi, aiReview, darkBackground, adult: input.adult ?? false, mode, proseBackground, proseFont, prosePrompts: input.prosePrompts ?? [], summary: input.summary ?? '', summaryStale: false },
+        fields: { description: input.description ?? '', aiPrompt: input.aiPrompt ?? '', darkBackground, adult: input.adult ?? false, mode, proseBackground, proseFont, prosePrompts: input.prosePrompts ?? [], summary: input.summary ?? '', summaryStale: false },
         sortOrder: position,
         image: this.imageColumns(input.image ?? null, paths),
       })
@@ -1192,10 +1185,7 @@ export class PostgresProvider implements StorageProvider {
           description,
           summary,
           summaryStale,
-          ai: input.ai ?? current.fields.ai,
           aiPrompt: input.aiPrompt ?? current.fields.aiPrompt,
-          rulesInAi: input.rulesInAi ?? current.fields.rulesInAi,
-          aiReview: input.aiReview ?? current.fields.aiReview,
           darkBackground: input.darkBackground ?? current.fields.darkBackground,
           adult: input.adult ?? current.fields.adult,
           mode: input.mode ?? current.fields.mode,
@@ -1238,13 +1228,12 @@ export class PostgresProvider implements StorageProvider {
         timestamp: ms(r.timestamp),
       }
       if (r.speakerKind === 'narrator') entry.narratorName = speakerName
-      if (r.speakerKind === 'prompt' || r.speakerKind === 'background') {
+      if (r.speakerKind === 'background') {
         entry.narratorName = null
-        entry.kind = r.speakerKind
+        entry.kind = 'background'
       }
       if (r.markdown) entry.markdown = true
       if (r.ai) entry.ai = true
-      if (r.promptId) entry.promptId = r.promptId
       return entry
     })
   }
@@ -1265,7 +1254,7 @@ export class PostgresProvider implements StorageProvider {
       const values = entries.flatMap((entry, position) => {
         if (seen.has(entry.id)) return []
         seen.add(entry.id)
-        // Prompt pro AI ani změna pozadí nemají mluvčího
+        // Změna pozadí nemá mluvčího
         const special = entry.kind ?? null
         const isCharacter = !special && entry.characterName !== null
         const speakerName = special ? null : isCharacter ? entry.characterName : (entry.narratorName ?? null)
@@ -1283,7 +1272,6 @@ export class PostgresProvider implements StorageProvider {
             text: entry.text,
             markdown: entry.markdown === true,
             ai: entry.ai === true,
-            promptId: entry.promptId ?? null,
             timestamp: new Date(entry.timestamp),
           },
         ]

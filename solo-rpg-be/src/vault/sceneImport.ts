@@ -1,7 +1,22 @@
 import { campaignNarratorName, type Character, type Narrator, type SceneImportAmbiguity, type SceneImportResponse } from '@solo-rpg/shared'
 import { ValidationError, NotFoundError } from './StorageProvider.js'
 import type { StorageProvider } from './StorageProvider.js'
-import { normalize, parseSpeakerLines, previousNarratorNames } from '../ai/scenePrompt.js'
+import { parseSpeakerLines } from '@solo-rpg/module-sdk/server'
+import type { StoryEntry } from '@solo-rpg/shared'
+
+const normalize = (s: string) => s.trim().toLocaleLowerCase('cs')
+
+/** Jména jiných vypravěčů, kteří mají ve scéně záznamy (po přepnutí vypravěče uprostřed scény) – parser je bere jako aktuálního */
+function previousNarratorNames(entries: StoryEntry[], narrator: Narrator): string[] {
+  const current = normalize(narrator.name)
+  const names = new Map<string, string>()
+  for (const entry of entries) {
+    if (entry.characterName !== null || !entry.narratorName) continue
+    const key = normalize(entry.narratorName)
+    if (key !== current && !names.has(key)) names.set(key, entry.narratorName)
+  }
+  return [...names.values()]
+}
 
 /** Zástupný vypravěč pro hry bez vypravěče – záznamy se uloží jako vypravěč bez souboru (`**Vypravěč**:`) */
 const FALLBACK_NARRATOR: Narrator = { id: 'narrator', name: 'Vypravěč', description: '', aiPrompt: '', image: null }

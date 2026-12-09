@@ -22,7 +22,7 @@ Zapíná se per kampaň (okno Moduly). Tlačítka jsou ve všech hraných scén�
 - Nemá‑li scéna vypravěče (pás kampaně), tlačítka zůstávají a po kliknutí to řeknou.
 - **Upozornění na postavy hrané AI:** nehraje‑li AI ve scéně žádnou postavu (`aiCharacters` průnik `characters`),
   každé spuštění tahu (tlačítka, Enter, pokyn, dialog ✨) nejdřív ukáže dialog modulu. V něm jde postavy scény
-  rovnou označit jako hrané AI (uloží se do nastavení AI scény), **OK** tah spustí, **Zrušit** ne. Přegenerování se
+  rovnou označit jako hrané AI (uloží se ke scéně, jde změnit v dialogu scény – 🤖 u postavy), **OK** tah spustí, **Zrušit** ne. Přegenerování se
   neptá.
 
 ## Nastavení (okno Moduly nebo dialog ✨)

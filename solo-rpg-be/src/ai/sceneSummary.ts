@@ -7,12 +7,12 @@ import type { StorageProvider } from '../vault/StorageProvider.js'
 import { NotFoundError } from '../vault/StorageProvider.js'
 import { describeAi, requireGameAi } from './gameAi.js'
 import { AiError, chatCompletion, type ChatMessage } from './provider.js'
-import { formatTranscript, storyEntries } from './scenePrompt.js'
+import { formatTranscript, storyEntries } from '@solo-rpg/module-sdk/server'
 import { proseDocToMarkdown } from '../vault/proseMarkdown.js'
 import { buildRulesSection } from './rulesPrompt.js'
 
 /**
- * Nechá model shrnout děj scény (stejný AI provider + model jako AI vypravěč, jiný prompt ze souboru
+ * Nechá model shrnout děj scény (AI přiřazená použití `summary` / `summary-adult`, prompt ze souboru
  * `prompts/scene-summary-prompt.md`). Výsledek se neukládá – FE ho vloží do pole „Shrnutí“ v dialogu scény.
  */
 export async function summarizeScene(storage: StorageProvider, config: Config, gameName: string, sceneId: string, log?: Logger): Promise<SceneSummaryResponse> {
@@ -64,7 +64,7 @@ export async function summarizeScene(storage: StorageProvider, config: Config, g
     : '## Úkol\nShrň děj této scény podle pokynů a na konec přidej JSON blok s novými questy (nebo prázdným seznamem).')
 
   const messages: ChatMessage[] = [
-    // Pravidla se ke shrnutí přikládají vždy (přepínač rulesInAi se týká jen generování textů vypravěče)
+    // Pravidla se ke shrnutí přikládají vždy
     { role: 'system', content: [prompt.trim(), await buildRulesSection(config, detail.setup)].filter(Boolean).join('\n\n') },
     { role: 'user', content: sections.join('\n\n') },
   ]

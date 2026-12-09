@@ -8,9 +8,8 @@ import { AiError } from './types.js'
  * zapsané v textu) jde ze souboru `prompts/rules-prompt.md` a za ní popis konkrétních pravidel hry (`settings.rules`),
  * pokud je vyplněný.
  *
- * Zda se sekce posílá při generování textů vypravěče ve scéně, řídí přepínač scény `SceneMeta.rulesInAi` (`sceneAi.ts`) –
- * ve scénách bez kostek se tak AI zbytečně nemate. Ostatní AI požadavky (shrnutí scény, textový export…) dostanou
- * pravidla vždy, protože jim vysvětlení hodů jen pomáhá.
+ * Shrnutí scény a textový export ji dostanou vždy (vysvětlení hodů jim jen pomáhá); generátory modulů ji připojují
+ * podle vlastního nastavení.
  */
 export async function buildRulesSection(config: Config, settings: Pick<GameSettings, 'rules'>): Promise<string> {
   let base: string

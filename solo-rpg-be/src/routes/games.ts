@@ -20,9 +20,6 @@ import {
   GameSessionInputSchema,
   SessionDraftSchema,
   BackupGameRequestSchema,
-  AiGenerateRequestSchema,
-  AiSuggestionAcceptRequestSchema,
-  AiSuggestionRejectRequestSchema,
   ProseDocSchema,
   ProseAiRequestSchema,
   SceneCorrectionRequestSchema,
@@ -32,7 +29,7 @@ import {
   SoundKindSchema,
   isValidGameName,
 } from '@solo-rpg/shared'
-import type { GameAiConfig, SceneProse, NoteDoc, SessionDraftResponse, ProseAiResponse, AiSuggestion, AiSuggestionAcceptResponse, AiSuggestionState, RulesPromptResponse, SceneCorrectionResponse, ImagePromptResponse } from '@solo-rpg/shared'
+import type { GameAiConfig, SceneProse, NoteDoc, SessionDraftResponse, ProseAiResponse, RulesPromptResponse, SceneCorrectionResponse, ImagePromptResponse } from '@solo-rpg/shared'
 import { ConflictError, NotFoundError, ValidationError } from '../vault/StorageProvider.js'
 import type { VaultManager } from '../vault/VaultManager.js'
 import { backupGameFolder } from '../vault/backup.js'
@@ -40,7 +37,6 @@ import type { ObsidianExporter } from '../storage/ObsidianExporter.js'
 import { DialogBusyError } from '../system/dialogs.js'
 import type { Config } from '../config.js'
 import { AiError } from '../ai/types.js'
-import { SuggestionService } from '../narrative/suggestions.js'
 import type { ModuleHost } from '../moduleHost/host.js'
 import { registerModuleRoutes } from '../moduleHost/routes.js'
 import { summarizeScene } from '../ai/sceneSummary.js'
@@ -69,7 +65,6 @@ const LocationParams = GameParams.extend({ location: z.string().min(1) })
 const LoreParams = GameParams.extend({ lore: z.string().min(1) })
 const NoteParams = GameParams.extend({ note: z.string().min(1) })
 const SessionParams = GameParams.extend({ session: z.string().min(1) })
-const SuggestionParams = SceneParams.extend({ suggestion: z.string().min(1) })
 const AssetParams = GameParams.extend({ asset: z.string().min(1) })
 
 export function sendError(reply: FastifyReply, error: unknown): FastifyReply {
@@ -94,7 +89,6 @@ export function sendError(reply: FastifyReply, error: unknown): FastifyReply {
 
 export async function registerGameRoutes(app: FastifyInstance, vault: VaultManager, config: Config, exporter: ObsidianExporter, modules: ModuleHost): Promise<void> {
   app.setErrorHandler((error, _request, reply) => sendError(reply, error))
-  const suggestions = new SuggestionService(vault.storage, config, modules.narratorPipeline())
 
   // Vlastní zápisy BE do složky hry nemají vyvolat hlášení „změna ve vaultu“ – utišit watcher před i po zpracování
   const noteOwnChange = (request: { method: string; params: unknown }) => {
@@ -391,7 +385,6 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
     // Moduly uklidí před smazáním – jejich data u scény se smažou spolu se scénou
     await modules.sceneDeleting(game, scene)
     await vault.storage.deleteScene(game, scene)
-    suggestions.forget(game, scene)
     return reply.code(204).send()
   })
 
@@ -440,38 +433,6 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
     return importSceneTranscript(vault.storage, game, scene, text, resolutions)
   })
 
-  // ---------- AI vypravěč: návrh → přijmout / odmítnout ----------
-
-  /** Nechá aktuálního vypravěče navrhnout pokračování; nic se neukládá, FE zobrazí návrh k přijetí/odmítnutí. Tělo: volitelný jednorázový prompt */
-  app.post('/api/games/:game/scenes/:scene/ai', async (request): Promise<AiSuggestion> => {
-    const { game, scene } = SceneParams.parse(request.params)
-    const { prompt } = AiGenerateRequestSchema.parse(request.body ?? {})
-    return suggestions.generate(game, scene, request.log, prompt ?? '')
-  })
-
-  /** Rozpracovaný návrh scény (po přepnutí scény / obnovení stránky) */
-  app.get('/api/games/:game/scenes/:scene/ai/suggestion', async (request): Promise<AiSuggestionState> => {
-    const { game, scene } = SceneParams.parse(request.params)
-    if (!(await vault.storage.getGame(game))) throw new NotFoundError(`Hra „${game}“ neexistuje.`)
-    return suggestions.get(game, scene)
-  })
-
-  /** Přijme návrh (záznamy případně upravené hráčem) – teprve teď se zapíše do scény */
-  app.post('/api/games/:game/scenes/:scene/ai/suggestions/:suggestion/accept', async (request): Promise<AiSuggestionAcceptResponse> => {
-    const { game, scene, suggestion } = SuggestionParams.parse(request.params)
-    const { entries, partial } = AiSuggestionAcceptRequestSchema.parse(request.body)
-    const result = await suggestions.accept(game, scene, suggestion, entries, partial ?? false)
-    vault.watcher.noteOwnChange(game)
-    return result
-  })
-
-  /** Odmítne návrh; důvod (je-li) dostane model při dalším pokusu */
-  app.post('/api/games/:game/scenes/:scene/ai/suggestions/:suggestion/reject', async (request): Promise<AiSuggestionState> => {
-    const { game, scene, suggestion } = SuggestionParams.parse(request.params)
-    const { reason } = AiSuggestionRejectRequestSchema.parse(request.body)
-    return suggestions.reject(game, scene, suggestion, reason)
-  })
-
   // AI shrnutí děje scény – nic neukládá, FE výsledek vloží do dialogu scény
   app.post('/api/games/:game/scenes/:scene/summary', async (request) => {
     const { game, scene } = SceneParams.parse(request.params)
@@ -484,7 +445,7 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
     return generateImagePrompt(vault.storage, config, game, scene, ImagePromptRequestSchema.parse(request.body), request.log)
   })
 
-  /** Sekce o kostkách a pravidlech přesně tak, jak ji dostává AI (pro textový export hry; přepínač `SceneMeta.rulesInAi` se ignoruje) */
+  /** Sekce o kostkách a pravidlech přesně tak, jak ji dostává AI (pro textový export hry) */
   app.get('/api/games/:game/rules-prompt', async (request): Promise<RulesPromptResponse> => {
     const { game } = GameParams.parse(request.params)
     const detail = await vault.storage.getGame(game)

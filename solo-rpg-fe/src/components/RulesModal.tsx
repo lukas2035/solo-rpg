@@ -13,8 +13,8 @@ interface RulesModalProps {
 
 /**
  * Dialog „Pravidla pod příběhem“: markdown popis pravidlového systému, který hráč používá (VtM 5e, D&D 5e, Fate…,
- * případně tabulka pro výklad orákula). Zda se popis posílá AI vypravěči, se nastavuje per scéna v dialogu 🤖 AI.
- * Do textového exportu hry se popis dává vždy.
+ * případně tabulka pro výklad orákula). Zda ho dostanou generátory AI, nastavuje každý modul
+ * (např. Tah vypravěče). Do shrnutí scén a textového exportu hry se popis dává vždy.
  */
 export default function RulesModal({ rules: initialRules, onSubmit, onClose }: RulesModalProps) {
   const [rules, setRules] = useState(initialRules)
@@ -53,7 +53,7 @@ export default function RulesModal({ rules: initialRules, onSubmit, onClose }: R
         <p className="text-sm text-[var(--text)] opacity-80">
           Jaký pravidlový systém běží pod tímto příběhem (VtM 5e, D&amp;D 5e, AD&amp;D 2e, Fate Condensed…) a co znamenají hody,
           které si do textu zapisuješ. Můžeš sem dát i vlastní tabulku pro výklad orákula. Nechej prázdné, když žádná pravidla
-          nepoužíváš. Zda se popis posílá AI vypravěči, nastavíš pro každou scénu zvlášť v dialogu 🤖 AI.
+          nepoužíváš. Zda ho dostanou generátory AI (např. Tah vypravěče), nastavíš v nastavení modulu.
         </p>
 
         <label className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">

@@ -166,10 +166,7 @@ export class VaultImporter {
         name: s.title,
         fields: {
           description: s.description,
-          ai: s.ai,
           aiPrompt: s.aiPrompt,
-          rulesInAi: s.rulesInAi,
-          aiReview: s.aiReview,
           darkBackground: s.darkBackground,
           adult: s.adult,
           mode: s.mode,

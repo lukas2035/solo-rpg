@@ -399,60 +399,11 @@ export interface ModuleServerContext {
   `enabled` (jinak `409 { error: 'Modul „…“ není v této kampani zapnutý.' }`). Chyby jdou stávajícím `sendError`.
   Parametr `:game` je dostupný v `request.params`.
 
-### 6.3 Hooky AI vypravěče
-Dnes: `SuggestionService.generate` → `DirectorService.pending` → `draftSceneReply(…, brief)` → `buildMessages`
-(sekce kontextu kampaně + sekce „Režie“) → návrh; `accept` → `director.consume`; `forget` → `director.clear`.
-Jádro přestane Director znát a místo toho v těchto bodech obvolá zapnuté moduly:
-
-```ts
-export interface NarratorHooks {
-  /**
-   * Před generováním návrhu. Modul může přispět sekcemi do promptu, nebo generování zablokovat vyhozením
-   * `ValidationError` („Nejdřív v režii zadej výsledek hodu.“). Null = modul se této scény neúčastní.
-   */
-  beforeGenerate?(turn: NarratorTurn): Promise<NarratorContribution | null>
-  /** Návrh byl celý přijat (ne po částech) → např. brief se stane beatem */
-  onSuggestionAccepted?(event: { game: string; sceneId: string; suggestion: AiSuggestion; tag: unknown }): Promise<void>
-  onSuggestionRejected?(event: { game: string; sceneId: string; suggestion: AiSuggestion; reason: string; tag: unknown }): Promise<void>
-  /** Stav scény se zahazuje (smazání scény) */
-  onSceneForgotten?(game: string, sceneId: string): Promise<void>
-}
-
-export interface NarratorTurn {
-  game: string
-  detail: GameDetail
-  scene: SceneMeta
-  entries: StoryEntry[]
-  userPrompt: string
-  rejectedReasons: string[]
-  /** Rozpočty z konfigurace (`config.ai.contextTokens`, …) */
-  budget: { contextTokens: number; transcriptTokens: number }
-}
-
-export interface NarratorContribution {
-  sections: { slot: NarratorPromptSlot; markdown: string }[]
-  /** Čitelný seznam toho, co modul do promptu vložil (jde do `AiSuggestion.contextIncluded` a do logu) */
-  included?: string[]
-  /** Libovolná data modulu připnutá k návrhu; vrátí se v `onSuggestionAccepted/Rejected` a FE je vidí v návrhu */
-  tag?: unknown
-}
-
-/**
- * Místo v uživatelské zprávě promptu (pořadí viz `solo-rpg-be/src/ai/scenePrompt.ts`):
- * - `context`   – za popisem scény, před přepisem (dnešní „3b kontext kampaně“)
- * - `direction` – za důvody odmítnutí, před jednorázovým pokynem hráče (dnešní sekce „Režie“)
- */
-export type NarratorPromptSlot = 'context' | 'direction'
-```
-
-Pravidla dispatchu (implementuje `moduleHost` na BE):
-- Volají se jen moduly zapnuté v kampani, v pořadí z `modules/server.ts`. Sekce stejného slotu se řadí ve stejném pořadí.
-- `beforeGenerate`: výjimka **zastaví** generování a hráč ji uvidí.
-- `onSuggestion*`, `onSceneForgotten`: výjimka se **zaloguje a spolkne** – repliky jsou už uložené, modul nesmí rozbít přijetí.
-- `AiSuggestion.briefId` z jádra zmizí; nahradí ho obecné `moduleTags: Record<moduleId, unknown>`.
-- Bez přispěvatelů je prompt **bajt po bajtu stejný** jako dnešní základní režim (hlídá „zlatý“ test, viz zadání).
-
-Další hooky (próza, shrnutí scén, korekce) se přidají stejným vzorem, až je nějaký modul bude potřebovat.
+### 6.3 Hooky
+Serverové hooky modulu jsou dnes jen `lifecycle` (§6.1, §4.3). Hooky vestavěného AI vypravěče (`NarratorHooks`:
+`beforeGenerate`, `onSuggestionAccepted`, …) byly odstraněny spolu s vypravěčem a modulem `experimental-narrator`
+(úklid, `docs/TASK_GRAPH_1_CLEANUP.md`). Další hooky (např. „scéna byla shrnuta“) se přidají obecně postupem z §8.6,
+až je nějaký modul bude potřebovat, a zapíšou se sem.
 
 ---
 
@@ -513,16 +464,11 @@ export interface CampaignSnapshot {
   currentEntries: StoryEntry[]
   /** Uložený dokument prózy aktuální scény (null = hraná scéna / bez textu / načítá se); bloky s id: `proseTextBlocks(doc)` */
   currentProse: ProseDoc | null
-  /** Rozpracovaný návrh AI vypravěče aktuální scény a zda AI právě píše */
-  aiSuggestion: AiSuggestion | null
-  aiBusy: boolean
 }
 
 export interface CampaignActions {
   /** Znovu načte kampaň z BE (po zápisu modulu do dat jádra) */
   reload(): Promise<void>
-  /** Spustí AI vypravěče aktuální scény – totéž co tlačítko 🤖 (včetně hlídačů z §8.4) */
-  generateNarrator(prompt?: string): void
   /** Hláška v pruhu chyb / stavu editoru */
   notify(message: string, kind?: 'info' | 'error'): void
   /** Vloží text od AI do aktuální scény jako přijatý hráčem (docs/ARCHITECTURE_AI_GENERATION.md §8.2); vrací id vložených replik */
@@ -575,7 +521,6 @@ Hooky pro komponenty modulu (implementaci dodá host přes context; SDK definuje
 | `useModule<S>()` | `{ id, settings: S, saveSettings(next), api }` – `api.request<T>(method, path, body?)` míří na `/api/games/:game/modules/<id>/…` a nese stejné hlavičky jako `utils/api.ts` |
 | `useModuleData<T>(key, entityId?)` | `{ value, loading, error, save, remove, reload }` (§5.3); klíč `kolekce/položka` míří na položku kolekce |
 | `useCampaignEvent(name, handler)` | odběr událostí editoru (§8.4) |
-| `useNarratorGuard(guard)` | registrace hlídače generování (§8.4) |
 | `useEmptySubmitAction(fn)` | registrace akce pro odeslání prázdného políčka hrané scény (§8.4) |
 | `useFormSubmit(form, fn)` | registrace uložení sekce modulu ve formulářovém slotu (§8.3) |
 | `useEntryPicker(picker \| null)` | režim výběru replik hrané scény – klik vybírá místo editace (§8.4) |
@@ -600,12 +545,11 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
 | `scene.inputToolbar` | `InputArea` – horní řádek u psaní hrané scény, vlevo (jen když je otevřená scéna) | `{ sceneId }` | akce nad aktuální scénou (🎬 Režie, Tah vypravěče, 🔊 Hromadně); tlačítka s textem stylem `inputBarButtonClass` |
 | `scene.inputOptions` | `InputArea` – horní řádek u psaní hrané scény, vpravo před ikonkami jádra | `{ sceneId }` | přepínače a ikonky modulu (▶️ značky namluvených replik); přepínač přes `InputBarToggle` |
 | `scene.dock` | `StoryEditor` – nad vstupem hrané scény, kde je dnes `DirectorPanel` | `{ sceneId }` | panel modulu ukotvený ke scéně |
-| `scene.entryActions` | `StoryPanel` – u každé repliky hrané scény, vpravo nahoře na textu vedle 🤖 AI; vidět jen u repliky rozkliknuté k editaci, aby tlačítka nerušila čtení (ne u pokynů pro AI, změn pozadí a čekajícího návrhu); klik na akci editaci neukončí | `{ sceneId, entryId }` | akce modulu nad jednou replikou (🔁 Přegenerovat u `narrator-turn`, 🔊 Namluvit u `entry-voice`) |
-| `scene.entryBadges` | `StoryPanel` – u každé repliky hrané scény, vpravo nahoře na textu (za akcemi a 🤖 AI); vidět pořád (ne u pokynů pro AI, změn pozadí a čekajícího návrhu); klik na značku repliku nerozklikne ani neukončí editaci | `{ sceneId, entryId }` | malá trvalá značka stavu repliky (▶️ namluveno u `entry-voice`) – drobná, ať neruší čtení |
+| `scene.entryActions` | `StoryPanel` – u každé repliky hrané scény, vpravo nahoře na textu vedle 🤖 AI; vidět jen u repliky rozkliknuté k editaci, aby tlačítka nerušila čtení (ne u změn pozadí); klik na akci editaci neukončí | `{ sceneId, entryId }` | akce modulu nad jednou replikou (🔁 Přegenerovat u `narrator-turn`, 🔊 Namluvit u `entry-voice`) |
+| `scene.entryBadges` | `StoryPanel` – u každé repliky hrané scény, vpravo nahoře na textu (za akcemi a 🤖 AI); vidět pořád (ne u změn pozadí); klik na značku repliku nerozklikne ani neukončí editaci | `{ sceneId, entryId }` | malá trvalá značka stavu repliky (▶️ namluveno u `entry-voice`) – drobná, ať neruší čtení |
 | `scene.proseToolbar` | `ProseEditor` – lišta editoru prózy scény, vpravo před stavem uložení (jen próza scén, ne poznámkový list) | `{ sceneId }` | akce a přepínače modulu nad prózou (🔊 Namlouvání u `entry-voice`); tlačítka stylem `inputBarButtonClass` |
 | `scene.proseDock` | `StoryEditor` – pod stránkou prózy scény | `{ sceneId }` | panel modulu ukotvený k próze (obdoba `scene.dock`); okraje si panel dává sám |
 | `scene.proseBlockBadges` | `ProseEditor` – u každého textového bloku prózy s id a textem (§8.4 Id bloků prózy), v pravém okraji stránky u začátku bloku, mimo editovatelný text; vidět pořád | `{ sceneId, blockId }` | malá trvalá značka stavu bloku (▶️ namluveno u `entry-voice`) – drobná, okraj stránky je úzký |
-| `scene.aiSettings` | `AiSceneModal` – dialog 🤖 nastavení AI scény | `{ sceneId }` + `form` | přepínače modulu pro AI ve scéně |
 | `scene.form` | `SceneModal` – formulář scény | `{ sceneId \| null }` + `form` | pole modulu u scény (výběr kontextových scén) |
 | `entity.form` | formuláře entit – dnes `CharacterModal` otevřený z editoru (ne rychlé založení postavy z výběru) | `{ kind, entityId \| null }` + `form` | rozšíření parametrů entity (D&D: úroveň, XP) |
 | `sidePanel.tab` *(zatím nevloženo)* | `SidePanel` – záložky Nitě / Frakce / … | – | vlastní záložka modulu |
@@ -623,7 +567,7 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
   `scene.aiSettings`, `scene.form`) a `campaign.toolbar` + levé okno modulů s panely (§8.4). `entity.form` přibyl
   s modulem D&D 5.5; `sidePanel.tab` je navržený a přidá se s prvním modulem, který ho použije.
 
-### 8.4 Panely modulů, události, hlídač generování
+### 8.4 Panely modulů, události, akce prázdného Enteru
 - **Panely a levé okno modulů.** Modul nabídne jeden nebo více **panelů** (`ClientModule.panels`) – větší pracovní
   plochy (stavba encounteru, družina, generátor místností). Host je zobrazuje takto (rozhodl Lukáš 5. 12. 2026):
   - **Okno modulů** = jedno plovoucí okno, které se poprvé otevře **vlevo od scény** – zrcadlově k oknu poznámek
@@ -642,28 +586,21 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
     sám uvnitř svého panelu.
   - `FloatingWindow` se přesune do SDK `ui/`, `StoryEditor` ji dál používá pro poznámky a portréty. Modální dialogy
     si modul vykreslí sám (`NestedDialog` ze SDK) ze svého `Provider`u, slotu nebo panelu.
-- **Události editoru** (`useCampaignEvent`): `scene.changed` (přepnutí scény), `suggestion.created`,
-  `suggestion.resolved` (návrh celý přijat nebo odmítnut), `scene.saved` (uloženo nastavení/formulář scény),
+- **Události editoru** (`useCampaignEvent`): `scene.changed` (přepnutí scény), `scene.saved` (uložen formulář scény),
   `campaign.reloaded`, `scene.entriesWritten { sceneId, entryIds, change: 'added' | 'edited', by: 'player' | 'ai' |
-  'import' }` (do hrané scény přibyly repliky nebo se změnil jejich text, ohlásí se po uložení; `ai` = přijatý návrh AI
-  vypravěče, `insertIntoScene` / `updateSceneEntry` z modulu, korekce 🩹; změny pozadí ani pokyny pro AI se nehlásí –
+  'import' }` (do hrané scény přibyly repliky nebo se změnil jejich text, ohlásí se po uložení; `ai` =
+  `insertIntoScene` / `updateSceneEntry` z modulu, korekce 🩹; změny pozadí se nehlásí –
   odebírá ho např. automatické namlouvání `entry-voice`). Dnešní `refreshDirector(...)` rozesetý po `StoryEditoru` se tím změní na odběr v modulu.
-- **Hlídač generování:** modul může přes `useNarratorGuard(fn)` zaregistrovat funkci
-  `(request: { sceneId: string; prompt?: string }) => boolean | Promise<boolean>`; `false` = generování se nespustí
-  (modul místo toho např. otevře panel a vytvoří brief); hlídač, který vyhodí chybu, generování také zastaví a editor
-  chybu ukáže. Tím se z `handleGenerateAi` / `handlePromptAi` odstraní
-  dnešní větve „pokročilý režim bez briefu → nejdřív režie“. Serverová pojistka (`beforeGenerate` vyhodí chybu) zůstává.
 - **Odeslání prázdného políčka (Enter):** modul může přes `useEmptySubmitAction(fn)` zaregistrovat
   `(request: { sceneId: string }) => void | Promise<void>` – co se stane, když hráč v hrané scéně odešle prázdné
-  políčko pro psaní (typicky „pokračuj ve scéně“). Pořadí v jádru (`InputArea` → `StoryEditor`): **(1)** má‑li scéna
-  zapnutého vestavěného AI vypravěče, spustí se on (dnešní chování); **(2)** jinak akce prvního zapnutého modulu,
-  který nějakou zaregistroval (pořadí registrace modulů); **(3)** jinak se nestane nic. Chybu akce (i zamítnutou
+  políčko pro psaní (typicky „pokračuj ve scéně“). Jádro (`InputArea` → `StoryEditor`) zavolá akci prvního zapnutého
+  modulu, který nějakou zaregistroval (pořadí registrace modulů); jinak se nestane nic. Chybu akce (i zamítnutou
   promise) ukáže editor v pruhu hlášek. Bez modulů je chování beze změny.
 - **Režim výběru replik:** modul přes `useEntryPicker(picker)` přepne hranou scénu (`StoryPanel`) do výběru –
   `picker = { state(entryId): 'selected' | 'selectable' | 'disabled'; onPick(entryId); disabledHint? }`. Dokud je
   zapnutý, klik na repliku příběhu **neotevře editaci**, ale zavolá `onPick` (u `disabled` nic); mazání pravým tlačítkem
   a změna mluvčího nejdou, rozepsaná editace se ukončí. Jádro repliky orámuje: vybraná = plný rámeček v barvě
-  aplikace, jde vybrat = přerušovaný, nejde = ztlumená. Pokyny pro AI, změny pozadí a čekající návrh se nevybírají.
+  aplikace, jde vybrat = přerušovaný, nejde = ztlumená. Změny pozadí se nevybírají.
   Zapnutý je nejvýš jeden výběr (poslední vyhrává); `null` nebo odpojení komponenty ho vypne. Výběr si drží modul
   (typicky v `Provider`u) a ovládání ukáže ve slotu `scene.dock` (hromadné namlouvání a přehrávání u `entry-voice`).
 - **Zvýraznění repliky:** `useEntryHighlight(entryId | null)` – jádro repliku orámuje (jako vybranou) a při změně ji
@@ -734,26 +671,11 @@ většinu samostatných nástrojů a nový slot nepotřebuje.
 
 ---
 
-## 9. Modul „Experimentální AI vypravěč“ (`experimental-narrator`)
+## 9. Modul „Experimentální AI vypravěč“ (`experimental-narrator`) – odstraněn
 
-Vše, co dnes dělá „pokročilý“ režim AI scény, beze změny chování – jen jinde a vypínatelné.
-
-| Dnes v jádru | V modulu |
-|---|---|
-| `SceneMeta.aiMode` (`basic` / `advanced`) | data modulu u scény, klíč `scene`: `{ active: boolean, director: SceneDirector \| null, contextSceneIds: string[] }`; přepínač ve slotu `scene.aiSettings` |
-| `GameSettings.rulesSystem`, `pulseOverride` | nastavení modulu `{ rulesSystem, pulseOverride }` + formulář `Settings` |
-| `solo-rpg-be/src/director/*` (Director, puls, brief, tabulky, rng, rules adapter) | `server/director/` |
-| `narrative/contextBuilder.ts` (kontext kampaně) | `server/context/` – přispívá do slotu promptu `context` |
-| `director/briefPrompt.ts` (sekce „Režie“) | přispívá do slotu promptu `direction` |
-| `ai/sceneContextScenes.ts` + použití AI `context` | `server/context/` + použití AI modulu `context-scenes` |
-| `SceneMeta.contextScenes` (hrany `links`) | `contextSceneIds` v datech modulu u scény; výběr ve slotu `scene.form` |
-| routy `…/scenes/:scene/director/*`, `…/context-scenes` | routy modulu `…/modules/experimental-narrator/scenes/:scene/…` |
-| události `director.*` | `module.experimental-narrator.*` |
-| `DirectorPanel.tsx`, `utils/director.ts`, stav Režie ve `StoryEditor` | `client/` (`Provider` + sloty `scene.dock`, `scene.inputToolbar`) |
-| typy Directoru v `packages/shared` | `shared/` modulu |
-
-Modul je zároveň **referenční implementace**: používá manifest s nastavením, data u entity, vlastní routy, hooky
-vypravěče, vlastní použití AI, `Provider`, čtyři sloty, události editoru a hlídač generování.
+Modul (Director, puls, výběr kontextových scén, hooky vypravěče) byl odstraněn i s daty v úklidu před grafem entit
+(`docs/TASK_GRAPH_1_CLEANUP.md`, fáze 1). Referenční implementací kontraktu jsou dnes `narrator-turn`,
+`scene-opening` a `entry-voice`.
 
 ---
 

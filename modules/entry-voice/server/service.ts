@@ -47,7 +47,7 @@ export class VoiceService {
     if (!entries) throw new NotFoundError('Scéna neexistuje.')
     const entry = entries.find(e => e.id === entryId)
     if (!entry) throw new NotFoundError('Replika ve scéně není – možná ji mezitím někdo smazal.')
-    if (entry.kind === 'prompt' || entry.kind === 'background') throw new ValidationError('Namluvit jde jen repliku příběhu.')
+    if (entry.kind === 'background') throw new ValidationError('Namluvit jde jen repliku příběhu.')
     const ai = entry.characterName ? await this.characterVoice(game, [entry.characterName]) : undefined
     return this.record(game, sceneId, entryId, { source: entry.text, spoken: entry.text, ai, what: 'Replika', long: 'dlouhá' })
   }

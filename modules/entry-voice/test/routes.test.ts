@@ -192,9 +192,9 @@ describe('namlouvání repliky', () => {
     expect(String(fetch.mock.calls[2][0])).toContain('/v1/text-to-speech/cgSgspJ2msm6clMCkdW9')
   })
 
-  it('pokyn pro AI ani neznámou repliku namluvit nejde', async () => {
+  it('změnu pozadí ani neznámou repliku namluvit nejde', async () => {
     mockSpeech()
-    await storage.saveSceneEntries(G, play.id, [{ id: 'p1', kind: 'prompt', characterName: null, narratorName: null, text: 'Ať se něco stane.', timestamp: 1 }])
+    await storage.saveSceneEntries(G, play.id, [{ id: 'p1', kind: 'background', characterName: null, narratorName: null, text: 'https://example.com/pozadi.jpg', timestamp: 1 }])
     expect((await narrate('p1')).statusCode).toBe(400)
     expect((await narrate('neni')).statusCode).toBe(404)
   })

@@ -6,12 +6,6 @@ import type {
   AiRequestsResponse,
   AiProviderInfo,
   GameAiConfig,
-  AiGenerateRequest,
-  AiSuggestion,
-  AiSuggestionAcceptRequest,
-  AiSuggestionAcceptResponse,
-  AiSuggestionRejectRequest,
-  AiSuggestionState,
   AssetKind,
   AssetResponse,
   Character,
@@ -386,35 +380,6 @@ export const correctScene = (game: string, sceneId: string, blocks: SceneCorrect
 /** Import odehraného přepisu (`**Jméno**: text`) – BE ho rozdělí na záznamy podle mluvčích a připíše na konec scény */
 export const importSceneTranscript = (game: string, sceneId: string, text: string, resolutions?: Record<string, string>) =>
   request<SceneImportResponse>('POST', `${gamePath(game)}/scenes/${encodeURIComponent(sceneId)}/import`, { text, resolutions } satisfies SceneImportRequest)
-
-// ---------- AI vypravěč: návrh → přijmout / odmítnout ----------
-
-/** Nechá aktuálního vypravěče navrhnout pokračování; nic se neukládá, návrh se zobrazí k přijetí/odmítnutí. `prompt` = jednorázový pokyn hráče */
-export const generateAiSuggestion = (game: string, sceneId: string, prompt?: string) =>
-  request<AiSuggestion>('POST', `${gamePath(game)}/scenes/${encodeURIComponent(sceneId)}/ai`, { prompt: prompt?.trim() || undefined } satisfies AiGenerateRequest)
-
-/** Rozpracovaný (nepřijatý) návrh scény + nasbírané důvody odmítnutí */
-export const getAiSuggestion = (game: string, sceneId: string) =>
-  request<AiSuggestionState>('GET', `${gamePath(game)}/scenes/${encodeURIComponent(sceneId)}/ai/suggestion`)
-
-/**
- * Přijme návrh – `entries` jsou (hráčem případně upravené) záznamy, které BE připíše na konec scény.
- * `partial` = přijetí jen části (hodnocení po replikách); zbylé repliky vrátí BE jako `suggestion`.
- */
-export const acceptAiSuggestion = (game: string, sceneId: string, suggestionId: string, entries: StoryEntry[], partial = false) =>
-  request<AiSuggestionAcceptResponse>(
-    'POST',
-    `${gamePath(game)}/scenes/${encodeURIComponent(sceneId)}/ai/suggestions/${encodeURIComponent(suggestionId)}/accept`,
-    { entries, partial } satisfies AiSuggestionAcceptRequest,
-  )
-
-/** Odmítne návrh; neprázdný důvod dostane model při dalším pokusu */
-export const rejectAiSuggestion = (game: string, sceneId: string, suggestionId: string, reason: string) =>
-  request<AiSuggestionState>(
-    'POST',
-    `${gamePath(game)}/scenes/${encodeURIComponent(sceneId)}/ai/suggestions/${encodeURIComponent(suggestionId)}/reject`,
-    { reason } satisfies AiSuggestionRejectRequest,
-  )
 
 /** Nechá AI shrnout děj scény (nic neukládá – výsledek se vloží do pole „Shrnutí“ v dialogu scény) */
 export const summarizeScene = (game: string, sceneId: string) =>

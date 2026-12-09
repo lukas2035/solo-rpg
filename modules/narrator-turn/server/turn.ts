@@ -5,7 +5,7 @@
  * co ví jen vypravěč → dosavadní průběh (ořezaný na rozpočet od nejstarších) → pokyn hráče → úkol.
  * U přegenerování repliky jde průběh jen po ni a úkol žádá jen ji (s původním zněním a pokynem, jak ji přepsat).
  * Vypravěč scény je jen mluvčí – jeho `aiPrompt` se nečte (§9.3).
- * Struktura vychází z vestavěného vypravěče jádra (`solo-rpg-be/src/ai/scenePrompt.ts`), píše se ale znovu (§9.3).
+ * Struktura vychází z někdejšího vestavěného vypravěče jádra (odstraněn, docs/TASK_GRAPH_1_CLEANUP.md).
  */
 import { campaignNarratorName, type Character, type Narrator, type StoryEntry } from '@solo-rpg/shared'
 import { formatTranscript, parseSpeakerLines, storyEntries, transcriptCutoff, type ChatMessage, type GenerationMaterial } from '@solo-rpg/module-sdk/server'

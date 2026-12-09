@@ -49,7 +49,6 @@ MISTRAL_API_KEY=      # klíč z https://console.mistral.ai/api-keys
 MISTRAL_MODEL=mistral-medium-latest
 VENICE_API_KEY=       # klíč z https://venice.ai/settings/api (necenzurované modely)
 VENICE_MODEL=venice-uncensored-1-2
-AI_PROMPT_PATH=prompts/scene-prompt.md   # výchozí prompt pro vedení scény (uprav si ho podle sebe)
 ```
 
 V `.env` se zadávají jen API klíče providerů (`*_MODEL` je model předvyplněný u nové AI). Která AI se k čemu použije, se nastavuje

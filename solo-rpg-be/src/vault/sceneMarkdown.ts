@@ -17,9 +17,9 @@ import type { StoryEntry } from '@solo-rpg/shared'
  * (`**<název vypravěče kampaně>**:`, starý zápis `**DM**:` / `**Vypravěč**:`) se čte jako vypravěč bez jména.
  * Text za dvojtečkou na téže řádce = jednořádkový záznam, text od nové řádky = markdown.
  *
- * Další atributy markeru: `kind="prompt"` (jednorázový prompt hráče pro AI, hlavička `**Prompt AI**:`),
- * `ai="1"` (text vygenerovala AI), `prompt="<id>"` (id promptu, podle kterého AI psala),
+ * Další atributy markeru: `ai="1"` (text vygenerovala AI),
  * `kind="background"` (změna obrázku na pozadí scény, hlavička `**Pozadí**:` a za ní odkaz na obrázek).
+ * Záznamy `kind="prompt"` (pokyny pro odstraněného vestavěného AI vypravěče) se při čtení zahazují.
  */
 
 const ENTRY_MARKER = /<!--\s*entry\s+([^>]*?)\s*-->/g
@@ -30,8 +30,6 @@ const SPEAKER_LINE_GLOBAL = /^\*\*(?:\[\[[^\]]+?\]\]|[^*\n]+?)\*\*:/gm
 /** Hlavička vypravěče bez souboru; `DM` je historický zápis */
 const NARRATOR_FALLBACK = 'Vypravěč'
 const LEGACY_NARRATOR_NAMES = new Set(['DM', NARRATOR_FALLBACK])
-/** Hlavička záznamu typu prompt (jen pro čitelnost v Obsidianu; rozhoduje atribut `kind`) */
-const PROMPT_LABEL = 'Prompt AI'
 /** Hlavička záznamu typu background (změna pozadí scény); text záznamu je odkaz na obrázek */
 const BACKGROUND_LABEL = 'Pozadí'
 
@@ -80,10 +78,8 @@ export function renameNarratorAlias(body: string, narratorNames: Iterable<string
 export function serializeEntries(entries: StoryEntry[], nicknames: ReadonlyMap<string, string> = new Map(), narratorAlias?: string): string {
   return entries
     .map(entry => {
-      const speaker = entry.kind === 'prompt'
-        ? `**${PROMPT_LABEL}**:`
-        : entry.kind === 'background'
-          ? `**${BACKGROUND_LABEL}**:`
+      const speaker = entry.kind === 'background'
+        ? `**${BACKGROUND_LABEL}**:`
         : entry.characterName !== null
           ? speakerLink(entry.characterName, nicknames.get(entry.characterName))
           : entry.narratorName
@@ -95,7 +91,6 @@ export function serializeEntries(entries: StoryEntry[], nicknames: ReadonlyMap<s
       const attrs = [`id="${entry.id}"`, `ts="${entry.timestamp}"`]
       if (entry.kind) attrs.push(`kind="${entry.kind}"`)
       if (entry.ai) attrs.push('ai="1"')
-      if (entry.promptId) attrs.push(`prompt="${entry.promptId.replace(/"/g, '')}"`)
       return `<!-- entry ${attrs.join(' ')} -->\n${speaker}${separator}${text}`
     })
     .join('\n\n')
@@ -120,12 +115,11 @@ export function parseEntries(body: string, known: SceneSpeakers = { characters: 
       id: attrs.id || `md-${fallbackTs}`,
       timestamp: Number.isFinite(timestamp) && timestamp > 0 ? timestamp : fallbackTs,
     }
-    if (attrs.kind === 'prompt' || attrs.kind === 'background') {
-      // Prompt pro AI / změna pozadí: hlavička je jen popisek, mluvčího nemá
+    if (attrs.kind === 'background') {
+      // Změna pozadí: hlavička je jen popisek, mluvčího nemá
       const match = trimmed.match(SPEAKER_LINE)
       const text = (match ? trimmed.slice(match[0].length) : trimmed).replace(/^\n/, '').trim()
-      if (attrs.kind === 'background') entries.push({ ...base, characterName: null, narratorName: null, text, kind: 'background' })
-      else entries.push({ ...base, characterName: null, narratorName: null, text, timestamp: base.timestamp, kind: 'prompt', markdown: text.includes('\n') || undefined })
+      entries.push({ ...base, characterName: null, narratorName: null, text, kind: 'background' })
       return
     }
     const parsed = parseSpeaker(trimmed, characters, narrators, unnamedNarrators)
@@ -136,7 +130,6 @@ export function parseEntries(body: string, known: SceneSpeakers = { characters: 
       text: parsed.text,
       markdown: parsed.markdown || undefined,
       ai: attrs.ai === '1' || attrs.ai === 'true' || undefined,
-      promptId: attrs.prompt || undefined,
     })
   }
 
@@ -144,8 +137,9 @@ export function parseEntries(body: string, known: SceneSpeakers = { characters: 
   const pushChunk = (attrs: Record<string, string>, chunk: string) => {
     const trimmed = chunk.trim()
     if (!trimmed) return
-    // Prompt pro AI se nedělí – může obsahovat libovolný markdown včetně tučných hlaviček; změna pozadí je jen odkaz
-    if (attrs.kind === 'prompt' || attrs.kind === 'background') {
+    // Pokyn pro odstraněného AI vypravěče se zahodí celý (může obsahovat tučné hlavičky); změna pozadí je jen odkaz
+    if (attrs.kind === 'prompt') return
+    if (attrs.kind === 'background') {
       pushSingle(attrs, trimmed)
       return
     }

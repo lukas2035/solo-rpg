@@ -37,8 +37,6 @@ export interface Config {
     correctionModePromptPaths: Record<CorrectionMode, string>
     /** Úroveň uvažování korektora při literární revizi (`rewrite`) – AI_CORRECTION_REWRITE_REASONING_EFFORT; null = neposílá se */
     correctionRewriteReasoningEffort: string | null
-    /** Absolutní cesta k souboru s výchozím promptem pro vedení scény */
-    promptPath: string
     /** Absolutní cesta k souboru s promptem pro AI shrnutí děje scény */
     summaryPromptPath: string
     /** Absolutní cesta k souboru s promptem o kostkách/orákulu a herních pravidlech pod příběhem */
@@ -77,7 +75,6 @@ export function loadConfig(): Config {
       return [id, { apiKey: process.env[def.apiKeyEnv]?.trim() || null, defaultModel: process.env[def.modelEnv]?.trim() || def.defaultModel }]
     }),
   ) as Record<AiProvider, AiProviderConfig>
-  const promptPath = path.resolve(process.cwd(), process.env.AI_PROMPT_PATH ?? 'prompts/scene-prompt.md')
   const summaryPromptPath = path.resolve(process.cwd(), process.env.AI_SUMMARY_PROMPT_PATH ?? 'prompts/scene-summary-prompt.md')
   const rulesPromptPath = path.resolve(process.cwd(), process.env.AI_RULES_PROMPT_PATH ?? 'prompts/rules-prompt.md')
   const prosePromptPath = path.resolve(process.cwd(), process.env.AI_PROSE_PROMPT_PATH ?? 'prompts/prose-prompt.md')
@@ -106,6 +103,6 @@ export function loadConfig(): Config {
     port,
     databaseUrl,
     dataDir,
-    ai: { providers, correctionPromptPath, correctionModePromptPaths, correctionRewriteReasoningEffort, promptPath, summaryPromptPath, rulesPromptPath, prosePromptPath, proseRewritePromptPath, imagePromptPath, maxTokens, temperature, contextTokens, transcriptTokens, generationRunsKept, debug },
+    ai: { providers, correctionPromptPath, correctionModePromptPaths, correctionRewriteReasoningEffort, summaryPromptPath, rulesPromptPath, prosePromptPath, proseRewritePromptPath, imagePromptPath, maxTokens, temperature, contextTokens, transcriptTokens, generationRunsKept, debug },
   }
 }

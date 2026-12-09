@@ -40,7 +40,7 @@ interface ModuleHostProviderProps {
   modules: GameModulesState
   onModulesChange: (modules: GameModulesState) => void
   snapshot: CampaignSnapshot
-  actions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify' | 'insertIntoScene' | 'updateSceneEntry' | 'saveProse' | 'clearProseBlockIds'>
+  actions: Pick<CampaignActions, 'reload' | 'notify' | 'insertIntoScene' | 'updateSceneEntry' | 'saveProse' | 'clearProseBlockIds'>
   runtime: ModuleRuntime
   children: ReactNode
 }
@@ -103,7 +103,6 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
     gameName,
     actions: {
       reload: () => latest.current.actions.reload(),
-      generateNarrator: prompt => latest.current.actions.generateNarrator(prompt),
       notify: (message, kind) => latest.current.actions.notify(message, kind),
       insertIntoScene: content => latest.current.actions.insertIntoScene(content),
       updateSceneEntry: (entryId, change) => latest.current.actions.updateSceneEntry(entryId, change),
@@ -133,7 +132,6 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
     request: (moduleId, method, path, body) => api.moduleRequest(gameName, moduleId, method, path, body),
     assetUrl: ref => api.assetUrl(gameName, ref, assetVersion),
     subscribe: (name, handler) => runtime.subscribe(name, handler),
-    addGuard: guard => runtime.addGuard(guard),
     addEmptySubmitAction: (moduleId, action) => runtime.addEmptySubmitAction(moduleId, action),
     setEntryPicker: (moduleId, next) =>
       setPicker(prev => (next ? { moduleId, picker: next } : prev?.moduleId === moduleId ? null : prev)),

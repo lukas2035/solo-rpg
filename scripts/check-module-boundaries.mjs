@@ -13,7 +13,6 @@ const CODE_EXT = /\.(ts|tsx|js|jsx|mjs|cjs)$/
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'coverage', '.vite'])
 const DOC = 'docs/ARCHITECTURE_MODULES.md'
 const SDK_CLIENT = 'packages/module-sdk/src/client.tsx'
-const SDK_SERVER = 'packages/module-sdk/src/server.ts'
 
 const errors = []
 const fail = (where, message) => errors.push(`${where}  ${message}`)
@@ -256,18 +255,6 @@ function compare(label, codeFile, codeNames, docNames, docOnlyAllowed = new Set(
   const sdkSlots = new Set(declaration ? [...declaration[1].matchAll(/'([^']+)'/g)].map((m) => m[1]) : [])
   if (!declaration) fail(SDK_CLIENT, 'chybí `export type SlotId`')
   compare('slot', SDK_CLIENT, sdkSlots, docSlots, notInserted)
-}
-
-{
-  const hookNames = (code) => {
-    const body = code.match(/export interface NarratorHooks\s*\{([\s\S]*?)\n\}/)
-    return body ? new Set([...stripComments(body[1]).matchAll(/^\s*(\w+)\??\s*\(/gm)].map((m) => m[1])) : null
-  }
-  const docHooks = hookNames(docSection('6.3'))
-  const sdkHooks = hookNames(read(SDK_SERVER))
-  if (!docHooks) fail(DOC, 'v §6.3 chybí `export interface NarratorHooks`')
-  if (!sdkHooks) fail(SDK_SERVER, 'chybí `export interface NarratorHooks`')
-  if (docHooks && sdkHooks) compare('hook', SDK_SERVER, sdkHooks, docHooks)
 }
 
 if (errors.length) {

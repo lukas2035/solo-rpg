@@ -67,7 +67,7 @@ function GenerationBriefField({ value, onSave }: { value: string; onSave: (value
 }
 
 const USAGE_LABELS: Record<AiUsage, { label: string; hint: string }> = {
-  narrator: { label: '🎭 Vypravěč ve scénách typu hra', hint: 'Píše další text do hrané scény (tlačítka „AI pokračuje“ a „Zadat prompt“).' },
+  narrator: { label: '🧩 Výchozí AI pro moduly', hint: 'Výchozí AI pro moduly, které nemají vlastní (např. Tah vypravěče, Začátek scény) – použije se, dokud jim v sekci modulů nepřiřadíš jinou.' },
   summary: { label: '📚 Shrnutí běžných scén', hint: 'Shrnuje děj scén bez obsahu pro dospělé a navrhuje nové questy.' },
   'summary-adult': { label: '📚 Shrnutí scén s obsahem pro dospělé 🔞', hint: 'Shrnuje scény označené 🔞 (erotický a pornografický text) – i při hromadném doplňování shrnutí.' },
   prose:  { label: '✍️ Próza', hint: 'Pokračování textu a přepis označeného úseku ve scénách typu próza.' },

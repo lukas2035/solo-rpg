@@ -128,7 +128,7 @@ export interface StorageProvider {
   /** Uloží nastavení AI kampaně; neplatné vazby (duplicitní jméno, použití odkazující na neexistující AI) → ValidationError */
   saveGameAi(name: string, config: GameAiConfig): Promise<GameAiConfig>
 
-  /** Neměnný log událostí hry (AI návrhy, později patche stavu) – viz tabulka `events` */
+  /** Neměnný log událostí hry (události modulů, později záznam změn grafu) – viz tabulka `events` */
   appendEvent(name: string, event: GameEventInput): Promise<void>
   /** Poslední události hry daných druhů, od nejnovější (`limit` nejvýš 500) */
   listEvents(name: string, query: { kinds: readonly string[]; sceneId?: string; limit?: number }): Promise<GameEvent[]>
@@ -136,7 +136,7 @@ export interface StorageProvider {
 
 export interface GameEventInput {
   sceneId: string | null
-  /** Druh události, např. `ai.suggestion.accepted` */
+  /** Druh události, např. `graph.change`; události modulů mají předponu `module.<id>.` */
   kind: string
   payload: unknown
 }

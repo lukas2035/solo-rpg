@@ -38,18 +38,12 @@ interface CharacterBarProps {
   onRenameGame?: () => Promise<boolean>
   /** Otevře výběr aktuálního vypravěče */
   onSelectNarrator?: () => void
-  /** Otevře nastavení AI vypravěče pro aktuální scénu */
-  onOpenAi?: () => void
   /** Otevře dialog AI providerů (přes koho a jakým modelem se AI volá; společné pro všechny hry) */
   onOpenAiProviders?: () => void
   /** Otevře dialog pravidel pod příběhem (popis systému + systém pro režii) */
   onOpenRules?: () => void
   /** Otevře dialog nastavení kampaně (přehled všech parametrů ukládaných pro celou kampaň) */
   onOpenCampaignSettings?: () => void
-  /** AI je pro aktuální scénu zapnutá (zvýraznění tlačítka) */
-  aiEnabled?: boolean
-  /** AI právě generuje odpověď */
-  aiBusy?: boolean
   /** Otevře dialog herního sezení (stopky, hodnocení) */
   onOpenSession?: () => void
   /** Stopky sezení běží (zvýraznění tlačítka) */
@@ -110,12 +104,9 @@ export default function CharacterBar({
   onExportGame,
   onRenameGame,
   onSelectNarrator,
-  onOpenAi,
   onOpenAiProviders,
   onOpenRules,
   onOpenCampaignSettings,
-  aiEnabled = false,
-  aiBusy = false,
   onOpenSession,
   sessionRunning = false,
   sessionPaused = false,
@@ -374,19 +365,6 @@ export default function CharacterBar({
             className="w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
           >
             🎭
-          </button>
-          <button
-            type="button"
-            onClick={() => onOpenAi?.()}
-            title={aiEnabled ? 'AI vypravěč je pro tuto scénu zapnutý – nastavení' : 'AI vypravěč pro tuto scénu (vypnuto) – nastavení'}
-            className={`relative w-8 h-8 rounded-md border bg-black/50 flex items-center justify-center cursor-pointer text-sm hover:bg-black/80 transition-all ${
-              aiEnabled ? 'border-cyan-400 bg-cyan-500/20 text-cyan-300 hover:border-cyan-300' : 'border-[var(--accent)]/60 text-[var(--accent)] hover:border-[var(--accent)]'
-            } ${aiBusy ? 'animate-pulse' : ''}`}
-          >
-            🤖
-            {aiEnabled && (
-              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_6px_rgba(34,211,238,0.9)] pointer-events-none" />
-            )}
           </button>
           {onOpenAiProviders && (
             <button

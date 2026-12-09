@@ -1,6 +1,6 @@
 /**
- * Přepis scény pro AI a parsování odpovědí ve tvaru `Jméno: text` – sdílí ho vestavěný vypravěč jádra
- * (`solo-rpg-be/src/ai/scenePrompt.ts` re‑exportuje) i generátory modulů.
+ * Přepis scény pro AI a parsování odpovědí ve tvaru `Jméno: text` – sdílí ho jádro (shrnutí scény, import přepisu)
+ * i generátory modulů.
  */
 import type { Character, Narrator, StoryEntry } from '@solo-rpg/shared'
 

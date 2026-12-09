@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import {
-  AiReviewSchema,
   FactionStanceSchema,
   FactionStatusSchema,
   FactionTypeSchema,
@@ -53,12 +52,7 @@ export const CharacterFields = z.object({
 export const NarratorFields = z.object({ description: z.string(), aiPrompt: z.string(), ...legacy })
 export const SceneFields = z.object({
   description: z.string(),
-  ai: z.boolean(),
   aiPrompt: z.string(),
-  /** Posílat AI sekci o kostkách a pravidlech při generování textů této scény */
-  rulesInAi: z.boolean(),
-  /** Způsob schvalování textů od AI (panel / inline / auto) */
-  aiReview: AiReviewSchema,
   /** Ztmavený obrázek na pozadí scény (výchozí false = původní jas) */
   darkBackground: z.boolean(),
   /** Scéna obsahuje obsah pro dospělé (explicitní erotiku) */
@@ -186,8 +180,10 @@ export const KIND_VERSIONS: Record<EntityKind, { current: number; migrations: Re
   // v11: příznak obsahu pro dospělé (stávající scény ho nemají)
   // v12: pokročilý režim AI se přestěhoval do modulu – `aiMode` a stav Režie se zahazují (vědomá výjimka z pravidla
   //      „migrace neztrácí informaci“: modul stará data nepřebírá, všechny scény jsou po migraci základní)
+  // v13: vestavěný AI vypravěč je odstraněn – přepínač `ai`, `rulesInAi` a `aiReview` se zahazují (vědomá výjimka
+  //      z pravidla „migrace neztrácí informaci“, docs/TASK_GRAPH_1_CLEANUP.md fáze 2)
   scene: {
-    current: 12,
+    current: 13,
     migrations: {
       1: old => ({ ...(old as object), summaryStale: false }),
       2: old => ({ ...(old as object), director: null }),
@@ -208,6 +204,10 @@ export const KIND_VERSIONS: Record<EntityKind, { current: number; migrations: Re
       10: old => ({ ...(old as object), adult: false }),
       11: old => {
         const { aiMode: _aiMode, director: _director, ...rest } = old as { aiMode?: unknown; director?: unknown }
+        return rest
+      },
+      12: old => {
+        const { ai: _ai, rulesInAi: _rulesInAi, aiReview: _aiReview, ...rest } = old as { ai?: unknown; rulesInAi?: unknown; aiReview?: unknown }
         return rest
       },
     },

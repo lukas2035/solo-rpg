@@ -4,7 +4,6 @@ import matter from 'gray-matter'
 import { z } from 'zod'
 import {
   campaignNarratorName,
-  AiReviewSchema,
   DEFAULT_PROSE_BACKGROUND,
   PROSE_FONT_LIGHT,
   ProseBackgroundSchema,
@@ -1139,8 +1138,7 @@ export class ObsidianVaultProvider implements StorageProvider {
     const scenes: SceneFile[] = []
     // Starší soubory scén bez klíče `characters` → všechny postavy hry
     let allCharacterNames: string[] | null = null
-    // Starší vault měl přepínač pravidel pro AI a jas pozadí u hry (`rulesInAi`, `brightBackground` v game.md) – scény bez vlastního klíče je převezmou
-    let gameRulesInAi: boolean | null = null
+    // Starší vault měl jas pozadí u hry (`brightBackground` v game.md) – scény bez vlastního klíče ho převezmou
     let gameDarkBackground: boolean | null = null
     // Starší vault měl vypravěče u hry (`narrator` v game.md) – scény bez klíče `narrator` ho převezmou (explicitní null = bez vypravěče)
     let gameNarrator: string | null | undefined
@@ -1160,9 +1158,6 @@ export class ObsidianVaultProvider implements StorageProvider {
       const narratorRaw = data.narrator === undefined ? gameNarrator : parseLink(data.narrator)
       // Vypravěč scény musí existovat jako soubor (kanonický zápis jména); jinak žádný
       const narrator = narratorRaw ? (narratorNames.find(n => nameKey(n) === nameKey(narratorRaw)) ?? null) : null
-      if (typeof data.rulesInAi !== 'boolean' && gameRulesInAi === null) {
-        gameRulesInAi = (await this.readGameFile(dir))?.data.rulesInAi === true
-      }
       if (typeof data.darkBackground !== 'boolean' && gameDarkBackground === null) {
         // Dřívější `brightBackground: false` = ztmavené pozadí
         gameDarkBackground = (await this.readGameFile(dir))?.data.brightBackground === false
@@ -1189,11 +1184,8 @@ export class ObsidianVaultProvider implements StorageProvider {
           characters: data.characters === undefined ? (allCharacterNames ?? []) : parseCharacterLinks(data.characters),
           location: parseLink(data.location),
           narrator,
-          ai: data.ai === true,
           aiCharacters: parseCharacterLinks(data.aiCharacters),
           aiPrompt: stringOrNull(data.aiPrompt) ?? '',
-          rulesInAi: typeof data.rulesInAi === 'boolean' ? data.rulesInAi : (gameRulesInAi ?? false),
-          aiReview: AiReviewSchema.catch('panel').parse(data.aiReview ?? 'panel'),
           darkBackground: typeof data.darkBackground === 'boolean' ? data.darkBackground : (gameDarkBackground ?? false),
           adult: data.adult === true,
           mode: SceneModeSchema.catch('play').parse(data.mode ?? 'play'),
@@ -1249,12 +1241,9 @@ export class ObsidianVaultProvider implements StorageProvider {
       characters: toCharacterLinks(meta.characters),
       location: meta.location ? `[[${meta.location}]]` : null,
       narrator: meta.narrator ? `[[${meta.narrator}]]` : null,
-      ai: meta.ai,
       aiCharacters: toCharacterLinks(meta.aiCharacters),
       aiPrompt: meta.aiPrompt.trim() ? meta.aiPrompt.trim() : null,
-      rulesInAi: meta.rulesInAi,
-      // Výchozí hodnoty (panel, původní jas) se do frontmatteru nezapisují
-      aiReview: meta.aiReview === 'panel' ? null : meta.aiReview,
+      // Výchozí hodnoty (původní jas) se do frontmatteru nezapisují
       darkBackground: meta.darkBackground ? true : null,
       adult: meta.adult ? true : null,
       // Próza: režim a vzhled (výchozí hraná scéna se nezapisuje; pozadí a písmo jen u prózy)
@@ -1270,6 +1259,8 @@ export class ObsidianVaultProvider implements StorageProvider {
       createdAt: toIso(meta.createdAt),
       updatedAt: toIso(meta.updatedAt),
     }
+    // Klíče odstraněného vestavěného AI vypravěče ze starších souborů zmizí
+    for (const key of ['ai', 'rulesInAi', 'aiReview']) delete data[key]
     const filePath = path.join(dir, SCENE_DIR, this.sceneFileName(meta.order, meta.title))
     await writeFileAtomic(filePath, matter.stringify(joinSceneBody(meta.description, meta.summary, entriesBody), data))
   }
@@ -1337,11 +1328,8 @@ export class ObsidianVaultProvider implements StorageProvider {
     // Bez explicitního seznamu převzít postavy ze scény, za kterou se nová vkládá (na začátku z dosavadní první)
     const neighbor = position > 1 ? scenes[position - 2] : scenes[0]
     const characters = await this.normalizeSceneCharacters(dir, input.characters ?? neighbor?.meta.characters ?? [])
-    // AI nastavení se do nové scény přenáší ze sousední (stejně jako postavy), jen pro postavy, které v nové scéně jsou
-    const ai = input.ai ?? neighbor?.meta.ai ?? false
-    const rulesInAi = input.rulesInAi ?? neighbor?.meta.rulesInAi ?? false
+    // Postavy hrané AI se do nové scény přenáší ze sousední (stejně jako postavy), jen ty, které v nové scéně jsou
     const darkBackground = input.darkBackground ?? neighbor?.meta.darkBackground ?? false
-    const aiReview = input.aiReview ?? neighbor?.meta.aiReview ?? 'panel'
     const mode = input.mode ?? 'play'
     const proseBackground = input.proseBackground ?? neighbor?.meta.proseBackground ?? DEFAULT_PROSE_BACKGROUND
     const proseFont = input.proseFont ?? neighbor?.meta.proseFont ?? PROSE_FONT_LIGHT
@@ -1362,9 +1350,6 @@ export class ObsidianVaultProvider implements StorageProvider {
       characters,
       location: await this.normalizeLocationRef(dir, input.location ?? null),
       narrator,
-      ai,
-      rulesInAi,
-      aiReview,
       darkBackground,
       // Obsah pro dospělé je vlastnost konkrétní scény – nedědí se
       adult: input.adult ?? false,
@@ -1430,9 +1415,6 @@ export class ObsidianVaultProvider implements StorageProvider {
       characters,
       location: input.location === undefined ? previous.location : await this.normalizeLocationRef(dir, input.location),
       narrator: input.narrator === undefined ? previous.narrator : await this.normalizeNarratorRef(dir, input.narrator),
-      ai: input.ai ?? previous.ai,
-      rulesInAi: input.rulesInAi ?? previous.rulesInAi,
-      aiReview: input.aiReview ?? previous.aiReview,
       darkBackground: input.darkBackground ?? previous.darkBackground,
       adult: input.adult ?? previous.adult,
       mode: input.mode ?? previous.mode,

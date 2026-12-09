@@ -21,6 +21,8 @@ export interface SceneFormValues {
   image: string | null | undefined
   /** Celá jména postav přítomných ve scéně */
   characters: string[]
+  /** Celá jména postav scény hraných AI (podmnožina `characters`) */
+  aiCharacters: string[]
   /** Název lokace, kde se scéna odehrává */
   location: string | null
   /** Pozice scény v pořadí (1 = první); ostatní scény se přečíslují */
@@ -60,6 +62,8 @@ interface SceneModalProps {
   defaultTitle?: string
   /** Předvybrané postavy pro novou scénu (typicky postavy poslední scény) */
   defaultCharacters?: string[]
+  /** Předvybrané postavy hrané AI pro novou scénu (typicky z poslední scény) */
+  defaultAiCharacters?: string[]
   /** Předvybraná lokace pro novou scénu (typicky lokace poslední scény) */
   defaultLocation?: string | null
   /** Všechny postavy hry, ze kterých scéna vybírá */
@@ -88,7 +92,7 @@ interface SceneModalProps {
 }
 
 /** Dialog pro vytvoření a úpravu scény (název, pozice, obrázek = pozadí scény, markdown popis, shrnutí děje, přítomné postavy) */
-export default function SceneModal({ game, onLibraryChanged, scene, scenes, image, defaultMode = 'play', defaultAdult = false, defaultTitle = '', defaultCharacters = [], defaultLocation = null, allCharacters, allLocations = [], allNotes = [], defaultNotes = [], required = false, onSubmit, onCreateCharacter, onSummarize, onDelete, onClose, moduleForm }: SceneModalProps) {
+export default function SceneModal({ game, onLibraryChanged, scene, scenes, image, defaultMode = 'play', defaultAdult = false, defaultTitle = '', defaultCharacters = [], defaultAiCharacters = [], defaultLocation = null, allCharacters, allLocations = [], allNotes = [], defaultNotes = [], required = false, onSubmit, onCreateCharacter, onSummarize, onDelete, onClose, moduleForm }: SceneModalProps) {
   const isEdit = scene !== null
   const sorted = [...scenes].sort((a, b) => a.order - b.order)
   // Pozice podle indexu v seřazeném seznamu (soubory ve vaultu mohou mít mezery v číslování)
@@ -103,6 +107,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
   const [summary, setSummary] = useState(scene?.summary ?? '')
   const [summarizing, setSummarizing] = useState(false)
   const [selected, setSelected] = useState<string[]>(scene?.characters ?? defaultCharacters)
+  const [aiSelected, setAiSelected] = useState<string[]>(scene?.aiCharacters ?? defaultAiCharacters)
   const [location, setLocation] = useState<string | null>(scene ? scene.location : defaultLocation)
   const [notes, setNotes] = useState<string[]>(scene?.notes ?? defaultNotes)
   const sortedNotes = [...allNotes].sort((a, b) => a.title.localeCompare(b.title, 'cs'))
@@ -184,6 +189,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
         summary,
         image: imageChanged ? editImage : undefined,
         characters: selected.filter(n => allCharacters.some(c => c.name === n)),
+        aiCharacters: aiSelected.filter(n => selected.includes(n) && allCharacters.some(c => c.name === n)),
         location: location && allLocations.some(l => l.title === location) ? location : null,
         order,
         mode,
@@ -245,7 +251,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
               <legend className="mb-1">Režim scény</legend>
               <div className="flex gap-2">
                 {([
-                  ['play', '🎲 Hra', 'Repliky postav, hody kostkou a AI vypravěč'],
+                  ['play', '🎲 Hra', 'Repliky postav a hody kostkou'],
                   ['prose', '✍️ Próza', 'Textový editor – souvislý text s nadpisy a obrázky, bez replik postav'],
                 ] as const).map(([value, label, hint]) => (
                   <label
@@ -390,10 +396,12 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
 
         <CharacterPicker
           game={game}
-          label="Postavy ve scéně"
+          label={<>Postavy ve scéně <span className="opacity-60">– 🤖 u vybrané postavy = hraje ji AI</span></>}
           allCharacters={allCharacters}
           selected={selected}
           onChange={setSelected}
+          aiSelected={aiSelected}
+          onAiChange={setAiSelected}
           onCreateCharacter={onCreateCharacter}
         />
 

@@ -37,8 +37,7 @@ function useTurnApi() {
 
 /**
  * Stav Tahu vypravěče sdílený sloty a dialogy: repliky aktuální hrané scény napsané tahem. Tah se vkládá rovnou do
- * scény; repliku pak jde přegenerovat. Registruje akci prázdného Enteru (vestavěný vypravěč scény má přednost –
- * to řeší jádro).
+ * scény; repliku pak jde přegenerovat. Registruje akci prázdného Enteru.
  */
 export function TurnProvider({ children }: { children: ReactNode }) {
   const { currentScene, setup } = useCampaign()

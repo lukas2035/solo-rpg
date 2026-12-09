@@ -5,15 +5,14 @@ import path from 'node:path'
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { defaultGameAiConfig, pruneModuleUsage, usagesOfAi, validateGameAiConfig, type AiSuggestion, type GameAiConfig } from '@solo-rpg/shared'
+import { defaultGameAiConfig, pruneModuleUsage, usagesOfAi, validateGameAiConfig, type GameAiConfig } from '@solo-rpg/shared'
 import { defineManifest, type ModuleManifest } from '@solo-rpg/module-sdk'
-import { defineServerModule, type ModuleServerContext, type NarratorTurn, type ServerModule } from '@solo-rpg/module-sdk/server'
+import { defineServerModule, type ModuleServerContext, type ServerModule } from '@solo-rpg/module-sdk/server'
 import { loadConfig, type Config } from '../src/config.js'
 import { resolveModuleAi, requireModuleAi } from '../src/ai/gameAi.js'
 import { AiError } from '../src/ai/types.js'
 import { ModuleHost, validateRegistry } from '../src/moduleHost/host.js'
 import { registerModuleRoutes } from '../src/moduleHost/routes.js'
-import { createNarratorPipeline } from '../src/narrative/narratorPipeline.js'
 import { sendError } from '../src/routes/games.js'
 import { FsAssetStore } from '../src/storage/AssetStore.js'
 import { openDatabase, type Database } from '../src/storage/db.js'
@@ -88,11 +87,6 @@ const alpha: ServerModule = defineServerModule({
     },
     async onSettingsChanged(game, previous, next) {
       lifecycle.push(`alpha~ ${game} ${JSON.stringify(previous)} ${JSON.stringify(next)}`)
-    },
-  },
-  narrator: {
-    async beforeGenerate() {
-      return { sections: [{ slot: 'context', markdown: 'alfa kontext' }], included: ['alfa'], tag: { from: 'alpha' } }
     },
   },
 })
@@ -411,56 +405,6 @@ describe('routy modulů', () => {
     const other = Fastify({ logger: false })
     await expect(registerModuleRoutes(other, new ModuleHost([bad], { storage, repo, generation, config, log }))).rejects.toThrow('patří hostu')
     await other.close()
-  })
-})
-
-describe('pipeline vypravěče', () => {
-  const turn = { game: G } as NarratorTurn
-  const suggestion = { moduleTags: { a: 'tag-a' } } as unknown as AiSuggestion
-
-  it('skládá sekce v pořadí přispěvatelů; tag jen když je definovaný', async () => {
-    const pipeline = createNarratorPipeline(async () => [
-      { id: 'a', hooks: { beforeGenerate: async () => ({ sections: [{ slot: 'direction', markdown: 'A1' }, { slot: 'context', markdown: 'A2' }], included: ['a'], tag: 1 }) } },
-      { id: 'b', hooks: { beforeGenerate: async () => null } },
-      { id: 'c', hooks: { beforeGenerate: async () => ({ sections: [{ slot: 'context', markdown: 'C' }] }) } },
-    ])
-    expect(await pipeline.beforeGenerate(turn)).toEqual({ context: ['A2', 'C'], direction: ['A1'], included: ['a'], tags: { a: 1 } })
-  })
-
-  it('výjimka v beforeGenerate generování zastaví; výjimka v notifikaci se jen zaloguje a další přispěvatelé běží', async () => {
-    const calls: string[] = []
-    warnings.length = 0
-    const pipeline = createNarratorPipeline(
-      async () => [
-        {
-          id: 'a',
-          hooks: {
-            beforeGenerate: async () => {
-              throw new ValidationError('Nejdřív hoď.')
-            },
-            onSuggestionAccepted: async () => {
-              throw new Error('selhal')
-            },
-          },
-        },
-        { id: 'b', hooks: { onSuggestionAccepted: async ({ tag }) => void calls.push(`b ${String(tag)}`), onSceneForgotten: async (_g, sceneId) => void calls.push(`forget ${sceneId}`) } },
-      ],
-      log,
-    )
-    await expect(pipeline.beforeGenerate(turn)).rejects.toThrow('Nejdřív hoď.')
-    await pipeline.suggestionAccepted(G, 'scn_1', suggestion)
-    await pipeline.sceneForgotten(G, 'scn_1')
-    expect(calls).toEqual(['b undefined', 'forget scn_1'])
-    expect(warnings.some(w => w.includes('a.onSuggestionAccepted'))).toBe(true)
-  })
-
-  it('host: přispěvatelé jsou jen zapnuté moduly; tag modulu se uloží pod jeho id', async () => {
-    await host.update(G, 'alpha', { enabled: false })
-    expect((await host.narratorContributors(G)).map(c => c.id)).toEqual([])
-    await host.update(G, 'alpha', { enabled: true })
-    expect((await host.narratorContributors(G)).map(c => c.id)).toEqual(['alpha'])
-    const additions = await host.narratorPipeline().beforeGenerate(turn)
-    expect(additions).toEqual({ context: ['alfa kontext'], direction: [], included: ['alfa'], tags: { alpha: { from: 'alpha' } } })
   })
 })
 

@@ -3,7 +3,6 @@ import type { GameModulesState, ModuleState, ModuleStateUpdate } from '@solo-rpg
 import type { ModuleServerContext, ServerModule } from '@solo-rpg/module-sdk/server'
 import type { FastifyBaseLogger as Logger } from 'fastify'
 import type { Config } from '../config.js'
-import { createNarratorPipeline, type NarratorContributor, type NarratorPipeline } from '../narrative/narratorPipeline.js'
 import type { GenerationRepository } from '../storage/GenerationRepository.js'
 import { newPrefixedId } from '../storage/ids.js'
 import type { ModuleRepository } from '../storage/ModuleRepository.js'
@@ -249,17 +248,5 @@ export class ModuleHost {
     await this.deps.repo.deleteAll(await this.deps.repo.gameId(game), moduleId)
     await this.deps.storage.deleteModuleFiles(game, moduleId)
     return this.deps.repo.updateModules(game, () => ({ [moduleId]: null }))
-  }
-
-  /** Přispěvatelé do vypravěče: zapnuté moduly kampaně v pořadí registrace */
-  async narratorContributors(game: string): Promise<NarratorContributor[]> {
-    const withHooks = this.modules.filter(m => m.module.narrator)
-    if (!withHooks.length) return []
-    const state = await this.deps.repo.state(game)
-    return withHooks.filter(m => state[m.module.manifest.id]?.enabled === true).map(m => ({ id: m.module.manifest.id, hooks: m.module.narrator! }))
-  }
-
-  narratorPipeline(): NarratorPipeline {
-    return createNarratorPipeline(game => this.narratorContributors(game), this.deps.log)
   }
 }

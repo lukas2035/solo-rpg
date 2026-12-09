@@ -34,21 +34,15 @@ interface InputAreaProps {
   narratorName: string | null
   /** Otevře vytvoření prvního vypravěče (tlačítko „Zadat vypravěče“) */
   onCreateNarrator: () => void
-  /** Scéna řízená AI: tlačítko 🤖 vpravo od vypravěče nechá AI napsat další text; undefined = AI ve scéně vypnutá */
-  onGenerateAi?: () => void
-  /** Odeslání prázdného políčka, když AI vypravěč ve scéně není (akce modulu); true = akce se spustila */
+  /** Odeslání prázdného políčka (akce modulu); true = akce se spustila */
   onEmptySubmit?: () => boolean
-  /** Otevře dialog „Zadat prompt“ – jednorázový pokyn pro další text AI; undefined = bez tlačítka */
-  onPromptAi?: () => void
-  /** AI právě generuje – tlačítko je neaktivní a pulzuje */
-  aiBusy?: boolean
   /** Ruční korekce celé scény (🩹); undefined = bez tlačítka */
   onCorrectScene?: () => void
   /** Korekce scény právě běží – tlačítko je neaktivní a pulzuje */
   correctionBusy?: boolean
 }
 
-export default function InputArea({ sceneId, characters, showShortcutNumbers, onAddEntry, darkBackground = false, onDarkBackgroundChange, onOpenBackground, onInsertBackground, onToggleInteractive, interactive = false, narratorName, onCreateNarrator, onGenerateAi, onEmptySubmit, onPromptAi, aiBusy = false, onCorrectScene, correctionBusy = false }: InputAreaProps) {
+export default function InputArea({ sceneId, characters, showShortcutNumbers, onAddEntry, darkBackground = false, onDarkBackgroundChange, onOpenBackground, onInsertBackground, onToggleInteractive, interactive = false, narratorName, onCreateNarrator, onEmptySubmit, onCorrectScene, correctionBusy = false }: InputAreaProps) {
   const [text, setText] = useState('')
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null)
   const [quoteMode, setQuoteMode] = useState(false)
@@ -164,13 +158,8 @@ export default function InputArea({ sceneId, characters, showShortcutNumbers, on
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     let finalText = text
-    // Prázdné políčko (nebo jen předvyplněná uvozovka) + odeslání = „🤖 AI pokračuje“, pokud je AI ve scéně zapnutá;
-    // jinak akce prázdného Enteru z modulu (pokud nějaká je)
+    // Prázdné políčko (nebo jen předvyplněná uvozovka) + odeslání = akce prázdného Enteru z modulu (pokud nějaká je)
     const isEmpty = finalText.trim() === '' || (quoteMode && finalText.trim() === '"')
-    if (isEmpty && onGenerateAi) {
-      if (!aiBusy) onGenerateAi()
-      return
-    }
     if (isEmpty && onEmptySubmit?.()) return
     // Text vypravěče nelze zadat, dokud hra žádného vypravěče nemá
     if (activeCharacterId === null && !hasNarrator) {
@@ -202,37 +191,13 @@ export default function InputArea({ sceneId, characters, showShortcutNumbers, on
         : 'bg-black/70 text-gray-400 border-2 border-[#aa3bff]/40 hover:border-[#aa3bff]/70'
     }`
 
-  const aiButtonClass =
-    'px-2.5 py-1 rounded-md text-xs font-bold whitespace-nowrap cursor-pointer transition-all bg-black/70 text-cyan-300 border border-cyan-500/60 hover:border-cyan-400 hover:bg-cyan-950/60 disabled:cursor-wait'
   const iconButtonClass = 'text-sm cursor-pointer hover:scale-110 transition-transform'
 
   return (
     <div className="flex-shrink-0 border-t-2 border-[#aa3bff]/50 bg-black/90 px-4 pt-3 pb-4 flex flex-col gap-2.5">
-      {/* Horní řádek: vlevo akce (AI, moduly), vpravo přepínače a ikonky */}
+      {/* Horní řádek: vlevo akce modulů, vpravo přepínače a ikonky */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          {hasNarrator && onGenerateAi && (
-            <button
-              type="button"
-              onClick={onGenerateAi}
-              disabled={aiBusy}
-              title={aiBusy ? `${narratorName} píše…` : `Nechat AI (${narratorName}) napsat další text do scény (nebo Enter v prázdném políčku)`}
-              className={`${aiButtonClass} ${aiBusy ? 'animate-pulse border-cyan-400' : ''}`}
-            >
-              🤖 {aiBusy ? 'Píše…' : 'AI pokračuje'}
-            </button>
-          )}
-          {hasNarrator && onGenerateAi && onPromptAi && (
-            <button
-              type="button"
-              onClick={onPromptAi}
-              disabled={aiBusy}
-              title={`Zadat jednorázový pokyn, podle kterého má AI (${narratorName}) napsat další text`}
-              className={`${aiButtonClass} disabled:opacity-60`}
-            >
-              ✍️ Zadat prompt
-            </button>
-          )}
           {sceneId && <ModuleSlot name="scene.inputToolbar" sceneId={sceneId} />}
         </div>
 

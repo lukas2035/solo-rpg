@@ -127,6 +127,13 @@
       "when": 1796853902965,
       "tag": "0017_remove_experimental_narrator",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796854118188,
+      "tag": "0018_remove_ai_narrator",
+      "breakpoints": true
     }
   ]
 }

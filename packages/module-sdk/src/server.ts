@@ -1,5 +1,5 @@
 /** Serverová část kontraktu modulů (docs/ARCHITECTURE_MODULES.md §6, §7; AI generování: docs/ARCHITECTURE_AI_GENERATION.md) */
-import type { AiSuggestion, ContextSection, ContextSource, GameDetail, GenerationRun, SceneMemoryItem, SceneMeta, StoryEntry } from '@solo-rpg/shared'
+import type { ContextSection, ContextSource, GameDetail, GenerationRun, SceneMemoryItem, SceneMeta } from '@solo-rpg/shared'
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify'
 import type { ChatMessage, ChatResult } from './ai.js'
 import type { ModuleManifest } from './index.js'
@@ -10,56 +10,12 @@ export { ConflictError, NotFoundError, ValidationError, type AssetInput, type Ga
 export { estimateTokens, transcriptCutoff } from './tokens.js'
 export { formatTranscript, parseSpeakerLines, storyEntries, type ParseSpeakerLinesOptions } from './transcript.js'
 
-/**
- * Hooky AI vypravěče (§6.3). Seznam musí odpovídat dokumentu – hlídá `scripts/check-module-boundaries.mjs`.
- */
-export interface NarratorHooks {
-  /**
-   * Před generováním návrhu. Modul může přispět sekcemi do promptu, nebo generování zablokovat vyhozením
-   * `ValidationError` („Nejdřív v režii zadej výsledek hodu.“). Null = modul se této scény neúčastní.
-   */
-  beforeGenerate?(turn: NarratorTurn): Promise<NarratorContribution | null>
-  /** Návrh byl celý přijat (ne po částech) → např. modul zapíše, co se v příběhu odehrálo */
-  onSuggestionAccepted?(event: { game: string; sceneId: string; suggestion: AiSuggestion; tag: unknown }): Promise<void>
-  onSuggestionRejected?(event: { game: string; sceneId: string; suggestion: AiSuggestion; reason: string; tag: unknown }): Promise<void>
-  /** Stav scény se zahazuje (smazání scény) */
-  onSceneForgotten?(game: string, sceneId: string): Promise<void>
-}
-
-export interface NarratorTurn {
-  game: string
-  detail: GameDetail
-  scene: SceneMeta
-  entries: StoryEntry[]
-  userPrompt: string
-  rejectedReasons: string[]
-  /** Rozpočty z konfigurace (`config.ai.contextTokens`, …) */
-  budget: { contextTokens: number; transcriptTokens: number }
-}
-
-export interface NarratorContribution {
-  sections: { slot: NarratorPromptSlot; markdown: string }[]
-  /** Čitelný seznam toho, co modul do promptu vložil (jde do `AiSuggestion.contextIncluded` a do logu) */
-  included?: string[]
-  /** Libovolná data modulu připnutá k návrhu; vrátí se v `onSuggestionAccepted/Rejected` a FE je vidí v návrhu */
-  tag?: unknown
-}
-
-/**
- * Místo v uživatelské zprávě promptu (pořadí viz `solo-rpg-be/src/ai/scenePrompt.ts`):
- * - `context`   – za popisem scény, před přepisem (dnešní „3b kontext kampaně“)
- * - `direction` – za důvody odmítnutí, před jednorázovým pokynem hráče (dnešní sekce „Režie“)
- */
-export type NarratorPromptSlot = 'context' | 'direction'
-
 export interface ServerModule {
   manifest: ModuleManifest
   /** Jednou při startu BE – modul si z kontextu postaví své služby */
   setup?(ctx: ModuleServerContext): void | Promise<void>
   /** Vlastní routy; `app` je zapouzdřená instance s prefixem `/api/games/:game/modules/<id>` */
   routes?(app: FastifyInstance, ctx: ModuleServerContext): void
-  /** Hooky do pipeline AI vypravěče hraných scén (§6.3) */
-  narrator?: NarratorHooks
   /** Sestavovač kontextu pro generátory – jen u modulů s `manifest.contextBuilder` */
   contextBuilder?: ContextBuilder
   lifecycle?: {

@@ -74,7 +74,7 @@ export function NoAiCharacterDialog({ characters, onConfirm, onCancel }: NoAiCha
                   )
                 })}
               </div>
-              <span className="text-xs opacity-60">Označení se uloží do nastavení AI scény. Bez označení tah proběhne tak, jak je.</span>
+              <span className="text-xs opacity-60">Označení se uloží ke scéně (jde změnit v dialogu scény u výběru postav – 🤖). Bez označení tah proběhne tak, jak je.</span>
             </fieldset>
           ) : (
             <p className="text-xs opacity-60">Scéna nemá žádné postavy – přidat je můžeš v nastavení scény.</p>

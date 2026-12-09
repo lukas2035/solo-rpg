@@ -110,14 +110,14 @@ describe('postavy a scény', () => {
 
   it('scény: pořadí 1..n, dědění postav od souseda, aiCharacters ⊆ characters, přesun a mazání přečísluje', async () => {
     const bob = await storage.createCharacter(G, { firstName: 'Bob', lastName: '', nickname: 'Bob' })
-    const s1 = await storage.createScene(G, { title: 'Jedna', characters: ['Aria Nox', 'Bob', 'Neznámý'], ai: true, aiCharacters: ['Bob', 'Aria Nox'] })
+    const s1 = await storage.createScene(G, { title: 'Jedna', characters: ['Aria Nox', 'Bob', 'Neznámý'], aiCharacters: ['Bob', 'Aria Nox'] })
     expect(s1.order).toBe(1)
     expect(s1.characters).toEqual(['Aria Nox', 'Bob'])
     expect(s1.aiCharacters).toEqual(['Bob', 'Aria Nox'])
     const s2 = await storage.createScene(G, { title: 'Dvě' })
     expect(s2.order).toBe(2)
     expect(s2.characters).toEqual(['Aria Nox', 'Bob'])
-    expect(s2.ai).toBe(true)
+    expect(s2.aiCharacters).toEqual(['Bob', 'Aria Nox'])
     expect(s2.aiPrompt).toBe('')
     // vložení na pozici 1 → původní se posunou
     const s0 = await storage.createScene(G, { title: 'Nula', order: 1, characters: [] })
@@ -197,25 +197,34 @@ describe('postavy a scény', () => {
     await storage.saveSceneEntries(G, scene.id, [{ ...entries[0], text: 'Zase jiný' }])
     expect(await find()).toMatchObject({ summaryStale: true })
     const [row] = await database.db.execute(sql`SELECT schema_version FROM entities WHERE id = ${scene.id}`).then(r => r.rows as { schema_version: number }[])
-    expect(row.schema_version).toBe(12)
+    expect(row.schema_version).toBe(13)
 
     // Scéna z doby pokročilého režimu AI v jádru (v11): načtení nespadne, další zápis staré klíče z `fields` odstraní
     await database.db.execute(sql`UPDATE entities SET fields = fields || '{"aiMode":"advanced","director":{"brief":null,"event":null}}'::jsonb, schema_version = 11 WHERE id = ${scene.id}`)
     expect(await find()).toMatchObject({ summaryStale: true })
     await storage.updateScene(G, scene.id, { title: 'Přejmenovaná' })
     const [migrated] = await database.db.execute(sql`SELECT fields, schema_version FROM entities WHERE id = ${scene.id}`).then(r => r.rows as { fields: Record<string, unknown>; schema_version: number }[])
-    expect(migrated.schema_version).toBe(12)
+    expect(migrated.schema_version).toBe(13)
     expect(Object.keys(migrated.fields)).not.toContain('aiMode')
     expect(Object.keys(migrated.fields)).not.toContain('director')
 
-    // Přepínač pravidel a ztmavení pozadí: default false/false, dědí se do nové sousední scény, PATCH bez nich hodnoty zachová
-    expect(await find()).toMatchObject({ rulesInAi: false, darkBackground: false, aiReview: 'panel' })
-    await storage.updateScene(G, scene.id, { title: 'Přejmenovaná', rulesInAi: true, darkBackground: true, aiReview: 'auto' })
-    expect(await find()).toMatchObject({ rulesInAi: true, darkBackground: true, aiReview: 'auto' })
+    // Scéna z doby vestavěného AI vypravěče (v12): `ai`, `rulesInAi` a `aiReview` se zahodí, ostatní pole zůstanou
+    await database.db.execute(sql`UPDATE entities SET fields = fields || '{"ai":true,"rulesInAi":true,"aiReview":"auto"}'::jsonb, schema_version = 12 WHERE id = ${scene.id}`)
+    const v12 = await find()
+    expect(v12).toMatchObject({ title: 'Přejmenovaná', summaryStale: true })
+    await storage.updateScene(G, scene.id, { title: 'Přejmenovaná' })
+    const [v13] = await database.db.execute(sql`SELECT fields, schema_version FROM entities WHERE id = ${scene.id}`).then(r => r.rows as { fields: Record<string, unknown>; schema_version: number }[])
+    expect(v13.schema_version).toBe(13)
+    for (const key of ['ai', 'rulesInAi', 'aiReview']) expect(Object.keys(v13.fields)).not.toContain(key)
+
+    // Ztmavení pozadí: default false, dědí se do nové sousední scény, PATCH bez něj hodnotu zachová
+    expect(await find()).toMatchObject({ darkBackground: false })
+    await storage.updateScene(G, scene.id, { title: 'Přejmenovaná', darkBackground: true })
+    expect(await find()).toMatchObject({ darkBackground: true })
     await storage.updateScene(G, scene.id, { title: 'Přejmenovaná', description: 'y' })
-    expect(await find()).toMatchObject({ rulesInAi: true, darkBackground: true, aiReview: 'auto' })
+    expect(await find()).toMatchObject({ darkBackground: true })
     const inherited = await storage.createScene(G, { title: 'Dědí AI' })
-    expect(inherited).toMatchObject({ rulesInAi: true, darkBackground: true, aiReview: 'auto' })
+    expect(inherited).toMatchObject({ darkBackground: true })
     // Obsah pro dospělé: default false, PATCH bez něj hodnotu zachová, do nové scény se nedědí
     expect(await find()).toMatchObject({ adult: false })
     await storage.updateScene(G, scene.id, { title: 'Přejmenovaná', adult: true })

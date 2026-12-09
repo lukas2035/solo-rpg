@@ -1,10 +1,9 @@
-import type { CampaignEventName, CampaignEvents, EmptySubmitAction, ModuleForm, NarratorGuard, NarratorRequest } from '@solo-rpg/module-sdk/client'
+import type { CampaignEventName, CampaignEvents, EmptySubmitAction, ModuleForm } from '@solo-rpg/module-sdk/client'
 import { useState } from 'react'
 
-/** Sběrnice událostí editoru a hlídače generování (docs/ARCHITECTURE_MODULES.md §8.4) – instanci drží `StoryEditor` */
+/** Sběrnice událostí editoru a akce prázdného Enteru (docs/ARCHITECTURE_MODULES.md §8.4) – instanci drží `StoryEditor` */
 export class ModuleRuntime {
   private readonly listeners = new Map<CampaignEventName, Set<(payload: never) => void>>()
-  private readonly guards = new Set<NarratorGuard>()
   private readonly emptySubmitActions = new Map<string, Set<EmptySubmitAction>>()
 
   emit<E extends CampaignEventName>(name: E, payload: CampaignEvents[E]): void {
@@ -25,11 +24,6 @@ export class ModuleRuntime {
     return () => { set.delete(listener) }
   }
 
-  addGuard(guard: NarratorGuard): () => void {
-    this.guards.add(guard)
-    return () => { this.guards.delete(guard) }
-  }
-
   addEmptySubmitAction(moduleId: string, action: EmptySubmitAction): () => void {
     const set = this.emptySubmitActions.get(moduleId) ?? new Set()
     this.emptySubmitActions.set(moduleId, set)
@@ -45,19 +39,6 @@ export class ModuleRuntime {
     }
     return null
   }
-
-  /** true = generovat; hlídač, který vyhodí chybu, generování zastaví a chyba se ohlásí přes `onError` */
-  async runGuards(request: NarratorRequest, onError: (message: string) => void): Promise<boolean> {
-    for (const guard of [...this.guards]) {
-      try {
-        if ((await guard(request)) === false) return false
-      } catch (error) {
-        onError(`Modul zastavil generování chybou: ${error instanceof Error ? error.message : String(error)}`)
-        return false
-      }
-    }
-    return true
-  }
 }
 
 export function useModuleRuntime(): ModuleRuntime {
@@ -72,7 +53,7 @@ export interface ModuleFormHost {
   submit(entityId: string): Promise<string[]>
 }
 
-/** Formulář jádra se sloty modulů (`scene.form`, `scene.aiSettings`, `entity.form`) – jádro po uložení entity zavolá `submit` */
+/** Formulář jádra se sloty modulů (`scene.form`, `entity.form`) – jádro po uložení entity zavolá `submit` */
 export function useModuleFormHost(): ModuleFormHost {
   const [host] = useState<ModuleFormHost>(() => {
     const handlers = new Set<(entityId: string) => Promise<void>>()

@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
-import { promptPreview } from '@solo-rpg/shared'
 import type { EntryPickState } from '@solo-rpg/module-sdk/client'
 import { useEntryHighlightInternal, useEntryPickerInternal } from '../moduleHost/context'
 
@@ -40,23 +39,16 @@ interface StoryEntry {
   timestamp: number
   /** Text je víceřádkový markdown */
   markdown?: boolean
-  /**
-   * `prompt` = jednorázový pokyn hráče pro AI (není součást příběhu, bez mluvčího);
-   * `background` = změna obrázku na pozadí scény od tohoto místa dál (`backgroundImage` = URL obrázku)
-   */
-  kind?: 'prompt' | 'background'
+  /** `background` = změna obrázku na pozadí scény od tohoto místa dál (`backgroundImage` = URL obrázku) */
+  kind?: 'background'
   /** URL obrázku u záznamu `background`; null = obrázek se nepodařilo najít */
   backgroundImage?: string | null
   /** Text vygenerovala AI */
   ai?: boolean
-  /** Id záznamu typu prompt, podle kterého AI text napsala */
-  promptId?: string | null
 }
 
 interface StoryPanelProps {
   entries: StoryEntry[]
-  /** Všechny záznamy scény včetně skrytých promptů – pro tooltip „podle jakého promptu AI psala“ */
-  allEntries?: StoryEntry[]
   onPortraitClick: (image: string, characterName: string) => void
   onEntryDelete?: (entryId: string) => void
   onEntryEdit?: (entryId: string, newText: string) => void
@@ -68,8 +60,6 @@ interface StoryPanelProps {
   onEntrySpeakerChange?: (entryId: string, speaker: { characterId: string } | { narratorId: string }) => void
   /** Ztmavit podklad textů (při zesvětleném pozadí) */
   darkenEntries?: boolean
-  /** Čekající návrh AI (schvalování „v textu“): vykreslí se jako běžný záznam na konci, pod ním `footer` s tlačítky */
-  pending?: { entry: StoryEntry; footer: ReactNode } | null
   /**
    * Která změna pozadí právě platí: poslední záznam `background`, který už se při scrollování objevil (je vidět nebo
    * nad viditelnou částí); null = žádný, platí obrázek scény. Volá se jen při změně.
@@ -95,17 +85,8 @@ interface StoryPanelProps {
 const ENTRY_IMAGE_MAX_WIDTH = 140 // Zvětšená šířka pro obrázky
 /** Popisek záznamu vypravěče bez souboru, když rodič nepředá název vypravěče kampaně */
 const NARRATOR_FALLBACK = 'Vypravěč'
-/** Popisek záznamu typu prompt */
-const PROMPT_LABEL = 'Prompt AI'
 
-/** Tooltip ikonky 🤖 u textu vygenerovaného AI: zda měl prompt a jeho začátek */
-function aiTooltip(entry: StoryEntry, all: StoryEntry[]): string {
-  if (!entry.promptId) return 'Text vygenerovala AI (bez promptu hráče)'
-  const prompt = all.find(e => e.id === entry.promptId && e.kind === 'prompt')
-  return prompt ? `Text vygenerovala AI podle promptu: „${promptPreview(prompt.text)}“` : 'Text vygenerovala AI podle promptu, který už byl smazán'
-}
-
-export default function StoryPanel({ entries, allEntries = entries, onPortraitClick, onEntryDelete, onEntryEdit, speakerOptions, narratorName = NARRATOR_FALLBACK, onEntrySpeakerChange, darkenEntries, pending, onActiveBackgroundChange, onBackgroundEntryClick, onBackgroundImageClick, shownBackgroundId, onBackgroundClick, entryActions, entryBadges }: StoryPanelProps) {
+export default function StoryPanel({ entries, onPortraitClick, onEntryDelete, onEntryEdit, speakerOptions, narratorName = NARRATOR_FALLBACK, onEntrySpeakerChange, darkenEntries, onActiveBackgroundChange, onBackgroundEntryClick, onBackgroundImageClick, shownBackgroundId, onBackgroundClick, entryActions, entryBadges }: StoryPanelProps) {
   /** Jméno vypravěče ve scéně; vypravěč bez souboru = jen název vypravěče kampaně */
   const narratorLabel = (narrator: Narrator | null) => (narrator ? narrator.label ?? narrator.name : narratorName)
   const [aspectRatios, setAspectRatios] = useState<Record<string, number>>({})
@@ -128,7 +109,7 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
     if (el) {
       el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
     }
-  }, [entries.length, pending?.entry.id])
+  }, [entries.length])
 
   // Replika zvýrazněná modulem (např. právě přehrávaná): posunout ji do viditelné části – ne při editaci, aby
   // rozepsaná replika neujela z obrazovky
@@ -241,8 +222,8 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
     onEntrySpeakerChange?.(entry.id, kind === 'c' ? { characterId: id } : { narratorId: id })
   }
 
-  /** Jeden záznam scény; `readOnly` = čekající návrh AI (bez editace, mazání a změny mluvčího) */
-  const renderEntry = (entry: StoryEntry, readOnly = false) => {
+  /** Jeden záznam scény */
+  const renderEntry = (entry: StoryEntry) => {
         if (entry.kind === 'background') {
           const shown = shownBackgroundId === entry.id
           return (
@@ -288,36 +269,25 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
         }
         const ratio = aspectRatios[entry.id] || 1
         const width = Math.min(ENTRY_IMAGE_HEIGHT * ratio, ENTRY_IMAGE_MAX_WIDTH)
-        const isPrompt = entry.kind === 'prompt'
-        // Mluvčí záznamu: postava, nebo vypravěč (portrét + jméno); prompt mluvčího nemá
-        const speaker = isPrompt
-          ? { name: PROMPT_LABEL, label: PROMPT_LABEL, image: null }
-          : entry.character
-            ? { name: entry.character.name, label: entry.character.nickname, image: entry.character.image }
-            : { name: narratorLabel(entry.narrator), label: narratorLabel(entry.narrator), image: entry.narrator?.image ?? null }
+        // Mluvčí záznamu: postava, nebo vypravěč (portrét + jméno)
+        const speaker = entry.character
+          ? { name: entry.character.name, label: entry.character.nickname, image: entry.character.image }
+          : { name: narratorLabel(entry.narrator), label: narratorLabel(entry.narrator), image: entry.narrator?.image ?? null }
         // Režim výběru replik modulu: klik vybírá, editace, mazání ani změna mluvčího nejdou
-        const pickState = picker && !isPrompt && !readOnly ? picker.state(entry.id) : null
-        const speakerEditable = canChangeSpeaker && !isPrompt && !readOnly && !picker
-        const editable = Boolean(onEntryEdit) && !readOnly && !picker
+        const pickState = picker ? picker.state(entry.id) : null
+        const speakerEditable = canChangeSpeaker && !picker
+        const editable = Boolean(onEntryEdit) && !picker
         const editing = editingId === entry.id
         // Akce modulů jen u rozkliknuté repliky – při čtení příběhu nemají rušit
-        const actions = entryActions && editing && !isPrompt && !readOnly ? entryActions(entry.id) : null
-        const badges = entryBadges && !isPrompt && !readOnly ? entryBadges(entry.id) : null
+        const actions = entryActions && editing ? entryActions(entry.id) : null
+        const badges = entryBadges ? entryBadges(entry.id) : null
         const aiBadge = editing && entry.ai
 
         return (
-          <div key={entry.id} data-entry-id={entry.id} data-empty-area className={`group flex animate-fadeIn gap-4 ${isPrompt ? 'opacity-80' : ''}`} style={{ alignItems: 'flex-start' }}>
+          <div key={entry.id} data-entry-id={entry.id} data-empty-area className="group flex animate-fadeIn gap-4" style={{ alignItems: 'flex-start' }}>
             {/* Fixní šířka kontejner pro obrázek */}
             <div data-empty-area style={{ width: `${ENTRY_IMAGE_MAX_WIDTH}px`, flexShrink: 0 }}>
-              {isPrompt ? (
-                <div
-                  title="Prompt zadaný AI vypravěči – není součást příběhu"
-                  className="rounded-md bg-cyan-950/60 flex items-center justify-center flex-shrink-0 border border-dashed border-cyan-500/50 text-2xl"
-                  style={{ height: `${ENTRY_IMAGE_HEIGHT}px`, width: `${ENTRY_IMAGE_MAX_WIDTH}px` }}
-                >
-                  💬
-                </div>
-              ) : speaker.image ? (
+              {speaker.image ? (
                 <img
                   src={speaker.image}
                   alt={speaker.name}
@@ -348,7 +318,7 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
 
             {/* Text vlevo */}
             <div data-empty-area className="relative flex-1 text-left">
-              {speakerEditId === entry.id && speakerOptions && !isPrompt ? (
+              {speakerEditId === entry.id && speakerOptions ? (
                 <select
                   autoFocus
                   defaultValue={speakerValue(entry)}
@@ -372,19 +342,19 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
                     <option key={n.id} value={`n:${n.id}`}>🎭 {narratorLabel(n)}</option>
                   ))}
                 </select>
-              ) : (entry.character || entry.narrator || canChangeSpeaker || isPrompt) && (
+              ) : (entry.character || entry.narrator || canChangeSpeaker) && (
                 <div
-                  className={`text-sm font-semibold mb-1 inline-block ${isPrompt ? 'text-cyan-300' : 'text-[var(--accent)]'} ${speakerEditable ? 'cursor-pointer hover:underline decoration-dotted' : ''}`}
+                  className={`text-sm font-semibold mb-1 inline-block text-[var(--accent)] ${speakerEditable ? 'cursor-pointer hover:underline decoration-dotted' : ''}`}
                   title={speakerEditable ? `${speaker.name} – klikni pro změnu mluvčího` : speaker.name}
                   onClick={() => { if (speakerEditable) setSpeakerEditId(entry.id) }}
                 >
-                  {isPrompt ? '💬 ' : ''}{speaker.label}:
+                  {speaker.label}:
                 </div>
               )}
               <div
-                className={`relative text-[var(--text)] leading-relaxed rounded-lg p-3 ${darkenEntries ? 'bg-black/75' : 'bg-black/30'} ${isPrompt ? 'border border-dashed border-cyan-500/40 italic' : ''} ${readOnly ? 'border border-dashed border-cyan-400/60' : ''} ${editable && editingId !== entry.id ? 'cursor-pointer' : ''} ${pickState ? PICK_CLASSES[pickState] : highlight.ids.has(entry.id) ? HIGHLIGHT_CLASS : ''}`}
+                className={`relative text-[var(--text)] leading-relaxed rounded-lg p-3 ${darkenEntries ? 'bg-black/75' : 'bg-black/30'} ${editable && editingId !== entry.id ? 'cursor-pointer' : ''} ${pickState ? PICK_CLASSES[pickState] : highlight.ids.has(entry.id) ? HIGHLIGHT_CLASS : ''}`}
                 title={pickState === 'disabled' ? picker?.disabledHint : undefined}
-                onContextMenu={readOnly || picker ? undefined : (e) => handleEntryContextMenu(e, entry)}
+                onContextMenu={picker ? undefined : (e) => handleEntryContextMenu(e, entry)}
                 onClick={() => {
                   if (picker) {
                     if (pickState && pickState !== 'disabled') picker.onPick(entry.id)
@@ -405,7 +375,7 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
                     {actions}
                     {aiBadge && (
                       <span
-                        title={aiTooltip(entry, allEntries)}
+                        title="Text vygenerovala AI"
                         className="px-1.5 py-0.5 rounded-md border border-cyan-400/70 bg-cyan-950 text-cyan-200 text-xs cursor-help select-none shadow"
                       >
                         🤖 AI
@@ -417,7 +387,7 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
                 {editingId === entry.id ? (
                   <textarea
                     ref={editRef}
-                    rows={entry.markdown || isPrompt ? 5 : 1}
+                    rows={entry.markdown ? 5 : 1}
                     value={editText}
                     onChange={(e) => setEditText(e.target.value)}
                     onBlur={() => saveEditing(entry)}
@@ -430,7 +400,7 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
                       // Víceřádkový markdown: Enter vkládá řádek, Ctrl+Enter uloží;
                       // jednoduchý text: Enter uloží
                       if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.metaKey) {
-                        if (entry.markdown || isPrompt ? e.ctrlKey : !e.ctrlKey) {
+                        if (entry.markdown ? e.ctrlKey : !e.ctrlKey) {
                           e.preventDefault()
                           saveEditing(entry)
                         }
@@ -438,7 +408,7 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
                     }}
                     className="w-full bg-black/50 border-2 border-[#aa3bff]/60 rounded-lg px-3 py-2 text-[var(--text)] leading-relaxed outline-none focus:border-[#aa3bff] focus:shadow-[0_0_20px_rgba(170,59,255,0.3)] resize-none overflow-hidden whitespace-pre-wrap break-words"
                   />
-                ) : entry.markdown || isPrompt ? (
+                ) : entry.markdown ? (
                   <div className="markdown-body">
                     <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{entry.text}</ReactMarkdown>
                   </div>
@@ -459,12 +429,6 @@ export default function StoryPanel({ entries, allEntries = entries, onPortraitCl
       onClick={(e) => { if ((e.target === e.currentTarget || (e.target as HTMLElement).hasAttribute('data-empty-area')) && editingId === null && speakerEditId === null && Date.now() - editEndedAtRef.current > 500) onBackgroundClick?.() }}
     >
       {entries.map((entry) => renderEntry(entry))}
-      {pending && (
-        <>
-          {renderEntry(pending.entry, true)}
-          {pending.footer}
-        </>
-      )}
     </div>
   )
 }

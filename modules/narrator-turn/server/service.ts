@@ -148,7 +148,7 @@ export class TurnService {
     return next
   }
 
-  /** Označí postavy scény jako hrané AI (totéž, co hráč udělá v nastavení AI scény); dosavadní zůstanou */
+  /** Označí postavy scény jako hrané AI (totéž, co hráč udělá v dialogu scény); dosavadní zůstanou */
   async addAiCharacters(game: string, sceneId: string, names: string[]): Promise<AiCharactersResponse> {
     const detail = await this.ctx.storage.getGame(game)
     if (!detail) throw new NotFoundError(`Hra „${game}“ neexistuje.`)

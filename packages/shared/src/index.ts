@@ -374,17 +374,8 @@ export const GameMetaSchema = z.object({
 export type GameMeta = z.infer<typeof GameMetaSchema>
 
 /**
- * Způsob schvalování textů od AI ve scéně (frontmatter `aiReview`):
- * - `panel` – návrh v samostatném panelu pod příběhem (úprava textu/mluvčího před přijetím)
- * - `inline` – návrh se ukáže rovnou jako běžný text ve scéně, tlačítka pod ním; fokus na Přijmout (Enter)
- * - `auto` – vše se přijme automaticky, texty se rovnou zapíší do scény
- */
-export const AiReviewSchema = z.enum(['panel', 'inline', 'auto'])
-export type AiReview = z.infer<typeof AiReviewSchema>
-
-/**
  * Režim scény:
- * - `play` – hraná scéna: repliky postav a vypravěče, AI vypravěč, kostky
+ * - `play` – hraná scéna: repliky postav a vypravěče, kostky
  * - `prose` – próza: scéna je souvislý text (WYSIWYG markdown editor s obrázky), bez postav a AI
  */
 export const SceneModeSchema = z.enum(['play', 'prose'])
@@ -604,16 +595,10 @@ export const SceneMetaSchema = z.object({
   location: z.string().nullable(),
   /** Jméno vypravěče scény (frontmatter `narrator` jako wikilink; dědí se do nové scény); null = scéna vypravěče nemá */
   narrator: z.string().nullable(),
-  /** AI vypravěč zapnutý pro tuto scénu (frontmatter `ai`) – na tlačítko „🤖 AI pokračuje“ napíše vypravěč scény další text přes OpenRouter */
-  ai: z.boolean(),
   /** Celá jména postav scény hraných AI (frontmatter `aiCharacters` jako wikilinky); ostatní postavy scény hraje hráč */
   aiCharacters: z.array(z.string()),
-  /** Volitelný doplňující/shrnující popis situace jen pro AI (frontmatter `aiPrompt`); vloží se za popis scény */
+  /** Volitelný doplňující/shrnující popis situace jen pro AI (frontmatter `aiPrompt`) – generátory modulů ho vkládají za popis scény */
   aiPrompt: z.string(),
-  /** Posílat AI vypravěči sekci o kostkách a pravidlech hry při generování textů této scény (frontmatter `rulesInAi`; dědí se do nové scény) */
-  rulesInAi: z.boolean(),
-  /** Způsob schvalování textů od AI (frontmatter `aiReview`; dědí se do nové scény; výchozí `panel`) */
-  aiReview: AiReviewSchema,
   /** Ztmavený obrázek na pozadí při přehrávání scény (frontmatter `darkBackground`; dědí se do nové scény). Výchozí false = původní jas */
   darkBackground: z.boolean(),
   /** Scéna obsahuje obsah pro dospělé – explicitní erotiku (frontmatter `adult`; nedědí se). V seznamu scén se značí 🔞 */
@@ -653,11 +638,8 @@ export const SceneInputSchema = z.object({
   location: z.string().trim().min(1).nullable().optional(),
   /** Jméno vypravěče scény; null = bez vypravěče; undefined při vytvoření = převzít ze sousední scény */
   narrator: z.string().trim().min(1).nullable().optional(),
-  ai: z.boolean().optional(),
   aiCharacters: z.array(z.string().trim().min(1)).optional(),
   aiPrompt: z.string().max(5000).optional(),
-  rulesInAi: z.boolean().optional(),
-  aiReview: AiReviewSchema.optional(),
   darkBackground: z.boolean().optional(),
   /** Scéna obsahuje obsah pro dospělé; při vytvoření undefined = false (nedědí se) */
   adult: z.boolean().optional(),
@@ -1172,23 +1154,14 @@ export const StoryEntrySchema = z.object({
   /**
    * Druh záznamu; chybí = replika příběhu. Ostatní druhy nejsou součástí příběhu (AI je v přepisu nedostává, do exportu
    * nejdou) a `characterName` i `narratorName` mají null:
-   * - `prompt` = jednorázový pokyn hráče pro AI („Zadat prompt“)
    * - `background` = změna obrázku na pozadí hrané scény: `text` je `ImageRef` (asset z knihovny nebo URL) a platí od
    *   tohoto místa do další změny pozadí / konce scény; nad první změnou platí obrázek scény
    */
-  kind: z.enum(['prompt', 'background']).optional(),
-  /** Text vygenerovala AI (nastavuje se při přijetí návrhu) */
+  kind: z.enum(['background']).optional(),
+  /** Text vygenerovala AI */
   ai: z.boolean().optional(),
-  /** Id záznamu typu `prompt`, podle kterého AI text napsala; chybí/null = bez promptu */
-  promptId: z.string().nullable().optional(),
 })
 export type StoryEntry = z.infer<typeof StoryEntrySchema>
-
-/** Prvních pár slov promptu pro tooltip / popisek (ne celý text) */
-export function promptPreview(text: string, words = 8): string {
-  const parts = text.replace(/\s+/g, ' ').trim().split(' ')
-  return parts.length > words ? `${parts.slice(0, words).join(' ')}…` : parts.join(' ')
-}
 
 export const GameDetailSchema = z.object({
   meta: GameMetaSchema,
@@ -1232,67 +1205,6 @@ export type AssetResponse = z.infer<typeof AssetResponseSchema>
 
 export const ApiErrorSchema = z.object({ error: z.string() })
 export type ApiError = z.infer<typeof ApiErrorSchema>
-
-/**
- * Návrh AI vypravěče (`POST /api/games/:game/scenes/:scene/ai`). Nic se neukládá – záznamy se stanou kánonem až
- * po `accept` (hráč je může před přijetím upravit), `reject` s důvodem je pošle do dalšího pokusu.
- */
-export const AiSuggestionSchema = z.object({
-  id: z.string().min(1),
-  sceneId: z.string().min(1),
-  entries: z.array(StoryEntrySchema),
-  /** Surová odpověď modelu (pro ladění promptu) */
-  raw: z.string(),
-  /** Důvody odmítnutí předchozích návrhů ve scéně, které model při tomto pokusu dostal */
-  rejectedReasons: z.array(z.string()),
-  /** Stručně co z kampaně šlo do kontextu (pro ladění: `Nit: Zrada v cechu (thr_…)`) */
-  contextIncluded: z.array(z.string()),
-  /** Data modulů připnutá k návrhu (`NarratorContribution.tag`) – klíč = id modulu */
-  moduleTags: z.record(z.string(), z.unknown()),
-  /**
-   * Jednorázový prompt hráče pro toto volání jako záznam `kind: 'prompt'` (zapíše se do scény až s přijetím první repliky);
-   * null = bez promptu. Repliky návrhu mají `ai: true` a `promptId` = jeho id.
-   */
-  promptEntry: StoryEntrySchema.nullable(),
-  createdAt: z.number(),
-})
-export type AiSuggestion = z.infer<typeof AiSuggestionSchema>
-
-/** Tělo `POST …/ai` – volitelný jednorázový prompt hráče (markdown), platí jen pro toto volání */
-export const AiGenerateRequestSchema = z.object({
-  prompt: z.string().trim().max(10_000).optional(),
-})
-export type AiGenerateRequest = z.infer<typeof AiGenerateRequestSchema>
-
-/** Odpověď `GET …/ai/suggestion` – rozpracovaný (nepřijatý) návrh pro scénu, pokud existuje */
-export const AiSuggestionStateSchema = z.object({
-  suggestion: AiSuggestionSchema.nullable(),
-  rejectedReasons: z.array(z.string()),
-})
-export type AiSuggestionState = z.infer<typeof AiSuggestionStateSchema>
-
-/**
- * Tělo `POST …/ai/suggestions/:id/accept` – záznamy k uložení (hráčem případně upravené; prázdné pole = nic nepřidat).
- * `partial: true` = přijetí jen části návrhu (hodnocení po replikách): zbylé repliky zůstanou jako návrh k dalšímu hodnocení.
- */
-export const AiSuggestionAcceptRequestSchema = z.object({
-  entries: z.array(StoryEntrySchema),
-  partial: z.boolean().optional(),
-})
-export type AiSuggestionAcceptRequest = z.infer<typeof AiSuggestionAcceptRequestSchema>
-
-/** Odpověď `accept` – záznamy připsané na konec scény (už uložené) + zbylý návrh (null = návrh vyřízen celý) */
-export const AiSuggestionAcceptResponseSchema = z.object({
-  entries: z.array(StoryEntrySchema),
-  suggestion: AiSuggestionSchema.nullable(),
-})
-export type AiSuggestionAcceptResponse = z.infer<typeof AiSuggestionAcceptResponseSchema>
-
-/** Tělo `POST …/ai/suggestions/:id/reject` – důvod odmítnutí (prázdný = jen zahodit) */
-export const AiSuggestionRejectRequestSchema = z.object({
-  reason: z.string().trim().max(2000),
-})
-export type AiSuggestionRejectRequest = z.infer<typeof AiSuggestionRejectRequestSchema>
 
 /** Quest, který AI při shrnutí scény navrhla jako nový (hráč ho v UI schválí → `POST /quests`, nebo zamítne) */
 export const QuestProposalSchema = z.object({
@@ -1471,7 +1383,7 @@ export type SceneImportResponse = z.infer<typeof SceneImportResponseSchema>
 
 /** Odpověď `GET /api/games/:game/rules-prompt` – kompletní sekce o kostkách a pravidlech, jak ji dostává AI (pro textový export hry) */
 export const RulesPromptResponseSchema = z.object({
-  /** `prompts/rules-prompt.md` + `## Herní pravidla pod příběhem` s popisem pravidel hry; bez ohledu na `SceneMeta.rulesInAi` */
+  /** `prompts/rules-prompt.md` + `## Herní pravidla pod příběhem` s popisem pravidel hry */
   text: z.string(),
 })
 export type RulesPromptResponse = z.infer<typeof RulesPromptResponseSchema>
@@ -1599,6 +1511,7 @@ export const aiKindOf = (ai: Pick<GameAi, 'kind'>): AiKind => ai.kind ?? 'text'
 
 /**
  * K čemu aplikace AI používá – každému použití je v kampani přiřazena jedna AI.
+ * `narrator` = výchozí AI pro moduly, které nemají vlastní přiřazení (fallback jejich použití),
  * `summary` = shrnutí běžných scén, `summary-adult` = shrnutí scén označených jako obsah pro dospělé (`SceneMeta.adult`),
  * `image-prompt` = příprava promptu pro generátor obrázků (Midjourney).
  */
