@@ -1,6 +1,7 @@
 # Modul Namlouvání replik (`entry-voice`)
 
-Hlasová AI kampaně namluví repliku hrané scény. Nahrávka se uloží k replice, takže se za stejný text neplatí znovu.
+Hlasová AI kampaně namluví repliku hrané scény nebo odstavec prózy. Nahrávka se uloží k replice / odstavci, takže se za
+stejný text neplatí znovu.
 
 ## Co hráč vidí
 - **🔊 Namluvit** – po kliknutí na repliku vpravo nahoře (slot `scene.entryActions`). U namluvené repliky
@@ -40,6 +41,25 @@ Hlasová AI kampaně namluví repliku hrané scény. Nahrávka se uloží k repl
   nebo „čeká na namluvení“, ✕ Zavřít (jen skryje panel). Otevření hromadného namlouvání panel přehrávání skryje
   (přehrávání běží dál); přepnutí scény přehrávání zastaví a panel zavře.
 
+## Próza
+Namlouvání odstavců se zapíná **u každé scény zvlášť** – próza, kterou hráč jen píše a často předělává, zůstane beze změny
+(rozhodl Lukáš). Úsek k namluvení = odstavec nebo nadpis (i v seznamu a citaci; tabulky, obrázky, zvuky a prázdné řádky ne).
+- **🔊 Namlouvání** v liště editoru prózy (slot `scene.proseToolbar`) – zapne namlouvání u scény: modul si vyžádá id
+  odstavců (`useProseBlockIds`), editor je dá všem odstavcům a uloží do dokumentu. Vypnutí (s potvrzením) smaže nahrávky
+  scény i id odstavců (`clearProseBlockIds`). Příznak zapnutí = data `proseVoice` u scény.
+- Se zapnutým namlouváním jsou vedle **🔊 Hromadně** a **🎧 Přehrávat** – stejné panely jako u hrané scény, jen pod
+  stránkou prózy (slot `scene.proseDock`) a nad odstavci (`useProseBlockPicker`, `useProseBlockHighlight`). Dokud je panel
+  otevřený, text prózy nejde upravovat (klik vybírá odstavec); po zavření panelu přehrávání běží dál.
+- **▶️** v pravém okraji stránky u namluveného odstavce (slot `scene.proseBlockBadges`) – levý klik přehraje jen jeho
+  nahrávku, pravý přehrávání scény od něj dál. Změněný odstavec má ⚠️ a vedle **🔊** = namluvit znovu. Značky jsou v próze
+  vidět vždy (v okraji textu nepřekáží; přepínač ▶️ platí jen pro hranou scénu).
+- Před namlouváním se rozpracovaný text uloží (`saveProse`) – server čte odstavec z uloženého dokumentu.
+- Odstavec „Jméno: text“ (zkratky Alt+číslo v próze), kde jméno je celé jméno nebo přezdívka postavy (nebo název
+  vypravěče kampaně), se čte bez jména – u postavy jejím hlasem (`splitSpeaker`).
+- Korekce 🩹 a přepracování AI nechávají odstavcům id, takže přepsaný odstavec má ⚠️ místo ztracené nahrávky. Vyjmutý
+  a znovu vložený text id nenese (nahrávka se při dalším načtení scény uklidí).
+- Automatické namlouvání (🔊🤖 / 🔊✍️) zatím platí jen pro hranou scénu.
+
 ## AI
 Hlasové použití `voice` (`kind: 'speech'`). V dialogu 🧠 → Použití mu jde přiřadit hlasovou AI; nepřiřazené = první
 hlasová AI kampaně (výchozí „Ženská hlasová AI“, ElevenLabs `eleven_v4`, hlas Jessica; kampaň dostane i „Mužskou
@@ -51,10 +71,12 @@ Hlasové AI posílá jen text repliky bez jména mluvčího, markdownu, wikilink
 5000 znaků (`MAX_SPEECH_CHARS`, limit providera neověřený).
 
 ## Data
-- Kolekce `voices` u scény (`scope: 'entity'`), id položky = id repliky: `{ ref, textHash, createdAt }`.
+- Kolekce `voices` u scény (`scope: 'entity'`), id položky = id repliky / odstavce prózy: `{ ref, textHash, createdAt }`.
+- `proseVoice` u scény: `{ enabledAt }` = namlouvání odstavců zapnuté (bez záznamu vypnuté).
 - `characterVoice` u postavy (`scope: 'entity'`, zapisuje FE přes obecné datové API): `{ ai }` = id hlasové AI kampaně;
   bez záznamu = výchozí hlas. BE ho najde podle jména postavy v replice (`characterName`).
-  `textHash` = FNV-1a otisk textu repliky v době namluvení; FE ho porovná s aktuálním textem.
+  `textHash` = FNV-1a otisk textu repliky (u prózy prostého textu odstavce, `proseTextBlocks`) v době namluvení; FE ho
+  porovná s aktuálním textem.
 - Nahrávky = soubory modulu (`ctx.files`), v knihovně zvuků nejsou. Nahrávky smazaných replik se uklidí při
   načtení nahrávek scény (GET), nahrávky smazané scény v `lifecycle.onSceneDeleting`, „Smazat data modulu“ smaže
   všechny.
@@ -64,3 +86,5 @@ Hlasové AI posílá jen text repliky bez jména mluvčího, markdownu, wikilink
 - `GET /scenes/:scene` → `Record<entryId, VoiceRecording>`
 - `POST /scenes/:scene/entries/:entry` → namluví repliku, vrací `VoiceRecording`
 - `DELETE /scenes/:scene/entries/:entry` → smaže nahrávku (204)
+- `PUT /scenes/:scene/prose` → zapne namlouvání prózy (`ProseVoice`); `DELETE /scenes/:scene/prose` → vypne a smaže nahrávky (204)
+- `POST /scenes/:scene/blocks/:block` → namluví odstavec prózy, vrací `VoiceRecording`; `DELETE` → smaže nahrávku (204)

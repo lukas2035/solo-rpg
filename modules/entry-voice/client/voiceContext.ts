@@ -1,6 +1,12 @@
 import { createContext, useContext } from 'react'
 import type { VoiceRecording, VoiceSettings } from '../shared/index.js'
 
+/**
+ * Co se ve scéně namlouvá: repliky hrané scény, nebo odstavce prózy (textové bloky s id, jen u scény se zapnutým
+ * namlouváním prózy). „Replika“ v názvech níže znamená obojí.
+ */
+export type VoiceMode = 'play' | 'prose'
+
 /** Hromadné namlouvání: otevřený panel ve scéně, výběr replik a průběh */
 export interface BulkState {
   sceneId: string
@@ -27,13 +33,23 @@ export interface ListenState {
 }
 
 export interface VoiceContextValue {
-  /** Aktuální hraná scéna (null = žádná / próza) */
+  /** Scéna, ve které jde namlouvat: hraná scéna, nebo próza se zapnutým namlouváním (null = žádná) */
   sceneId: string | null
+  /** Co se v aktuální scéně namlouvá (null = žádná scéna) */
+  mode: VoiceMode | null
+  /** Aktuální scéna v próze (i s vypnutým namlouváním) – kvůli přepínači namlouvání */
+  proseSceneId: string | null
+  /** Namlouvání odstavců je u aktuální prózy zapnuté */
+  proseEnabled: boolean
+  /** Zapne / vypne namlouvání odstavců aktuální prózy (vypnutí smaže nahrávky i id odstavců – po potvrzení) */
+  setProseEnabled(on: boolean): Promise<void>
   settings: VoiceSettings
   /** Nahrávka repliky aktuální scény; null = nenamluvená */
   recording(entryId: string): VoiceRecording | null
   /** Text repliky se od namluvení změnil */
   isStale(entryId: string): boolean
+  /** Počet nahrávek aktuální scény */
+  recordingCount: number
   /** Repliky, které se právě namlouvají (automatické namlouvání jich posílá víc naráz) */
   narrating: ReadonlySet<string>
   narrate(entryId: string): Promise<void>

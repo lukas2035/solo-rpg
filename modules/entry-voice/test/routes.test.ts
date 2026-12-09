@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify'
-import { defaultGameAiConfig, type SceneMeta } from '@solo-rpg/shared'
+import { defaultGameAiConfig, type ProseDoc, type SceneMeta } from '@solo-rpg/shared'
 // Výjimka §3.4 pravidlo 6: testy modulu smějí sáhnout do jádra, aby ho spustily nad skutečným Postgresem
 import type { Config } from '../../../solo-rpg-be/src/config.js'
 import { loadConfig } from '../../../solo-rpg-be/src/config.js'
@@ -15,7 +15,7 @@ import { openDatabase, type Database } from '../../../solo-rpg-be/src/storage/db
 import { GenerationRepository } from '../../../solo-rpg-be/src/storage/GenerationRepository.js'
 import { ModuleRepository } from '../../../solo-rpg-be/src/storage/ModuleRepository.js'
 import { PostgresProvider } from '../../../solo-rpg-be/src/storage/PostgresProvider.js'
-import { MODULE_ID, speechText, textHash, VoiceSettingsSchema, type SceneVoices, type VoiceRecording } from '../shared/index.js'
+import { MODULE_ID, speechText, splitSpeaker, textHash, VoiceSettingsSchema, type SceneVoices, type VoiceRecording } from '../shared/index.js'
 import entryVoice from '../server/index.js'
 
 const log = { warn() {}, info() {}, error() {}, debug() {}, trace() {}, fatal() {}, child: () => log } as unknown as FastifyBaseLogger
@@ -197,6 +197,95 @@ describe('namlouvání repliky', () => {
     await storage.saveSceneEntries(G, play.id, [{ id: 'p1', kind: 'prompt', characterName: null, narratorName: null, text: 'Ať se něco stane.', timestamp: 1 }])
     expect((await narrate('p1')).statusCode).toBe(400)
     expect((await narrate('neni')).statusCode).toBe(404)
+  })
+})
+
+describe('namlouvání odstavců prózy', () => {
+  let prose: SceneMeta
+  const proseBase = () => `/api/games/${encodeURIComponent(G)}/modules/${MODULE_ID}/scenes/${prose.id}`
+  const paragraph = (blockId: string | null, text: string) => ({
+    type: 'paragraph',
+    ...(blockId ? { attrs: { blockId } } : {}),
+    content: [{ type: 'text', text }],
+  })
+  const DOC: ProseDoc = {
+    type: 'doc',
+    content: [
+      { type: 'heading', attrs: { level: 1, blockId: 'h1' }, content: [{ type: 'text', text: 'Sklad' }] },
+      paragraph('b1', 'Ve skladu je tma.'),
+      paragraph('b2', 'Klára: Kdo je tam?'),
+      paragraph(null, 'Odstavec bez id.'),
+      { type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [paragraph('t1', 'Buňka')] }] }] },
+    ],
+  }
+  const narrateBlock = (blockId: string) => app.inject({ method: 'POST', url: `${proseBase()}/blocks/${blockId}` })
+  const proseVoices = async () => (await app.inject({ method: 'GET', url: proseBase() })).json<SceneVoices>()
+
+  beforeEach(async () => {
+    prose = await storage.createScene(G, { title: 'Próza', mode: 'prose' })
+    await storage.saveSceneDocument(G, prose.id, DOC)
+  })
+
+  it('zapnutí uloží příznak u scény; u hrané scény zapnout nejde', async () => {
+    expect((await app.inject({ method: 'PUT', url: `${proseBase()}/prose` })).statusCode).toBe(200)
+    const flag = await app.inject({ method: 'GET', url: `/api/games/${encodeURIComponent(G)}/modules/${MODULE_ID}/data/proseVoice?entity=${prose.id}` })
+    expect(flag.json<{ enabledAt: number } | null>()).toMatchObject({ enabledAt: expect.any(Number) })
+    expect((await app.inject({ method: 'PUT', url: `${base()}/prose` })).statusCode).toBe(400)
+  })
+
+  it('namluví odstavec podle uloženého dokumentu; otisk je z prostého textu odstavce', async () => {
+    const fetch = mockSpeech()
+    const res = await narrateBlock('b1')
+    expect(res.statusCode).toBe(200)
+    const recording = res.json<VoiceRecording>()
+    expect(recording.textHash).toBe(textHash('Ve skladu je tma.'))
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({ text: 'Ve skladu je tma.' })
+    expect(await proseVoices()).toEqual({ b1: recording })
+  })
+
+  it('odstavec „Jméno: text“ postavy se čte bez jména jejím hlasem', async () => {
+    const fetch = mockSpeech()
+    const klara = await storage.createCharacter(G, { firstName: 'Klára', lastName: 'Nová', nickname: 'Klára' })
+    await app.inject({
+      method: 'PUT',
+      url: `/api/games/${encodeURIComponent(G)}/modules/${MODULE_ID}/data/characterVoice?entity=${klara.id}`,
+      payload: { ai: 'speech-male' },
+    })
+    const res = await narrateBlock('b2')
+    expect(res.statusCode).toBe(200)
+    expect(res.json<VoiceRecording>().textHash).toBe(textHash('Klára: Kdo je tam?'))
+    expect(String(fetch.mock.calls[0][0])).toContain('/v1/text-to-speech/iP95p4xoKVk53GoZ742B')
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({ text: 'Kdo je tam?' })
+  })
+
+  it('odstavec bez id, v tabulce nebo neexistující namluvit nejde', async () => {
+    mockSpeech()
+    expect((await narrateBlock('t1')).statusCode).toBe(404)
+    expect((await narrateBlock('neni')).statusCode).toBe(404)
+  })
+
+  it('nahrávku smazaného odstavce výpis uklidí; vypnutí smaže všechny nahrávky i příznak', async () => {
+    mockSpeech()
+    await app.inject({ method: 'PUT', url: `${proseBase()}/prose` })
+    const heading = (await narrateBlock('h1')).json<VoiceRecording>()
+    const first = (await narrateBlock('b1')).json<VoiceRecording>()
+    await storage.saveSceneDocument(G, prose.id, { ...DOC, content: DOC.content!.filter(n => n.attrs?.blockId !== 'h1') })
+    expect(Object.keys(await proseVoices())).toEqual(['b1'])
+    expect(await assetExists(heading.ref)).toBe(false)
+
+    expect((await app.inject({ method: 'DELETE', url: `${proseBase()}/prose` })).statusCode).toBe(204)
+    expect(await assetExists(first.ref)).toBe(false)
+    expect(await proseVoices()).toEqual({})
+    const flag = await app.inject({ method: 'GET', url: `/api/games/${encodeURIComponent(G)}/modules/${MODULE_ID}/data/proseVoice?entity=${prose.id}` })
+    expect(flag.json()).toBeNull()
+  })
+})
+
+describe('mluvčí v próze', () => {
+  it('odtrhne jen známé jméno před dvojtečkou', () => {
+    expect(splitSpeaker('Klára: Kdo je tam?', ['Klára'])).toEqual({ speaker: 'Klára', text: 'Kdo je tam?' })
+    expect(splitSpeaker('Poznámka: nic', ['Klára'])).toEqual({ speaker: null, text: 'Poznámka: nic' })
+    expect(splitSpeaker('Bez mluvčího.', ['Klára'])).toEqual({ speaker: null, text: 'Bez mluvčího.' })
   })
 })
 

@@ -337,7 +337,8 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
   účel `speech-test`, max `SPEECH_TEST_MAX_CHARS` znaků). FE: přepínač druhu, výběr hlasu s ukázkou a „▶ Vyzkoušet“ v `AiEditModal`.
   V kampani ji používá modul **Namlouvání replik** (`modules/entry-voice`, viz jeho README) přes hlasové použití AI modulu
   (`ModuleAiUsage.kind: 'speech'`, `ctx.ai.speech`); nahrávky jsou soubory modulu (`ctx.files`, asset druhu `module:<id>`, ne
-  v knihovně zvuků). Volání se skutečným klíčem neověřeno.
+  v knihovně zvuků). Volání se skutečným klíčem neověřeno. V próze namlouvá odstavce scén, kde je hráč zapne (🔊 Namlouvání
+  v liště prózy) – odstavce mají pak stabilní id (`blockId`, `utils/proseBlocks.ts`, `useProseBlockIds`, ARCHITECTURE_MODULES §8.4).
   Výchozí hlasové AI v `defaultGameAiConfig`: „Ženská hlasová AI“ (id `speech`, `eleven_v4`, hlas Jessica
   `cgSgspJ2msm6clMCkdW9`) a „Mužská hlasová AI“ (id `speech-male`, `eleven_v4`, hlas Chris `iP95p4xoKVk53GoZ742B`). Do uložených
   nastavení je jednou doplní `upgradeGameAiConfig` a zapíše do `GameAiConfig.seededAis` – smazaná se už nevrátí; dřívější
@@ -396,6 +397,8 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
     `AiError` nese `httpStatus` a `retryAfterMs` (vyplňují klienti providerů).
   - Próza (`ProseEditor`, 🩹 v liště): bloky nejvyšší úrovně bez obrázků/tabulek/kódu → `ProseCorrectionModal` ukáže diff (`diffWords`)
     jen změněných odstavců; „Použít“ nahradí bloky v jedné transakci (jedno Ctrl+Z), mezitím upravené bloky přeskočí.
+    Bloky s id (`blockId`, zapnuté namlouvání prózy) si po nahrazení id ponechají v pořadí (`restoreProseBlockIds`); totéž
+    přepracování AI.
   - Hra (`InputArea` 🩹 → `StoryEditor.handleCorrectScene`): repliky (záznamy bez `kind`) se opraví a rovnou uloží; repliky změněné během
     korekce se přeskočí; výsledek hlásí pruh nad vstupem („Opraveno X z Y replik“).
 - **Knihovna obrázků kampaně** (`ProseImageLibraryModal`, `GET/PUT/DELETE …/prose-images`): assety druhu `illustration`, `texture`, `scene`

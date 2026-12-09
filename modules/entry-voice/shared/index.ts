@@ -32,6 +32,21 @@ export const VoiceSettingsSchema = z.object({
 export type VoiceSettings = z.infer<typeof VoiceSettingsSchema>
 export const DEFAULT_SETTINGS: VoiceSettings = { showBadges: true, autoAi: false, autoPlayer: false, autoPlay: true }
 
+/** Namlouvání prózy zapnuté u scény (data `proseVoice` u scény): jen tehdy mají odstavce scény id a jdou namluvit */
+export const ProseVoiceSchema = z.object({ enabledAt: z.number() })
+export type ProseVoice = z.infer<typeof ProseVoiceSchema>
+
+/**
+ * Úsek prózy „Mluvčí: text“ – mluvčí je jméno před první dvojtečkou, pokud je mezi `speakers` (jména postav nebo
+ * vypravěče, tak jak je vkládají zkratky Alt+číslo). Jinak celý text bez mluvčího.
+ */
+export function splitSpeaker(text: string, speakers: readonly string[]): { speaker: string | null; text: string } {
+  const match = /^\s*([^:\n]{1,100}):[ \t]*/.exec(text)
+  const name = match?.[1].trim()
+  if (!match || !name || !speakers.includes(name)) return { speaker: null, text }
+  return { speaker: name, text: text.slice(match[0].length) }
+}
+
 /** Nahrávka jedné repliky – položka kolekce `voices` u scény, id položky = id repliky */
 export const VoiceRecordingSchema = z.object({
   /** Odkaz na soubor kampaně `assets/<id><ext>` */
@@ -42,7 +57,7 @@ export const VoiceRecordingSchema = z.object({
 })
 export type VoiceRecording = z.infer<typeof VoiceRecordingSchema>
 
-/** GET /scenes/:scene – nahrávky scény podle id repliky */
+/** GET /scenes/:scene – nahrávky scény podle id repliky (u prózy podle id odstavce) */
 export type SceneVoices = Record<string, VoiceRecording>
 
 /** Otisk textu (FNV-1a 32 bit) – stejný na serveru i v prohlížeči */

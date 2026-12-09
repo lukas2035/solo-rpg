@@ -7,13 +7,33 @@ import {
   useEntryHighlight,
   useEntryPicker,
   useModule,
+  useProseBlockHighlight,
+  useProseBlockIds,
+  useProseBlockPicker,
   type EntryPicker,
 } from '@solo-rpg/module-sdk/client'
-import { DEFAULT_SETTINGS, speechText, textHash, VoiceSettingsSchema, type SceneVoices, type VoiceRecording, type VoiceSettings } from '../shared/index.js'
-import { VoiceContext, type BulkState, type ListenState, type VoiceContextValue } from './voiceContext.js'
+import { proseTextBlocks } from '@solo-rpg/shared'
+import { DEFAULT_SETTINGS, speechText, textHash, VoiceSettingsSchema, type ProseVoice, type SceneVoices, type VoiceRecording, type VoiceSettings } from '../shared/index.js'
+import { VoiceContext, type BulkState, type ListenState, type VoiceContextValue, type VoiceMode } from './voiceContext.js'
 
 const errorMessage = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message : fallback)
 const scenePath = (sceneId: string) => `/scenes/${encodeURIComponent(sceneId)}`
+/** Cesta k nahrávce repliky hrané scény / odstavce prózy */
+const itemPath = (sceneId: string, mode: VoiceMode, itemId: string) =>
+  `${scenePath(sceneId)}/${mode === 'prose' ? 'blocks' : 'entries'}/${encodeURIComponent(itemId)}`
+
+/** Replika hrané scény nebo odstavec prózy – to, co se namlouvá a přehrává (v pořadí scény) */
+interface VoiceItem {
+  id: string
+  text: string
+}
+
+/** Načtené nahrávky scény a (u prózy) zda je namlouvání zapnuté */
+interface LoadedScene {
+  sceneId: string
+  voices: SceneVoices
+  proseEnabled: boolean
+}
 /** Kolik automatických namlouvání smí běžet souběžně (hlasová AI má limit souběžných požadavků podle tarifu) */
 const AUTO_PARALLEL = 3
 /** Jak dlouho čekat, než se replika z události objeví ve stavu editoru */
@@ -33,26 +53,49 @@ const updateJob = (job: AutoJob, change: Partial<AutoJob>) => { Object.assign(jo
 
 const IDLE: ListenState = { entry: null, waiting: false, paused: false, loop: false }
 
-/** Nahrávky replik aktuální hrané scény, namlouvání (ruční, hromadné, automatické) a přehrávání – sdílí je sloty modulu */
+/**
+ * Nahrávky replik aktuální hrané scény (nebo odstavců prózy), namlouvání (ruční, hromadné, automatické) a přehrávání –
+ * sdílí je sloty modulu
+ */
 export function VoiceProvider({ children }: { children: ReactNode }) {
-  const { currentScene, currentEntries } = useCampaign()
-  const { notify } = useCampaignActions()
+  const { currentScene, currentEntries, currentProse } = useCampaign()
+  const { notify, saveProse, clearProseBlockIds } = useCampaignActions()
   const { api, settings: rawSettings, saveSettings } = useModule<VoiceSettings>()
   const settings = useMemo(() => {
     const parsed = VoiceSettingsSchema.safeParse(rawSettings)
     return parsed.success ? parsed.data : DEFAULT_SETTINGS
   }, [rawSettings])
 
-  const sceneId = currentScene?.mode === 'play' ? currentScene.id : null
-  const sceneIdRef = useRef(sceneId)
-  useEffect(() => { sceneIdRef.current = sceneId }, [sceneId])
+  const mode: VoiceMode | null = currentScene ? (currentScene.mode === 'prose' ? 'prose' : 'play') : null
+  const currentSceneId = currentScene?.id ?? null
+  const proseSceneId = mode === 'prose' ? currentSceneId : null
 
-  const [loaded, setLoaded] = useState<{ sceneId: string; voices: SceneVoices } | null>(null)
-  const voices = loaded && loaded.sceneId === sceneId ? loaded.voices : null
+  const [loaded, setLoaded] = useState<LoadedScene | null>(null)
+  const loadedHere = loaded && loaded.sceneId === currentSceneId ? loaded : null
+  const proseEnabled = mode === 'prose' && !!loadedHere?.proseEnabled
+  /** Scéna, ve které jde namlouvat: hraná scéna, nebo próza se zapnutým namlouváním */
+  const sceneId = mode === 'play' || proseEnabled ? currentSceneId : null
+  const sceneIdRef = useRef(sceneId)
+  const modeRef = useRef(mode)
+  useEffect(() => {
+    sceneIdRef.current = sceneId
+    modeRef.current = mode
+  }, [sceneId, mode])
+  const voices = sceneId ? loadedHere?.voices ?? null : null
+
+  // Próza se zapnutým namlouváním potřebuje stabilní id odstavců
+  useProseBlockIds(proseEnabled)
+
+  /** Repliky / odstavce aktuální scény v pořadí scény */
+  const items = useMemo<VoiceItem[]>(() => {
+    if (mode === 'play') return currentEntries.filter(e => !e.kind).map(e => ({ id: e.id, text: e.text }))
+    return proseEnabled ? proseTextBlocks(currentProse) : []
+  }, [mode, proseEnabled, currentEntries, currentProse])
 
   // Poslední hodnoty pro dlouho běžící operace (přehrávání, fronta namlouvání)
   const apiRef = useRef(api)
   const voicesRef = useRef(voices)
+  const itemsRef = useRef(items)
   const entriesRef = useRef(currentEntries)
   const settingsRef = useRef(settings)
   const resolveUrl = useAssetUrlResolver()
@@ -60,23 +103,29 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     apiRef.current = api
     voicesRef.current = voices
+    itemsRef.current = items
     entriesRef.current = currentEntries
     settingsRef.current = settings
     resolveUrlRef.current = resolveUrl
   })
 
-  const load = useCallback(async (id: string) => {
+  const currentSceneRef = useRef(currentSceneId)
+  useEffect(() => { currentSceneRef.current = currentSceneId }, [currentSceneId])
+  const load = useCallback(async (id: string, sceneMode: VoiceMode) => {
     try {
-      const next = await apiRef.current.request<SceneVoices>('GET', scenePath(id))
-      if (sceneIdRef.current === id) setLoaded({ sceneId: id, voices: next })
+      const prose = sceneMode === 'prose'
+        ? await apiRef.current.request<ProseVoice | null>('GET', `/data/proseVoice?entity=${encodeURIComponent(id)}`)
+        : null
+      const next = sceneMode === 'play' || prose ? await apiRef.current.request<SceneVoices>('GET', scenePath(id)) : {}
+      if (currentSceneRef.current === id) setLoaded({ sceneId: id, voices: next, proseEnabled: !!prose })
     } catch { /* bez nahrávek – namlouvat jde dál */ }
   }, [])
 
   useEffect(() => {
-    if (sceneId) void load(sceneId)
-  }, [sceneId, load])
+    if (currentSceneId && mode) void load(currentSceneId, mode)
+  }, [currentSceneId, mode, load])
   useCampaignEvent('campaign.reloaded', () => {
-    if (sceneIdRef.current) void load(sceneIdRef.current)
+    if (currentSceneRef.current && modeRef.current) void load(currentSceneRef.current, modeRef.current)
   })
 
   // ---------- co se právě namlouvá ----------
@@ -146,7 +195,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
    * nahrávku → přehraje ji a po ní pokračuje další. Repliky bez nahrávky přeskočí, na konci scény skončí.
    */
   const playFrom = useCallback(function playFrom(entryId: string) {
-    const ids = entriesRef.current.filter(e => !e.kind).map(e => e.id)
+    const ids = itemsRef.current.map(item => item.id)
     const wait = (id: string) => setListen(s => ({ ...s, entry: id, waiting: true }))
     const start = ids.indexOf(entryId)
     if (start < 0) {
@@ -161,7 +210,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       // Jednotlivě puštěnou nahrávku přehrávání scény nepřeruší – počká, až dohraje
       if (singleRef.current) return wait(id)
       const started = startAudio(id, () => {
-        const list = entriesRef.current.filter(e => !e.kind).map(e => e.id)
+        const list = itemsRef.current.map(item => item.id)
         const index = list.indexOf(id)
         const next = index < 0 ? undefined : list[index + 1] ?? (listenRef.current.loop ? list[0] : undefined)
         if (next) playFrom(next)
@@ -208,7 +257,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const togglePause = useCallback(() => {
     const state = listenRef.current
     if (!state.entry) {
-      const first = entriesRef.current.find(e => !e.kind && voicesRef.current?.[e.id])
+      const first = itemsRef.current.find(item => voicesRef.current?.[item.id])
       if (first) playFromUser(first.id)
       return
     }
@@ -226,7 +275,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const skip = useCallback((step: 1 | -1) => {
     const current = listenRef.current.entry
     if (!current) return
-    const ids = entriesRef.current.filter(e => !e.kind).map(e => e.id)
+    const ids = itemsRef.current.map(item => item.id)
     const index = ids.indexOf(current)
     if (index < 0) return
     if (step === 1) {
@@ -241,25 +290,29 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   // ---------- namlouvání ----------
   /** Namluví jednu repliku; chybu ohlásí a vrátí null */
   const narrateOne = useCallback(async (id: string, entryId: string): Promise<VoiceRecording | null> => {
+    const sceneMode = modeRef.current
+    if (!sceneMode) return null
     narratingNow.current.add(entryId)
     setNarrating(new Set(narratingNow.current))
     try {
-      const recording = await apiRef.current.request<VoiceRecording>('POST', `${scenePath(id)}/entries/${encodeURIComponent(entryId)}`)
+      // Server čte odstavec z uloženého dokumentu – rozpracovaný text prózy napřed uložit
+      if (sceneMode === 'prose') await saveProse()
+      const recording = await apiRef.current.request<VoiceRecording>('POST', itemPath(id, sceneMode, entryId))
       if (sceneIdRef.current === id) {
         // Hned i do ref – přehrávání, které na repliku čeká, ji má pustit ještě před překreslením
         voicesRef.current = { ...voicesRef.current, [entryId]: recording }
-        setLoaded(prev => ({ sceneId: id, voices: { ...(prev && prev.sceneId === id ? prev.voices : {}), [entryId]: recording } }))
+        setLoaded(prev => (prev && prev.sceneId === id ? { ...prev, voices: { ...prev.voices, [entryId]: recording } } : prev))
       }
       return recording
     } catch (error) {
-      notify(errorMessage(error, 'Repliku se nepodařilo namluvit.'), 'error')
+      notify(errorMessage(error, `${sceneMode === 'prose' ? 'Odstavec' : 'Repliku'} se nepodařilo namluvit.`), 'error')
       return null
     } finally {
       narratingNow.current.delete(entryId)
       setNarrating(new Set(narratingNow.current))
       resume()
     }
-  }, [notify, resume])
+  }, [notify, resume, saveProse])
 
   const narrate = useCallback(async (entryId: string) => {
     const id = sceneIdRef.current
@@ -280,7 +333,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     for (const job of jobs.current) {
       if (jobs.current.filter(j => j.state === 'running').length >= AUTO_PARALLEL) break
       if (job.state !== 'waiting') continue
-      if (job.sceneId !== sceneIdRef.current) {
+      if (job.sceneId !== sceneIdRef.current || modeRef.current !== 'play') {
         updateJob(job, { state: 'skipped' })
         continue
       }
@@ -316,7 +369,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 
   useCampaignEvent('scene.entriesWritten', ({ sceneId: id, entryIds, change, by }) => {
     const { autoAi, autoPlayer, autoPlay } = settingsRef.current
-    if (id !== sceneIdRef.current || by === 'import') return
+    if (id !== sceneIdRef.current || modeRef.current !== 'play' || by === 'import') return
     // Úpravu textu hráčem automaticky nenamlouvat (každý opravený překlep by stál znaky); přepis od AI ano
     if (change === 'edited' ? by !== 'ai' || !(autoAi || autoPlayer) : !(by === 'ai' ? autoAi : autoPlayer)) return
     const at = Date.now()
@@ -326,7 +379,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     if (autoPlay && change === 'added' && entryIds.length && !listenRef.current.entry) playFrom(entryIds[0])
   })
 
-  const textById = useMemo(() => new Map(currentEntries.map(e => [e.id, e.text])), [currentEntries])
+  const textById = useMemo(() => new Map(items.map(item => [item.id, item.text])), [items])
   const recording = useCallback((entryId: string) => voices?.[entryId] ?? null, [voices])
   const isStale = useCallback((entryId: string) => {
     const rec = voices?.[entryId]
@@ -351,10 +404,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 
   /** Repliky příběhu s textem k namluvení, které ještě nahrávku nemají (nebo mají ze starší verze textu) */
   const eligible = useMemo(
-    () => currentEntries
-      .filter(e => !e.kind && speechText(e.text) && (!voices?.[e.id] || isStale(e.id)))
-      .map(e => e.id),
-    [currentEntries, voices, isStale],
+    () => items
+      .filter(item => speechText(item.text) && (!voices?.[item.id] || isStale(item.id)))
+      .map(item => item.id),
+    [items, voices, isStale],
   )
   const eligibleSet = useMemo(() => new Set(eligible), [eligible])
 
@@ -364,8 +417,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     [bulk, eligibleSet],
   )
   const selectedChars = useMemo(
-    () => currentEntries.filter(e => selected.has(e.id)).reduce((sum, e) => sum + speechText(e.text).length, 0),
-    [currentEntries, selected],
+    () => items.filter(item => selected.has(item.id)).reduce((sum, item) => sum + speechText(item.text).length, 0),
+    [items, selected],
   )
 
   const updateBulk = useCallback((change: (state: BulkState) => BulkState) => setBulk(prev => (prev ? change(prev) : prev)), [])
@@ -418,14 +471,14 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       narratingRef.current = false
       updateBulk(s => ({ ...s, progress: null }))
     }
-    if (done === queue.length) notify(`Hromadné namlouvání hotové – namluvené repliky: ${done}.`)
+    if (done === queue.length) notify(`Hromadné namlouvání hotové – ${modeRef.current === 'prose' ? 'namluvené odstavce' : 'namluvené repliky'}: ${done}.`)
   }, [bulk, eligible, selected, narrateOne, updateBulk, notify])
 
   const stopBulk = useCallback(() => { stopRequested.current = true }, [])
 
   // ---------- panel přehrávání, výběr a zvýraznění ----------
   /** Namluvené repliky scény v pořadí scény (i ty se změněným textem – hraje se starší nahrávka) */
-  const playable = useMemo(() => currentEntries.filter(e => !e.kind && voices?.[e.id]).map(e => e.id), [currentEntries, voices])
+  const playable = useMemo(() => items.filter(item => voices?.[item.id]).map(item => item.id), [items, voices])
   const playableSet = useMemo(() => new Set(playable), [playable])
 
   const openListen = useCallback(() => {
@@ -441,7 +494,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       return {
         state: entryId => (selected.has(entryId) ? 'selected' : eligibleSet.has(entryId) ? 'selectable' : 'disabled'),
         onPick,
-        disabledHint: 'Už je namluvená – znovu ji namluvíš po kliknutí na text mimo hromadný výběr (🔊 Namluvit znovu)',
+        disabledHint: mode === 'prose'
+          ? 'Už je namluvený – po změně textu ho znovu namluvíš tlačítkem 🔊 u značky ⚠️'
+          : 'Už je namluvená – znovu ji namluvíš po kliknutí na text mimo hromadný výběr (🔊 Namluvit znovu)',
       }
     }
     // Se zavřeným panelem klik na repliku otevře editaci jako obvykle (i během přehrávání)
@@ -449,13 +504,43 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       return {
         state: entryId => (entryId === listen.entry ? 'selected' : playableSet.has(entryId) || narrating.has(entryId) ? 'selectable' : 'disabled'),
         onPick: playFromUser,
-        disabledHint: 'Nemá nahrávku – přehrávání ji přeskočí',
+        disabledHint: mode === 'prose' ? 'Nemá nahrávku – přehrávání ho přeskočí' : 'Nemá nahrávku – přehrávání ji přeskočí',
       }
     }
     return null
-  }, [bulk, selected, eligibleSet, onPick, listenOpen, listen.entry, playableSet, narrating, playFromUser])
-  useEntryPicker(picker)
-  useEntryHighlight(sceneId ? listen.entry : null)
+  }, [bulk, selected, eligibleSet, onPick, listenOpen, listen.entry, playableSet, narrating, playFromUser, mode])
+  useEntryPicker(mode === 'play' ? picker : null)
+  useProseBlockPicker(mode === 'prose' ? picker : null)
+  useEntryHighlight(sceneId && mode === 'play' ? listen.entry : null)
+  useProseBlockHighlight(sceneId && mode === 'prose' ? listen.entry : null)
+
+  /** Zapnutí namlouvání prózy: odstavce dostanou id (editor je uloží); vypnutí smaže nahrávky a id odstraní */
+  const setProseEnabled = useCallback(async (on: boolean) => {
+    const id = currentSceneRef.current
+    if (!id || modeRef.current !== 'prose') return
+    try {
+      if (on) {
+        await apiRef.current.request<ProseVoice>('PUT', `${scenePath(id)}/prose`)
+        if (currentSceneRef.current === id) setLoaded(prev => ({ sceneId: id, voices: prev?.sceneId === id ? prev.voices : {}, proseEnabled: true }))
+        return
+      }
+      const count = Object.keys(voicesRef.current ?? {}).length
+      const warning = !count ? '' : count === 1 ? ' Smaže se i 1 nahrávka odstavce.' : count < 5 ? ` Smažou se i ${count} nahrávky odstavců.` : ` Smaže se i ${count} nahrávek odstavců.`
+      if (!window.confirm(`Vypnout namlouvání této scény? Odstavce přijdou o id pro namlouvání.${warning}`)) return
+      haltAudio()
+      setListen(() => IDLE)
+      setListenOpen(false)
+      stopRequested.current = true
+      setBulk(null)
+      // Nejdřív přestat žádat id (editor je jinak rozdá znovu), pak smazat nahrávky a id odstranit
+      setLoaded(prev => (prev?.sceneId === id ? { ...prev, voices: {}, proseEnabled: false } : prev))
+      await apiRef.current.request<void>('DELETE', `${scenePath(id)}/prose`)
+      if (currentSceneRef.current === id) await clearProseBlockIds()
+    } catch (error) {
+      notify(errorMessage(error, 'Namlouvání se nepodařilo přepnout.'), 'error')
+      void load(id, 'prose')
+    }
+  }, [haltAudio, setListen, clearProseBlockIds, notify, load])
 
   const setAutoOption = useCallback(async (option: 'autoAi' | 'autoPlayer' | 'autoPlay', on: boolean) => {
     try {
@@ -477,11 +562,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<VoiceContextValue>(
     () => ({
-      sceneId, settings, recording, isStale, narrating, narrate, playing, toggle, setShowBadges, setAutoOption,
+      sceneId, mode, proseSceneId, proseEnabled, setProseEnabled, recordingCount: playable.length,
+      settings, recording, isStale, narrating, narrate, playing, toggle, setShowBadges, setAutoOption,
       bulk: bulkView, eligible, selectedChars, openBulk, closeBulk, selectAll, clearSelection, setFromMode, runBulk, stopBulk,
       listen, listenOpen, playable, openListen, closeListen, playFrom: playFromUser, togglePause, stopListen, skip, setLoop,
     }),
-    [sceneId, settings, recording, isStale, narrating, narrate, playing, toggle, setShowBadges, setAutoOption,
+    [sceneId, mode, proseSceneId, proseEnabled, setProseEnabled,
+      settings, recording, isStale, narrating, narrate, playing, toggle, setShowBadges, setAutoOption,
       bulkView, eligible, selectedChars, openBulk, closeBulk, selectAll, clearSelection, setFromMode, runBulk, stopBulk,
       listen, listenOpen, playable, openListen, closeListen, playFromUser, togglePause, stopListen, skip, setLoop],
   )
