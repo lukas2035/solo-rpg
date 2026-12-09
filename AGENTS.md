@@ -56,7 +56,7 @@ obsah knih nekopíruj do repozitáře.
 - V pracovním stromu bývají Lukášovy rozdělané změny – nepřepisuj je a nepřibaluj je do svých commitů.
 
 ## Moduly – závazná pravidla
-Rozšíření aplikace jsou moduly ve složce `modules/<id>/` zapínané per kampaň (stav: návrh, viz zadání výše).
+Rozšíření aplikace jsou moduly ve složce `modules/<id>/` zapínané per kampaň (framework i moduly jsou v kódu, viz `docs/ARCHITECTURE_MODULES.md`).
 - Modul mluví s jádrem **jen přes kontrakt** (`packages/module-sdk`): sloty v UI, okna, hooky, vlastní routy, data, použití AI.
 - **Nikdy nevkládej kód modulu, jeho import ani podmínku „je modul zapnutý“ do souborů jádra**
   (`solo-rpg-be`, `solo-rpg-fe`, `packages/`).
