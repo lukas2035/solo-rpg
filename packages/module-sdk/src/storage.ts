@@ -2,12 +2,12 @@
  * Úložiště kampaně, jak ho vidí jádro i moduly (`ModuleServerContext.storage`). Implementace jsou v BE
  * (`PostgresProvider`, `ObsidianVaultProvider`); BE tyto typy re‑exportuje z `solo-rpg-be/src/vault/StorageProvider.ts`.
  */
-import type { AssetKind, Character, CharacterInput, Faction, FactionInput, GameAiConfig, GameDetail, GameMeta, GameSession, GameSessionInput, GameSettings, GameSetup, LocationInput, LoreEntry, LoreInput, Narrator, NarratorInput, Note, NoteInput, ProseDoc, ProseImage, ProseSound, Quest, QuestInput, SceneInput, SceneMeta, SessionDraft, SoundKind, StoryEntry, StoryLocation, StoryThread, ThreadInput } from '@solo-rpg/shared'
+import type { AssetKind, Character, CharacterInput, GameAiConfig, GameDetail, GameMeta, GameSession, GameSessionInput, GameSettings, GameSetup, LocationInput, Narrator, NarratorInput, Note, NoteInput, ProseDoc, ProseImage, ProseSound, SceneInput, SceneMeta, SessionDraft, SoundKind, StoryEntry, StoryLocation } from '@solo-rpg/shared'
 
 export interface AssetInput {
   /** Druh obrázku, nebo druh zvuku (knihovna zvuků) */
   kind: AssetKind | SoundKind
-  /** Celé jméno postavy (portrait), jméno vypravěče (narrator), název scény (scene), frakce (faction) či lokace (location) – určuje název souboru */
+  /** Celé jméno postavy (portrait), jméno vypravěče (narrator), název scény (scene) či místa (location) – určuje název souboru */
   ownerName?: string
   /** Původní název souboru (pro odvození přípony a jména pozadí) */
   filename: string
@@ -78,30 +78,10 @@ export interface StorageProvider {
   saveSceneDocument(name: string, sceneId: string, doc: ProseDoc): Promise<void>
   deleteScene(name: string, sceneId: string): Promise<void>
 
-  listThreads(name: string): Promise<StoryThread[]>
-  createThread(name: string, input: ThreadInput): Promise<StoryThread>
-  updateThread(name: string, threadId: string, input: ThreadInput): Promise<StoryThread>
-  deleteThread(name: string, threadId: string): Promise<void>
-
-  listFactions(name: string): Promise<Faction[]>
-  createFaction(name: string, input: FactionInput): Promise<Faction>
-  updateFaction(name: string, factionId: string, input: FactionInput): Promise<Faction>
-  deleteFaction(name: string, factionId: string): Promise<void>
-
-  listQuests(name: string): Promise<Quest[]>
-  createQuest(name: string, input: QuestInput): Promise<Quest>
-  updateQuest(name: string, questId: string, input: QuestInput): Promise<Quest>
-  deleteQuest(name: string, questId: string): Promise<void>
-
   listLocations(name: string): Promise<StoryLocation[]>
   createLocation(name: string, input: LocationInput): Promise<StoryLocation>
   updateLocation(name: string, locationId: string, input: LocationInput): Promise<StoryLocation>
   deleteLocation(name: string, locationId: string): Promise<void>
-
-  listLore(name: string): Promise<LoreEntry[]>
-  createLore(name: string, input: LoreInput): Promise<LoreEntry>
-  updateLore(name: string, loreId: string, input: LoreInput): Promise<LoreEntry>
-  deleteLore(name: string, loreId: string): Promise<void>
 
   /** Poznámkové listy hry (průběžné poznámky hráče; připnutí ke scénám nese `SceneMeta.notes`) */
   listNotes(name: string): Promise<Note[]>

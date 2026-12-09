@@ -19,7 +19,7 @@ interface ExportGameModalProps {
 
 /**
  * Dialog „Exportovat hru“: hráč zaškrtne scény, jejichž obsah má být v textovém Markdown exportu
- * (kontext pro externí AI chat). Postavy, svět, questy atd. jsou v exportu vždy; výchozí stav = všechny scény.
+ * (kontext pro externí AI chat). Postavy, místa atd. jsou v exportu vždy; výchozí stav = všechny scény.
  */
 export default function ExportGameModal({ scenes, notes, currentSceneId, onExport, onClose }: ExportGameModalProps) {
   const ordered = [...scenes].sort((a, b) => a.order - b.order)
@@ -98,8 +98,8 @@ export default function ExportGameModal({ scenes, notes, currentSceneId, onExpor
       >
         <h2 className="text-xl font-bold text-[var(--accent)]">📤 Exportovat hru do Markdownu</h2>
         <p className="text-sm text-[var(--text)] opacity-80">
-          Stáhne jeden textový <code>.md</code> soubor (bez obrázků) jako kontext pro AI chat. Postavy, svět, questy, frakce,
-          dějové nitě i lore jsou v něm vždy; zde vyber, obsah kterých scén se má přiložit. Při výběru jen některých scén
+          Stáhne jeden textový <code>.md</code> soubor (bez obrázků) jako kontext pro AI chat. Postavy, místa
+          a poznámky ke kampani jsou v něm vždy; zde vyber, obsah kterých scén se má přiložit. Při výběru jen některých scén
           soubor uvede, že jde o výběr scén důležitých pro kontext, a vynechané scény vyjmenuje jen názvem.
         </p>
 

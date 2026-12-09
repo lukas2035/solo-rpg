@@ -3,9 +3,6 @@ import { z } from 'zod'
 import type {
   Character,
   CharacterInput,
-  Faction,
-  FactionInput,
-  FactionRelation,
   GameDetail,
   GameMeta,
   GameSession,
@@ -13,8 +10,6 @@ import type {
   GameSettings,
   GameSetup,
   LocationInput,
-  LoreEntry,
-  LoreInput,
   Narrator,
   NarratorInput,
   Note,
@@ -24,17 +19,12 @@ import type {
   ProseSound,
   SoundKind,
   ImageUse,
-  Quest,
-  QuestInput,
-  QuestObjective,
   SceneInput,
   SceneMeta,
   SessionDraft,
   GameAiConfig,
   StoryEntry,
   StoryLocation,
-  StoryThread,
-  ThreadInput,
 } from '@solo-rpg/shared'
 import { campaignNarratorName, campaignPreferencesFrom, DEFAULT_PROSE_BACKGROUND, defaultGameAiConfig, GameAiConfigSchema, gameModulesStateFrom, pruneModuleUsage, upgradeGameAiConfig, validateGameAiConfig, fullName, isRemoteImage, isValidGameName, PROSE_FONT_LIGHT, ProseFontPresetSchema, proseImageRefs, proseSoundRefs, remapProseImages, SessionDraftSchema, SOUND_KINDS, SoundKindSchema, updateProseSounds } from '@solo-rpg/shared'
 import { ConflictError, NotFoundError, ValidationError, type AssetInput, type GameEvent, type GameEventInput, type StorageProvider } from '../vault/StorageProvider.js'
@@ -42,7 +32,7 @@ import { audioExtension, audioMimeType, imageExtension, safeFileName } from '../
 import { assetKey, sha256, type AssetStore } from './AssetStore.js'
 import type { Db } from './db.js'
 import { ENTITY_KINDS, newId, type EntityKind } from './ids.js'
-import { currentVersion, FactionRelationData, parseFields, type FieldsOf } from './kinds.js'
+import { currentVersion, parseFields, type FieldsOf } from './kinds.js'
 import { assets, DEFAULT_TENANT, entities, events, games, links, sceneDocuments, sceneEntries, type EntityRow, type GameRow, type LinkRow } from './schema.js'
 
 /** Veřejná cesta lokálního obrázku (`ImageRef`) – FE ji skládá do URL `/vault/<hra>/assets/<id><ext>` */
@@ -163,21 +153,20 @@ class Snapshot {
   }
 
   /**
-   * Nadřazená entita stejného druhu (frakce/quest/lokace): musí existovat, nesmí být entita sama
-   * a nesmí vzniknout cyklus. Vrací id rodiče nebo null.
+   * Nadřazené místo: musí existovat, nesmí být místo samo a nesmí vzniknout cyklus. Vrací id rodiče nebo null.
    */
-  resolveParent(kind: 'faction' | 'quest' | 'location', selfId: string | undefined, selfName: string, parentName: string | null | undefined): string | null {
+  resolveParentLocation(selfId: string | undefined, selfName: string, parentName: string | null | undefined): string | null {
     if (!parentName) return null
-    const parent = this.byName(kind, parentName)
+    const parent = this.byName('location', parentName)
     if (!parent) return null
-    if (parent.row.id === selfId || nameKey(parent.row.name) === nameKey(selfName)) throw new ValidationError(PARENT_SELF_MESSAGE[kind])
+    if (parent.row.id === selfId || nameKey(parent.row.name) === nameKey(selfName)) throw new ValidationError('Místo nemůže být nadřazené samo sobě.')
     const seen = new Set<string>()
     let cursor: Entity | null = parent
     while (cursor) {
       if (seen.has(cursor.row.id)) break
       seen.add(cursor.row.id)
       const next = this.one(cursor, 'parent')
-      if (next && next.row.id === selfId) throw new ValidationError(PARENT_CYCLE_MESSAGE[kind](parent.row.name))
+      if (next && next.row.id === selfId) throw new ValidationError(`Místo „${parent.row.name}“ leží uvnitř tohoto místa – vznikl by cyklus.`)
       cursor = next
     }
     return parent.row.id
@@ -188,11 +177,7 @@ const KIND_LABEL: Record<EntityKind, string> = {
   character: 'Postava',
   narrator: 'Vypravěč',
   scene: 'Scéna',
-  thread: 'Dějová nit',
-  faction: 'Frakce',
-  quest: 'Quest',
-  location: 'Lokace',
-  lore: 'Záznam lore',
+  location: 'Místo',
   session: 'Sezení',
   note: 'Poznámkový list',
 }
@@ -201,26 +186,10 @@ const CONFLICT_MESSAGE: Record<EntityKind, (name: string) => string> = {
   character: n => `Postava „${n}“ už existuje. Změň jméno nebo příjmení.`,
   narrator: n => `Vypravěč „${n}“ už existuje. Zvol jiné jméno.`,
   scene: n => `Scéna „${n}“ už existuje. Zvol jiný název.`,
-  thread: n => `Dějová nit „${n}“ už existuje. Zvol jiný název.`,
-  faction: n => `Frakce „${n}“ už existuje. Zvol jiný název.`,
-  quest: n => `Quest „${n}“ už existuje. Zvol jiný název.`,
-  location: n => `Lokace „${n}“ už existuje. Zvol jiný název.`,
-  lore: n => `Záznam lore „${n}“ už existuje. Zvol jiný název.`,
+  location: n => `Místo „${n}“ už existuje. Zvol jiný název.`,
   session: () => 'Sezení se stejným začátkem už existuje.',
   note: n => `Poznámkový list „${n}“ už existuje. Zvol jiný název.`,
 }
-
-const PARENT_SELF_MESSAGE = {
-  faction: 'Frakce nemůže být nadřazená sama sobě.',
-  quest: 'Quest nemůže být nadřazený sám sobě.',
-  location: 'Lokace nemůže být nadřazená sama sobě.',
-} as const
-
-const PARENT_CYCLE_MESSAGE = {
-  faction: (n: string) => `Frakce „${n}“ je podřízená této frakci – vznikl by cyklus.`,
-  quest: (n: string) => `Quest „${n}“ je podřízený tomuto questu – vznikl by cyklus.`,
-  location: (n: string) => `Lokace „${n}“ leží uvnitř této lokace – vznikl by cyklus.`,
-} as const
 
 /** Lokální obrázek = asset uložený přes `saveAsset`; vzdálená URL se ukládá zvlášť */
 interface ImageColumns {
@@ -236,10 +205,6 @@ function imageRef(row: { imageAssetId: string | null; imageUrl: string | null },
 
 function ms(date: Date): number {
   return date.getTime()
-}
-
-function trimList(items: readonly string[] | undefined): string[] {
-  return (items ?? []).map(i => i.trim()).filter(Boolean)
 }
 
 /**
@@ -729,103 +694,13 @@ export class PostgresProvider implements StorageProvider {
     }
   }
 
-  private toThread(snap: Snapshot, e: Entity<'thread'>): StoryThread {
-    return {
-      id: e.row.id,
-      title: e.row.name,
-      type: e.fields.type,
-      status: e.fields.status,
-      horizon: e.fields.horizon,
-      certainty: e.fields.certainty,
-      revealCondition: e.fields.revealCondition,
-      clock: e.fields.clock,
-      characters: snap.manyNames(e, 'characters'),
-      scene: snap.oneName(e, 'scene'),
-      factions: snap.manyNames(e, 'factions'),
-      locations: snap.manyNames(e, 'locations'),
-      description: e.fields.description,
-      createdAt: ms(e.row.createdAt),
-      updatedAt: ms(e.row.updatedAt),
-    }
-  }
-
-  private toFaction(snap: Snapshot, e: Entity<'faction'>, paths: Map<string, string>): Faction {
-    const relations: FactionRelation[] = (e.out.get('relation') ?? []).flatMap(link => {
-      const target = snap.byId.get(link.toId)
-      const data = FactionRelationData.safeParse(link.data)
-      return target && data.success ? [{ faction: target.row.name, stance: data.data.stance, note: data.data.note }] : []
-    })
-    return {
-      id: e.row.id,
-      title: e.row.name,
-      type: e.fields.type,
-      status: e.fields.status,
-      stance: e.fields.stance,
-      leader: snap.oneName(e, 'leader'),
-      parentFaction: snap.oneName(e, 'parent'),
-      goals: e.fields.goals,
-      characters: snap.manyNames(e, 'characters'),
-      locations: snap.manyNames(e, 'locations'),
-      relations,
-      emblem: imageRef(e.row, paths),
-      description: e.fields.description,
-      secrets: e.fields.secrets,
-      createdAt: ms(e.row.createdAt),
-      updatedAt: ms(e.row.updatedAt),
-    }
-  }
-
-  private toQuest(snap: Snapshot, e: Entity<'quest'>): Quest {
-    return {
-      id: e.row.id,
-      title: e.row.name,
-      type: e.fields.type,
-      status: e.fields.status,
-      objectives: e.fields.objectives,
-      questGiver: snap.oneName(e, 'questGiver'),
-      parentQuest: snap.oneName(e, 'parent'),
-      rewards: e.fields.rewards,
-      characters: snap.manyNames(e, 'characters'),
-      threads: snap.manyNames(e, 'threads'),
-      factions: snap.manyNames(e, 'factions'),
-      locations: snap.manyNames(e, 'locations'),
-      description: e.fields.description,
-      outcome: e.fields.outcome,
-      notes: e.row.notes,
-      createdAt: ms(e.row.createdAt),
-      updatedAt: ms(e.row.updatedAt),
-    }
-  }
-
   private toLocation(snap: Snapshot, e: Entity<'location'>, paths: Map<string, string>): StoryLocation {
     return {
       id: e.row.id,
       title: e.row.name,
-      type: e.fields.type,
-      status: e.fields.status,
       parentLocation: snap.oneName(e, 'parent'),
       image: imageRef(e.row, paths),
-      description: e.fields.description,
-      secrets: e.fields.secrets,
-      createdAt: ms(e.row.createdAt),
-      updatedAt: ms(e.row.updatedAt),
-    }
-  }
-
-  private toLore(snap: Snapshot, e: Entity<'lore'>): LoreEntry {
-    return {
-      id: e.row.id,
-      title: e.row.name,
-      type: e.fields.type,
-      truth: e.fields.truth,
-      knowledge: e.fields.knowledge,
-      characters: snap.manyNames(e, 'characters'),
-      locations: snap.manyNames(e, 'locations'),
-      factions: snap.manyNames(e, 'factions'),
-      quests: snap.manyNames(e, 'quests'),
-      threads: snap.manyNames(e, 'threads'),
-      content: e.fields.content,
-      secrets: e.fields.secrets,
+      state: e.row.aiState,
       createdAt: ms(e.row.createdAt),
       updatedAt: ms(e.row.updatedAt),
     }
@@ -872,11 +747,7 @@ export class PostgresProvider implements StorageProvider {
       meta: this.toMeta(snap.game),
       setup: this.toSetup(snap, paths),
       scenes: snap.list('scene').map(s => this.toScene(snap, s, paths)),
-      threads: snap.list('thread').map(t => this.toThread(snap, t)),
-      factions: snap.list('faction').map(f => this.toFaction(snap, f, paths)),
-      quests: snap.list('quest').map(q => this.toQuest(snap, q)),
       locations: snap.list('location').map(l => this.toLocation(snap, l, paths)),
-      lore: snap.list('lore').map(l => this.toLore(snap, l)),
       notes: snap.list('note').map(n => this.toNote(n)),
     }
   }
@@ -887,7 +758,7 @@ export class PostgresProvider implements StorageProvider {
     tx: Tx,
     gameId: string,
     kind: K,
-    data: { id?: string; name: string; fields: FieldsOf<K>; notes?: string; sortOrder?: number; image?: ImageColumns; createdAt?: Date; updatedAt?: Date },
+    data: { id?: string; name: string; fields: FieldsOf<K>; notes?: string; aiState?: string; sortOrder?: number; image?: ImageColumns; createdAt?: Date; updatedAt?: Date },
   ): Promise<string> {
     const id = data.id ?? newId(kind)
     const now = new Date()
@@ -900,6 +771,7 @@ export class PostgresProvider implements StorageProvider {
       fields: data.fields,
       schemaVersion: currentVersion(kind),
       notes: data.notes ?? '',
+      aiState: data.aiState ?? '',
       sortOrder: data.sortOrder ?? 0,
       imageAssetId: data.image?.imageAssetId ?? null,
       imageUrl: data.image?.imageUrl ?? null,
@@ -912,7 +784,7 @@ export class PostgresProvider implements StorageProvider {
   private async updateEntity<K extends EntityKind>(
     tx: Tx,
     id: string,
-    data: { name?: string; fields?: FieldsOf<K>; notes?: string; sortOrder?: number; image?: ImageColumns; updatedAt?: Date },
+    data: { name?: string; fields?: FieldsOf<K>; notes?: string; aiState?: string; sortOrder?: number; image?: ImageColumns; updatedAt?: Date },
   ): Promise<void> {
     await tx
       .update(entities)
@@ -920,6 +792,7 @@ export class PostgresProvider implements StorageProvider {
         ...(data.name !== undefined ? { name: data.name } : {}),
         ...(data.fields !== undefined ? { fields: data.fields, schemaVersion: CURRENT_VERSION_BY_KIND } : {}),
         ...(data.notes !== undefined ? { notes: data.notes } : {}),
+        ...(data.aiState !== undefined ? { aiState: data.aiState } : {}),
         ...(data.sortOrder !== undefined ? { sortOrder: data.sortOrder } : {}),
         ...(data.image ? { imageAssetId: data.image.imageAssetId, imageUrl: data.image.imageUrl } : {}),
         updatedAt: data.updatedAt ?? new Date(),
@@ -1050,7 +923,7 @@ export class PostgresProvider implements StorageProvider {
   async deleteCharacter(gameName: string, characterId: string): Promise<void> {
     await this.mutate(gameName, async (tx, snap) => {
       snap.require('character', characterId)
-      // Hrany ze scén/nití/frakcí/questů/lore zmizí kaskádou, repliky si ponechají snímek jména
+      // Hrany ze scén zmizí kaskádou, repliky si ponechají snímek jména
       await tx.delete(entities).where(eq(entities.id, characterId))
     })
   }
@@ -1306,254 +1179,7 @@ export class PostgresProvider implements StorageProvider {
     await tx.update(entities).set({ updatedAt: now }).where(eq(entities.id, ownerId))
   }
 
-  // ---------- dějové nitě ----------
-
-  async listThreads(name: string): Promise<StoryThread[]> {
-    const snap = await this.snapshot(this.db, name)
-    return snap.list('thread').map(t => this.toThread(snap, t))
-  }
-
-  private async writeThreadLinks(tx: Tx, snap: Snapshot, id: string, input: ThreadInput, isCreate: boolean): Promise<void> {
-    const g = snap.game.id
-    if (isCreate || input.characters) await this.setLinks(tx, g, id, 'characters', snap.resolveMany('character', input.characters))
-    if (isCreate || input.scene !== undefined) await this.setLink(tx, g, id, 'scene', snap.resolveOne('scene', input.scene))
-    if (isCreate || input.factions) await this.setLinks(tx, g, id, 'factions', snap.resolveMany('faction', input.factions))
-    if (isCreate || input.locations) await this.setLinks(tx, g, id, 'locations', snap.resolveMany('location', input.locations))
-  }
-
-  async createThread(gameName: string, input: ThreadInput): Promise<StoryThread> {
-    return this.mutate(gameName, async (tx, snap) => {
-      const title = input.title.trim()
-      snap.assertNameFree('thread', title)
-      const id = await this.insertEntity(tx, snap.game.id, 'thread', {
-        name: title,
-        fields: {
-          type: input.type,
-          status: input.status ?? 'latent',
-          horizon: input.horizon ?? 'short-term',
-          certainty: input.certainty ?? 'confirmed',
-          revealCondition: input.revealCondition ?? '',
-          clock: input.clock ?? null,
-          description: input.description ?? '',
-        },
-      })
-      await this.writeThreadLinks(tx, snap, id, input, true)
-      const final = await this.loadSnapshot(tx, snap.game)
-      return this.toThread(final, final.require('thread', id))
-    })
-  }
-
-  async updateThread(gameName: string, threadId: string, input: ThreadInput): Promise<StoryThread> {
-    return this.mutate(gameName, async (tx, snap) => {
-      const current = snap.require('thread', threadId)
-      const title = input.title.trim()
-      snap.assertNameFree('thread', title, threadId)
-      await this.updateEntity(tx, threadId, {
-        name: title,
-        fields: {
-          ...current.fields,
-          type: input.type,
-          status: input.status ?? current.fields.status,
-          horizon: input.horizon ?? current.fields.horizon,
-          certainty: input.certainty ?? current.fields.certainty,
-          revealCondition: input.revealCondition ?? current.fields.revealCondition,
-          clock: input.clock === undefined ? current.fields.clock : input.clock,
-          description: input.description ?? current.fields.description,
-        },
-      })
-      await this.writeThreadLinks(tx, snap, threadId, input, false)
-      const final = await this.loadSnapshot(tx, snap.game)
-      return this.toThread(final, final.require('thread', threadId))
-    })
-  }
-
-  async deleteThread(gameName: string, threadId: string): Promise<void> {
-    await this.mutate(gameName, async (tx, snap) => {
-      snap.require('thread', threadId)
-      await tx.delete(entities).where(eq(entities.id, threadId))
-    })
-  }
-
-  // ---------- frakce ----------
-
-  async listFactions(name: string): Promise<Faction[]> {
-    const game = await this.requireGameRow(this.db, name)
-    const [snap, paths] = await Promise.all([this.loadSnapshot(this.db, game), this.assetPaths(this.db, game.id)])
-    return snap.list('faction').map(f => this.toFaction(snap, f, paths))
-  }
-
-  /** Vztahy: jen k existujícím jiným frakcím, max. jeden na cílovou frakci */
-  private resolveRelations(snap: Snapshot, relations: FactionInput['relations'], selfId?: string): { ids: string[]; data: FactionRelationData[] } {
-    const ids: string[] = []
-    const data: FactionRelationData[] = []
-    for (const rel of relations ?? []) {
-      const [target] = snap.resolveMany('faction', [rel.faction], selfId)
-      if (!target || ids.includes(target)) continue
-      ids.push(target)
-      data.push({ stance: rel.stance, note: rel.note?.trim() ?? '' })
-    }
-    return { ids, data }
-  }
-
-  private async writeFactionLinks(tx: Tx, snap: Snapshot, id: string, title: string, input: FactionInput, isCreate: boolean): Promise<void> {
-    const g = snap.game.id
-    if (isCreate || input.leader !== undefined) await this.setLink(tx, g, id, 'leader', snap.resolveOne('character', input.leader))
-    if (isCreate || input.parentFaction !== undefined) {
-      await this.setLink(tx, g, id, 'parent', snap.resolveParent('faction', isCreate ? undefined : id, title, input.parentFaction))
-    }
-    if (isCreate || input.characters) await this.setLinks(tx, g, id, 'characters', snap.resolveMany('character', input.characters))
-    if (isCreate || input.locations) await this.setLinks(tx, g, id, 'locations', snap.resolveMany('location', input.locations))
-    if (isCreate || input.relations) {
-      const { ids, data } = this.resolveRelations(snap, input.relations, isCreate ? undefined : id)
-      await this.setLinks(tx, g, id, 'relation', ids, data)
-    }
-  }
-
-  async createFaction(gameName: string, input: FactionInput): Promise<Faction> {
-    return this.mutate(gameName, async (tx, snap, paths) => {
-      const title = input.title.trim()
-      snap.assertNameFree('faction', title)
-      // Validace rodiče před zápisem (self/cyklus → 400)
-      snap.resolveParent('faction', undefined, title, input.parentFaction)
-      const id = await this.insertEntity(tx, snap.game.id, 'faction', {
-        name: title,
-        fields: {
-          type: input.type,
-          status: input.status ?? 'active',
-          stance: input.stance ?? 'unknown',
-          goals: trimList(input.goals),
-          description: input.description ?? '',
-          secrets: input.secrets ?? '',
-        },
-        image: this.imageColumns(input.emblem ?? null, paths),
-      })
-      await this.writeFactionLinks(tx, snap, id, title, input, true)
-      const final = await this.loadSnapshot(tx, snap.game)
-      return this.toFaction(final, final.require('faction', id), paths)
-    })
-  }
-
-  async updateFaction(gameName: string, factionId: string, input: FactionInput): Promise<Faction> {
-    return this.mutate(gameName, async (tx, snap, paths) => {
-      const current = snap.require('faction', factionId)
-      const title = input.title.trim()
-      snap.assertNameFree('faction', title, factionId)
-      await this.updateEntity(tx, factionId, {
-        name: title,
-        fields: {
-          ...current.fields,
-          type: input.type,
-          status: input.status ?? current.fields.status,
-          stance: input.stance ?? current.fields.stance,
-          goals: input.goals ? trimList(input.goals) : current.fields.goals,
-          description: input.description ?? current.fields.description,
-          secrets: input.secrets ?? current.fields.secrets,
-        },
-        image: this.imageColumns(input.emblem, paths, current.row),
-      })
-      await this.writeFactionLinks(tx, snap, factionId, title, input, false)
-      const final = await this.loadSnapshot(tx, snap.game)
-      return this.toFaction(final, final.require('faction', factionId), paths)
-    })
-  }
-
-  async deleteFaction(gameName: string, factionId: string): Promise<void> {
-    await this.mutate(gameName, async (tx, snap) => {
-      snap.require('faction', factionId)
-      await tx.delete(entities).where(eq(entities.id, factionId))
-    })
-  }
-
-  // ---------- questy ----------
-
-  async listQuests(name: string): Promise<Quest[]> {
-    const snap = await this.snapshot(this.db, name)
-    return snap.list('quest').map(q => this.toQuest(snap, q))
-  }
-
-  /** Cíle questu: zachovat id existujících, novým přidělit `objective-<ts>-<n>`; prázdné názvy vypustit */
-  private normalizeObjectives(input: QuestInput['objectives'], previous: readonly QuestObjective[]): QuestObjective[] {
-    const now = Date.now()
-    const result: QuestObjective[] = []
-    let counter = 0
-    for (const item of input ?? []) {
-      const title = item.title.trim()
-      if (!title) continue
-      const prev = item.id ? previous.find(o => o.id === item.id) : undefined
-      let id = prev?.id ?? item.id ?? `objective-${now}-${++counter}`
-      while (result.some(o => o.id === id)) id = `objective-${now}-${++counter}`
-      result.push({ id, title, status: item.status ?? prev?.status ?? 'pending', optional: item.optional ?? prev?.optional ?? false })
-    }
-    return result
-  }
-
-  private async writeQuestLinks(tx: Tx, snap: Snapshot, id: string, title: string, input: QuestInput, isCreate: boolean): Promise<void> {
-    const g = snap.game.id
-    if (isCreate || input.questGiver !== undefined) await this.setLink(tx, g, id, 'questGiver', snap.resolveOne('character', input.questGiver))
-    if (isCreate || input.parentQuest !== undefined) {
-      await this.setLink(tx, g, id, 'parent', snap.resolveParent('quest', isCreate ? undefined : id, title, input.parentQuest))
-    }
-    if (isCreate || input.characters) await this.setLinks(tx, g, id, 'characters', snap.resolveMany('character', input.characters))
-    if (isCreate || input.threads) await this.setLinks(tx, g, id, 'threads', snap.resolveMany('thread', input.threads))
-    if (isCreate || input.factions) await this.setLinks(tx, g, id, 'factions', snap.resolveMany('faction', input.factions))
-    if (isCreate || input.locations) await this.setLinks(tx, g, id, 'locations', snap.resolveMany('location', input.locations))
-  }
-
-  async createQuest(gameName: string, input: QuestInput): Promise<Quest> {
-    return this.mutate(gameName, async (tx, snap) => {
-      const title = input.title.trim()
-      snap.assertNameFree('quest', title)
-      snap.resolveParent('quest', undefined, title, input.parentQuest)
-      const id = await this.insertEntity(tx, snap.game.id, 'quest', {
-        name: title,
-        fields: {
-          type: input.type ?? 'side',
-          status: input.status ?? 'available',
-          objectives: this.normalizeObjectives(input.objectives, []),
-          rewards: trimList(input.rewards),
-          description: input.description ?? '',
-          outcome: input.outcome ?? '',
-        },
-        notes: input.notes ?? '',
-      })
-      await this.writeQuestLinks(tx, snap, id, title, input, true)
-      const final = await this.loadSnapshot(tx, snap.game)
-      return this.toQuest(final, final.require('quest', id))
-    })
-  }
-
-  async updateQuest(gameName: string, questId: string, input: QuestInput): Promise<Quest> {
-    return this.mutate(gameName, async (tx, snap) => {
-      const current = snap.require('quest', questId)
-      const title = input.title.trim()
-      snap.assertNameFree('quest', title, questId)
-      await this.updateEntity(tx, questId, {
-        name: title,
-        fields: {
-          ...current.fields,
-          type: input.type ?? current.fields.type,
-          status: input.status ?? current.fields.status,
-          objectives: input.objectives ? this.normalizeObjectives(input.objectives, current.fields.objectives) : current.fields.objectives,
-          rewards: input.rewards ? trimList(input.rewards) : current.fields.rewards,
-          description: input.description ?? current.fields.description,
-          outcome: input.outcome ?? current.fields.outcome,
-        },
-        notes: input.notes ?? current.row.notes,
-      })
-      await this.writeQuestLinks(tx, snap, questId, title, input, false)
-      const final = await this.loadSnapshot(tx, snap.game)
-      return this.toQuest(final, final.require('quest', questId))
-    })
-  }
-
-  async deleteQuest(gameName: string, questId: string): Promise<void> {
-    await this.mutate(gameName, async (tx, snap) => {
-      snap.require('quest', questId)
-      await tx.delete(entities).where(eq(entities.id, questId))
-    })
-  }
-
-  // ---------- lokace ----------
+  // ---------- místa ----------
 
   async listLocations(name: string): Promise<StoryLocation[]> {
     const game = await this.requireGameRow(this.db, name)
@@ -1565,10 +1191,11 @@ export class PostgresProvider implements StorageProvider {
     return this.mutate(gameName, async (tx, snap, paths) => {
       const title = input.title.trim()
       snap.assertNameFree('location', title)
-      const parentId = snap.resolveParent('location', undefined, title, input.parentLocation)
+      const parentId = snap.resolveParentLocation(undefined, title, input.parentLocation)
       const id = await this.insertEntity(tx, snap.game.id, 'location', {
         name: title,
-        fields: { type: input.type, status: input.status ?? 'known', description: input.description ?? '', secrets: input.secrets ?? '' },
+        fields: {},
+        aiState: input.state ?? '',
         image: this.imageColumns(input.image ?? null, paths),
       })
       await this.setLink(tx, snap.game.id, id, 'parent', parentId)
@@ -1584,17 +1211,12 @@ export class PostgresProvider implements StorageProvider {
       snap.assertNameFree('location', title, locationId)
       await this.updateEntity(tx, locationId, {
         name: title,
-        fields: {
-          ...current.fields,
-          type: input.type,
-          status: input.status ?? current.fields.status,
-          description: input.description ?? current.fields.description,
-          secrets: input.secrets ?? current.fields.secrets,
-        },
+        fields: current.fields,
+        aiState: input.state ?? current.row.aiState,
         image: this.imageColumns(input.image, paths, current.row),
       })
       if (input.parentLocation !== undefined) {
-        await this.setLink(tx, snap.game.id, locationId, 'parent', snap.resolveParent('location', locationId, title, input.parentLocation))
+        await this.setLink(tx, snap.game.id, locationId, 'parent', snap.resolveParentLocation(locationId, title, input.parentLocation))
       }
       const final = await this.loadSnapshot(tx, snap.game)
       return this.toLocation(final, final.require('location', locationId), paths)
@@ -1605,71 +1227,6 @@ export class PostgresProvider implements StorageProvider {
     await this.mutate(gameName, async (tx, snap) => {
       snap.require('location', locationId)
       await tx.delete(entities).where(eq(entities.id, locationId))
-    })
-  }
-
-  // ---------- lore ----------
-
-  async listLore(name: string): Promise<LoreEntry[]> {
-    const snap = await this.snapshot(this.db, name)
-    return snap.list('lore').map(l => this.toLore(snap, l))
-  }
-
-  private async writeLoreLinks(tx: Tx, snap: Snapshot, id: string, input: LoreInput, isCreate: boolean): Promise<void> {
-    const g = snap.game.id
-    if (isCreate || input.characters) await this.setLinks(tx, g, id, 'characters', snap.resolveMany('character', input.characters))
-    if (isCreate || input.locations) await this.setLinks(tx, g, id, 'locations', snap.resolveMany('location', input.locations))
-    if (isCreate || input.factions) await this.setLinks(tx, g, id, 'factions', snap.resolveMany('faction', input.factions))
-    if (isCreate || input.quests) await this.setLinks(tx, g, id, 'quests', snap.resolveMany('quest', input.quests))
-    if (isCreate || input.threads) await this.setLinks(tx, g, id, 'threads', snap.resolveMany('thread', input.threads))
-  }
-
-  async createLore(gameName: string, input: LoreInput): Promise<LoreEntry> {
-    return this.mutate(gameName, async (tx, snap) => {
-      const title = input.title.trim()
-      snap.assertNameFree('lore', title)
-      const id = await this.insertEntity(tx, snap.game.id, 'lore', {
-        name: title,
-        fields: {
-          type: input.type,
-          truth: input.truth ?? 'unknown',
-          knowledge: input.knowledge ?? 'known',
-          content: input.content ?? '',
-          secrets: input.secrets ?? '',
-        },
-      })
-      await this.writeLoreLinks(tx, snap, id, input, true)
-      const final = await this.loadSnapshot(tx, snap.game)
-      return this.toLore(final, final.require('lore', id))
-    })
-  }
-
-  async updateLore(gameName: string, loreId: string, input: LoreInput): Promise<LoreEntry> {
-    return this.mutate(gameName, async (tx, snap) => {
-      const current = snap.require('lore', loreId)
-      const title = input.title.trim()
-      snap.assertNameFree('lore', title, loreId)
-      await this.updateEntity(tx, loreId, {
-        name: title,
-        fields: {
-          ...current.fields,
-          type: input.type,
-          truth: input.truth ?? current.fields.truth,
-          knowledge: input.knowledge ?? current.fields.knowledge,
-          content: input.content ?? current.fields.content,
-          secrets: input.secrets ?? current.fields.secrets,
-        },
-      })
-      await this.writeLoreLinks(tx, snap, loreId, input, false)
-      const final = await this.loadSnapshot(tx, snap.game)
-      return this.toLore(final, final.require('lore', loreId))
-    })
-  }
-
-  async deleteLore(gameName: string, loreId: string): Promise<void> {
-    await this.mutate(gameName, async (tx, snap) => {
-      snap.require('lore', loreId)
-      await tx.delete(entities).where(eq(entities.id, loreId))
     })
   }
 
@@ -1843,7 +1400,7 @@ export class PostgresProvider implements StorageProvider {
   async importEntity<K extends EntityKind>(
     gameId: string,
     kind: K,
-    data: { name: string; fields: FieldsOf<K>; notes?: string; sortOrder?: number; image?: ImageColumns; createdAt: number; updatedAt: number },
+    data: { name: string; fields: FieldsOf<K>; notes?: string; aiState?: string; sortOrder?: number; image?: ImageColumns; createdAt: number; updatedAt: number },
   ): Promise<string> {
     return this.db.transaction(tx =>
       this.insertEntity(tx, gameId, kind, { ...data, createdAt: new Date(data.createdAt), updatedAt: new Date(data.updatedAt) }),

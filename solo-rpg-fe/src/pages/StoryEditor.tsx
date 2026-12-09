@@ -1,8 +1,8 @@
 import { useParams, useNavigate } from 'react-router-dom'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { campaignNarratorName } from '@solo-rpg/shared'
-import type { Character, CharacterInput, Faction, FactionInput, FactionStance, GameSettings, GameSetup, ImageRef, LocationInput, LocationStatus, LoreEntry, LoreInput, LoreKnowledge, LoreTruth, Narrator, Note, ProseAiRequest, ProseBackground, ProseDoc, ProseFont, ProseFontPreset, ProsePromptEntry, Quest, QuestInput, QuestProposal, QuestStatus, SceneInput, SceneMeta, StoryEntry as ApiStoryEntry, StoryLocation, StoryThread, ThreadInput, ThreadStatus } from '@solo-rpg/shared'
-import { DEFAULT_CAMPAIGN_PREFERENCES, DEFAULT_PROSE_BACKGROUND, OPEN_THREAD_STATUSES, locationPath, previousSceneWithSummary } from '@solo-rpg/shared'
+import type { Character, CharacterInput, GameSettings, GameSetup, ImageRef, LocationInput, Narrator, Note, ProseAiRequest, ProseBackground, ProseDoc, ProseFont, ProseFontPreset, ProsePromptEntry, SceneInput, SceneMeta, StoryEntry as ApiStoryEntry, StoryLocation } from '@solo-rpg/shared'
+import { DEFAULT_CAMPAIGN_PREFERENCES, DEFAULT_PROSE_BACKGROUND, locationPath, previousSceneWithSummary } from '@solo-rpg/shared'
 import type { CampaignPreferences } from '@solo-rpg/shared'
 import CharacterBar from '../components/CharacterBar'
 import StoryPanel from '../components/StoryPanel'
@@ -20,7 +20,6 @@ import ProseImageLibraryModal from '../components/ProseImageLibraryModal'
 import ProseSoundLibraryModal from '../components/ProseSoundLibraryModal'
 import InteractiveBackdrop from '../components/InteractiveBackdrop'
 import { clampInteractiveTextWidth, useViewportWidth } from '../utils/interactiveView'
-import QuestProposalsPanel, { type PendingQuestProposal } from '../components/QuestProposalsPanel'
 import RulesModal, { type RulesFormValues } from '../components/RulesModal'
 import ImportTranscriptModal from '../components/ImportTranscriptModal'
 import ExportGameModal from '../components/ExportGameModal'
@@ -37,18 +36,9 @@ import ImagePromptModal from '../components/ImagePromptModal'
 import ProseBackgroundModal, { type ProseBackgroundDraft } from '../components/ProseBackgroundModal'
 import SceneBar from '../components/SceneBar'
 import { needsSummary } from '../utils/scenes'
-import ThreadsPanel from '../components/ThreadsPanel'
-import ThreadModal from '../components/ThreadModal'
-import FactionsPanel, { type DisplayFaction } from '../components/FactionsPanel'
-import FactionModal, { type FactionFormValues, type IncomingRelation } from '../components/FactionModal'
-import QuestsPanel, { type DisplayQuest } from '../components/QuestsPanel'
-import QuestModal from '../components/QuestModal'
 import LocationsPanel, { type DisplayLocation } from '../components/LocationsPanel'
 import LocationModal, { type LocationFormValues } from '../components/LocationModal'
-import LorePanel from '../components/LorePanel'
-import LoreModal from '../components/LoreModal'
 import SidePanel, { type SidePanelTab } from '../components/SidePanel'
-import type { EntityOption } from '../components/EntityChecklist'
 import * as api from '../utils/api'
 import { buildGameMarkdown, defaultExportNotes, downloadTextFile, exportFileName, proseToPlainMarkdown } from '../utils/exportGame'
 import { assetUrl, useAssetVersion } from '../utils/api'
@@ -58,10 +48,6 @@ import { useModuleFormHost, useModuleRuntime } from '../moduleHost/runtime'
 import { enabledClientModules } from '../moduleHost/registry'
 import type { CampaignActions, CampaignSnapshot, SceneInsert, SceneInsertResult } from '@solo-rpg/module-sdk/client'
 import type { GameModulesState } from '@solo-rpg/shared'
-import { FACTION_TYPE_ICONS } from '../utils/factions'
-import { LOCATION_TYPE_ICONS } from '../utils/locations'
-import { QUEST_TYPE_ICONS } from '../utils/quests'
-import { THREAD_TYPE_ICONS } from '../utils/threads'
 
 /** Postava s obrázkem převedeným na URL použitelnou v <img> */
 interface DisplayCharacter {
@@ -99,12 +85,8 @@ function notesFloatingDefaultBox() {
   return { x: window.innerWidth - width - 24, y: 150, width, height }
 }
 type SceneModalState = { mode: 'create' } | { mode: 'edit'; id: string }
-type ThreadModalState = { mode: 'create' } | { mode: 'edit'; id: string }
-type FactionModalState = { mode: 'create' } | { mode: 'edit'; id: string }
-type QuestModalState = { mode: 'create' } | { mode: 'edit'; id: string }
-/** Nová lokace může mít předvyplněného rodiče (z detailu rodiče) */
+/** Nové místo může mít předvyplněného rodiče (z detailu rodiče) */
 type LocationModalState = { mode: 'create'; parent?: string | null } | { mode: 'edit'; id: string }
-type LoreModalState = { mode: 'create' } | { mode: 'edit'; id: string }
 
 const SETUP_AUTOSAVE_MS = 600
 
@@ -153,8 +135,6 @@ export default function StoryEditor() {
   const [summaryError, setSummaryError] = useState<string | null>(null)
   /** Průběh hromadného doplňování shrnutí scén (null = neběží) */
   const [bulkSummary, setBulkSummary] = useState<{ done: number; total: number; title: string } | null>(null)
-  /** Nové questy navržené AI při shrnutí scén – čekají na schválení/zamítnutí hráčem */
-  const [questProposals, setQuestProposals] = useState<PendingQuestProposal[]>([])
   const [showSessionModal, setShowSessionModal] = useState(false)
   /** Stopky herního sezení (persistované v localStorage, běží i se zavřeným dialogem) */
   const sessionTimer = useSessionTimer(gameName)
@@ -165,17 +145,9 @@ export default function StoryEditor() {
   const [showImagePrompt, setShowImagePrompt] = useState(false)
   const [imagePromptRequest, setImagePromptRequest] = useState('')
   const [sceneModal, setSceneModal] = useState<SceneModalState | null>(null)
-  const [threads, setThreads] = useState<StoryThread[]>([])
   const [sidePanel, setSidePanel] = useState<SidePanelTab | null>(null)
-  const [threadModal, setThreadModal] = useState<ThreadModalState | null>(null)
-  const [factions, setFactions] = useState<Faction[]>([])
-  const [factionModal, setFactionModal] = useState<FactionModalState | null>(null)
-  const [quests, setQuests] = useState<Quest[]>([])
-  const [questModal, setQuestModal] = useState<QuestModalState | null>(null)
   const [locations, setLocations] = useState<StoryLocation[]>([])
   const [locationModal, setLocationModal] = useState<LocationModalState | null>(null)
-  const [lore, setLore] = useState<LoreEntry[]>([])
-  const [loreModal, setLoreModal] = useState<LoreModalState | null>(null)
   const [showShortcutNumbers, setShowShortcutNumbers] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   /** Cesty souborů změněných mimo aplikaci; null = žádné nevyřízené změny */
@@ -391,73 +363,9 @@ export default function StoryEditor() {
     () => characters.filter(c => !isEphemeral(c)).map(toCharacterOption),
     [characters, toCharacterOption]
   )
-  const editingThread = useMemo(
-    () => (threadModal?.mode === 'edit' ? threads.find(t => t.id === threadModal.id) ?? null : null),
-    [threadModal, threads]
-  )
-  const openThreadCount = useMemo(() => threads.filter(t => t.status === 'latent' || t.status === 'active' || t.status === 'escalated').length, [threads])
-  /** Postavy pro checklisty v dialozích nití a frakcí */
-  const characterOptions = useMemo<EntityOption[]>(
-    () => sceneCharacterOptions.map(c => ({ name: c.name, label: c.nickname, image: c.image })),
-    [sceneCharacterOptions]
-  )
-  const factionOptions = useMemo<EntityOption[]>(
-    () => factions.map(f => ({ name: f.title, label: f.title, image: assetUrl(gameName, f.emblem, assetVersion), icon: FACTION_TYPE_ICONS[f.type] })),
-    [factions, gameName, assetVersion]
-  )
-  const displayFactions = useMemo<DisplayFaction[]>(
-    () => factions.map(f => ({
-      ...f,
-      emblemUrl: assetUrl(gameName, f.emblem, assetVersion),
-      openThreadCount: threads.filter(t => t.factions.includes(f.title) && (t.status === 'latent' || t.status === 'active' || t.status === 'escalated')).length,
-      leaderLabel: f.leader ? characters.find(c => c.name === f.leader)?.nickname ?? f.leader : null,
-    })),
-    [factions, threads, characters, gameName, assetVersion]
-  )
-  const activeFactionCount = useMemo(() => factions.filter(f => f.status === 'active').length, [factions])
-  const editingFaction = useMemo(
-    () => (factionModal?.mode === 'edit' ? factions.find(f => f.id === factionModal.id) ?? null : null),
-    [factionModal, factions]
-  )
-  // Dopočítané vazby pro detail frakce (nikam se neukládají)
-  const factionSubfactions = useMemo(() => (editingFaction ? factions.filter(f => f.parentFaction === editingFaction.title) : []), [factions, editingFaction])
-  const factionIncomingRelations = useMemo<IncomingRelation[]>(
-    () => (editingFaction
-      ? factions.flatMap(f => f.relations.filter(r => r.faction === editingFaction.title).map(relation => ({ from: f, relation })))
-      : []),
-    [factions, editingFaction]
-  )
-  const factionThreads = useMemo(() => (editingFaction ? threads.filter(t => t.factions.includes(editingFaction.title)) : []), [threads, editingFaction])
-  const displayQuests = useMemo<DisplayQuest[]>(
-    () => quests.map(q => ({ ...q, questGiverLabel: q.questGiver ? characters.find(c => c.name === q.questGiver)?.nickname ?? q.questGiver : null })),
-    [quests, characters]
-  )
-  const activeQuestCount = useMemo(() => quests.filter(q => q.status === 'active').length, [quests])
-  const editingQuest = useMemo(
-    () => (questModal?.mode === 'edit' ? quests.find(q => q.id === questModal.id) ?? null : null),
-    [questModal, quests]
-  )
-  // Dopočítané vazby pro detail questu / nitě (nikam se neukládají)
-  const questChildren = useMemo(() => (editingQuest ? quests.filter(q => q.parentQuest === editingQuest.title) : []), [quests, editingQuest])
-  const threadQuests = useMemo(() => (editingThread ? quests.filter(q => q.threads.includes(editingThread.title)) : []), [quests, editingThread])
   const editingScene = useMemo(
     () => (sceneModal?.mode === 'edit' ? scenes.find(s => s.id === sceneModal.id) ?? null : null),
     [sceneModal, scenes]
-  )
-  // ---- lokace a lore (dopočítané) ----
-  const locationOptions = useMemo<EntityOption[]>(
-    () => [...locations]
-      .sort((a, b) => a.title.localeCompare(b.title, 'cs'))
-      .map(l => ({ name: l.title, label: l.title, image: assetUrl(gameName, l.image, assetVersion), icon: LOCATION_TYPE_ICONS[l.type] })),
-    [locations, gameName, assetVersion]
-  )
-  const questOptions = useMemo<EntityOption[]>(
-    () => quests.map(q => ({ name: q.title, label: q.title, image: null, icon: QUEST_TYPE_ICONS[q.type] })),
-    [quests]
-  )
-  const threadOptions = useMemo<EntityOption[]>(
-    () => threads.map(t => ({ name: t.title, label: t.title, image: null, icon: THREAD_TYPE_ICONS[t.type] })),
-    [threads]
   )
   const displayLocations = useMemo<DisplayLocation[]>(
     () => locations.map(l => ({
@@ -465,10 +373,8 @@ export default function StoryEditor() {
       imageUrl: assetUrl(gameName, l.image, assetVersion),
       path: locationPath(l, locations),
       childCount: locations.filter(c => c.parentLocation === l.title).length,
-      openQuestCount: quests.filter(q => q.locations.includes(l.title) && q.status === 'active').length,
-      openThreadCount: threads.filter(t => t.locations.includes(l.title) && OPEN_THREAD_STATUSES.includes(t.status)).length,
     })),
-    [locations, quests, threads, gameName, assetVersion]
+    [locations, gameName, assetVersion]
   )
   const editingLocation = useMemo(
     () => (locationModal?.mode === 'edit' ? locations.find(l => l.id === locationModal.id) ?? null : null),
@@ -476,18 +382,6 @@ export default function StoryEditor() {
   )
   const locationChildren = useMemo(() => (editingLocation ? locations.filter(l => l.parentLocation === editingLocation.title) : []), [locations, editingLocation])
   const locationScenes = useMemo(() => (editingLocation ? scenes.filter(s => s.location === editingLocation.title) : []), [scenes, editingLocation])
-  const locationThreads = useMemo(() => (editingLocation ? threads.filter(t => t.locations.includes(editingLocation.title)) : []), [threads, editingLocation])
-  const locationQuests = useMemo(() => (editingLocation ? quests.filter(q => q.locations.includes(editingLocation.title)) : []), [quests, editingLocation])
-  const locationFactions = useMemo(() => (editingLocation ? factions.filter(f => f.locations.includes(editingLocation.title)) : []), [factions, editingLocation])
-  const locationLore = useMemo(() => (editingLocation ? lore.filter(l => l.locations.includes(editingLocation.title)) : []), [lore, editingLocation])
-  const editingLore = useMemo(
-    () => (loreModal?.mode === 'edit' ? lore.find(l => l.id === loreModal.id) ?? null : null),
-    [loreModal, lore]
-  )
-  // Lore odkazující na právě otevřenou nit / quest / frakci
-  const threadLore = useMemo(() => (editingThread ? lore.filter(l => l.threads.includes(editingThread.title)) : []), [lore, editingThread])
-  const questLore = useMemo(() => (editingQuest ? lore.filter(l => l.quests.includes(editingQuest.title)) : []), [lore, editingQuest])
-  const factionLore = useMemo(() => (editingFaction ? lore.filter(l => l.factions.includes(editingFaction.title)) : []), [lore, editingFaction])
   /**
    * Interaktivní pohled: obrázek celý vlevo, scéna ve sloupci vpravo, horní lišty skryté. Hraná scéna ukazuje pozadí,
    * próza obrázek z textu (podle scrollování, nebo na který autor klikl).
@@ -572,11 +466,7 @@ export default function StoryEditor() {
         setCharacters(resolved.characters)
         setStoryEntries(resolved.entries)
         setScenes(detail.scenes)
-        setThreads(detail.threads)
-        setFactions(detail.factions)
-        setQuests(detail.quests)
         setLocations(detail.locations)
-        setLore(detail.lore)
         setNotes(detail.notes)
         setCurrentSceneId(scene?.id ?? null)
         // Hra bez scén → nejdřív vytvořit první scénu
@@ -734,18 +624,6 @@ export default function StoryEditor() {
           characters: s.characters.map(n => (n === editing.name ? saved.name : n)),
           aiCharacters: s.aiCharacters.map(n => (n === editing.name ? saved.name : n)),
         })))
-        setThreads(prev => prev.map(t => ({ ...t, characters: t.characters.map(n => (n === editing.name ? saved.name : n)) })))
-        setFactions(prev => prev.map(f => ({
-          ...f,
-          leader: f.leader === editing.name ? saved.name : f.leader,
-          characters: f.characters.map(n => (n === editing.name ? saved.name : n)),
-        })))
-        setQuests(prev => prev.map(q => ({
-          ...q,
-          questGiver: q.questGiver === editing.name ? saved.name : q.questGiver,
-          characters: q.characters.map(n => (n === editing.name ? saved.name : n)),
-        })))
-        setLore(prev => prev.map(l => ({ ...l, characters: l.characters.map(n => (n === editing.name ? saved.name : n)) })))
       }
     } else {
       setCharacters(prev => [...prev, saved])
@@ -779,18 +657,6 @@ export default function StoryEditor() {
       characters: s.characters.filter(n => n !== character.name),
       aiCharacters: s.aiCharacters.filter(n => n !== character.name),
     })))
-    setThreads(prev => prev.map(t => ({ ...t, characters: t.characters.filter(n => n !== character.name) })))
-    setFactions(prev => prev.map(f => ({
-      ...f,
-      leader: f.leader === character.name ? null : f.leader,
-      characters: f.characters.filter(n => n !== character.name),
-    })))
-    setQuests(prev => prev.map(q => ({
-      ...q,
-      questGiver: q.questGiver === character.name ? null : q.questGiver,
-      characters: q.characters.filter(n => n !== character.name),
-    })))
-    setLore(prev => prev.map(l => ({ ...l, characters: l.characters.filter(n => n !== character.name) })))
   }
 
   const handleCharacterImageDrop = async (characterId: string, file: File) => {
@@ -1065,11 +931,7 @@ export default function StoryEditor() {
         selectedSceneIds,
         entriesByScene,
         proseByScene,
-        threads: detail.threads,
-        factions: detail.factions,
-        quests: detail.quests,
         locations: detail.locations,
-        lore: detail.lore,
         notes: notesWithDocs,
         notesIncludeAll,
       })
@@ -1091,11 +953,7 @@ export default function StoryEditor() {
       setCharacters(resolved.characters)
       setStoryEntries(resolved.entries)
       setScenes(detail.scenes)
-      setThreads(detail.threads)
-      setFactions(detail.factions)
-      setQuests(detail.quests)
       setLocations(detail.locations)
-      setLore(detail.lore)
       setNotes(detail.notes)
       setCurrentSceneId(scene?.id ?? null)
       applySetup({ ...detail.setup, characters: resolved.characters })
@@ -1169,11 +1027,10 @@ export default function StoryEditor() {
       for (const [i, scene] of missing.entries()) {
         setBulkSummary({ done: i, total: missing.length, title: scene.title })
         try {
-          const { summary, title, quests: proposed } = await api.summarizeScene(gameName, scene.id)
+          const { summary, title } = await api.summarizeScene(gameName, scene.id)
           // Scéna s výchozím názvem „Scéna N“ dostane název z nadpisu H1 prózy / od AI
           const saved = await api.updateScene(gameName, scene.id, { title: title ?? scene.title, summary })
           setScenes(prev => prev.map(s => (s.id === saved.id ? saved : s)))
-          addQuestProposals(proposed, saved.title)
           filled++
         } catch (error) {
           // 400 = scéna bez záznamů; 503 (bez klíče) nemá smysl zkoušet dál
@@ -1220,12 +1077,7 @@ export default function StoryEditor() {
     // Vložení/přesun přečísluje i ostatní scény → načíst aktuální seznam z BE
     setScenes(await api.listScenes(gameName))
     markAddedToScene(editing ? saved.characters.filter(n => !editing.characters.includes(n)) : saved.characters)
-    if (editing) {
-      // BE přepsal odkaz na scénu i v nitích
-      if (editing.title !== saved.title) {
-        setThreads(prev => prev.map(t => (t.scene === editing.title ? { ...t, scene: saved.title } : t)))
-      }
-    } else {
+    if (!editing) {
       setStoryEntries([])
       setCurrentSceneId(saved.id)
     }
@@ -1233,12 +1085,10 @@ export default function StoryEditor() {
   }
 
   const deleteScene = async (sceneId: string) => {
-    const deleted = scenes.find(s => s.id === sceneId)
     await api.deleteScene(gameName, sceneId)
     // BE po smazání přečísluje následující scény
     const remaining = await api.listScenes(gameName)
     setScenes(remaining)
-    if (deleted) setThreads(prev => prev.map(t => (t.scene === deleted.title ? { ...t, scene: null } : t)))
     if (sceneId === currentSceneId) {
       const fallback = remaining[remaining.length - 1]
       setCurrentSceneId(null)
@@ -1247,214 +1097,30 @@ export default function StoryEditor() {
     }
   }
 
-  // ---------- dějové nitě ----------
-
-  const upsertThread = (saved: StoryThread) =>
-    setThreads(prev => (prev.some(t => t.id === saved.id) ? prev.map(t => (t.id === saved.id ? saved : t)) : [saved, ...prev]))
-
-  const handleThreadSubmit = async (input: ThreadInput) => {
-    const editing = editingThread
-    const saved = editing
-      ? await api.updateThread(gameName, editing.id, input)
-      : await api.createThread(gameName, input)
-    upsertThread(saved)
-    // BE přepsal název nitě v questech a lore → promítnout do stavu
-    if (editing && editing.title !== saved.title) {
-      setQuests(prev => prev.map(q => ({ ...q, threads: q.threads.map(n => (n === editing.title ? saved.title : n)) })))
-      setLore(prev => prev.map(l => ({ ...l, threads: l.threads.map(n => (n === editing.title ? saved.title : n)) })))
-    }
-  }
-
-  const deleteThread = async (threadId: string) => {
-    const thread = threads.find(t => t.id === threadId)
-    await api.deleteThread(gameName, threadId)
-    setThreads(prev => prev.filter(t => t.id !== threadId))
-    if (thread) {
-      setQuests(prev => prev.map(q => ({ ...q, threads: q.threads.filter(n => n !== thread.title) })))
-      setLore(prev => prev.map(l => ({ ...l, threads: l.threads.filter(n => n !== thread.title) })))
-    }
-  }
-
-  /** Částečná úprava nitě přímo ze seznamu (stav, hodiny) – posílá se celá nit, BE ukládá soubor jako celek */
-  const patchThread = async (thread: StoryThread, patch: Partial<ThreadInput>) => {
-    const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = thread
-    try {
-      upsertThread(await api.updateThread(gameName, thread.id, { ...rest, ...patch }))
-    } catch (error) {
-      console.error('Úprava dějové nitě selhala:', error)
-    }
-  }
-
-  const handleThreadStatusChange = (thread: StoryThread, status: ThreadStatus) => void patchThread(thread, { status })
-
-  const handleThreadClockStep = (thread: StoryThread, delta: 1 | -1) => {
-    if (!thread.clock) return
-    const current = Math.min(thread.clock.max, Math.max(0, thread.clock.current + delta))
-    if (current === thread.clock.current) return
-    void patchThread(thread, { clock: { current, max: thread.clock.max } })
-  }
-
-  // ---------- frakce ----------
-
-  const upsertFaction = (saved: Faction) =>
-    setFactions(prev => (prev.some(f => f.id === saved.id) ? prev.map(f => (f.id === saved.id ? saved : f)) : [...prev, saved]))
-
-  /** Po přejmenování frakce promítnout nový název do vazeb ostatních frakcí a nití (BE to udělal v souborech) */
-  const renameFactionLocally = (oldTitle: string, newTitle: string) => {
-    setFactions(prev => prev.map(f => ({
-      ...f,
-      parentFaction: f.parentFaction === oldTitle ? newTitle : f.parentFaction,
-      relations: f.relations.map(r => (r.faction === oldTitle ? { ...r, faction: newTitle } : r)),
-    })))
-    setThreads(prev => prev.map(t => ({ ...t, factions: t.factions.map(n => (n === oldTitle ? newTitle : n)) })))
-    setQuests(prev => prev.map(q => ({ ...q, factions: q.factions.map(n => (n === oldTitle ? newTitle : n)) })))
-    setLore(prev => prev.map(l => ({ ...l, factions: l.factions.map(n => (n === oldTitle ? newTitle : n)) })))
-  }
-
-  const handleFactionSubmit = async (values: FactionFormValues) => {
-    const editing = editingFaction
-    const base: FactionInput = {
-      title: values.title,
-      type: values.type,
-      status: values.status,
-      stance: values.stance,
-      leader: values.leader,
-      parentFaction: values.parentFaction,
-      goals: values.goals,
-      characters: values.characters,
-      locations: values.locations,
-      relations: values.relations,
-      description: values.description,
-      secrets: values.secrets,
-    }
-    // Nejdřív frakce (kontrola duplicitního názvu), teprve pak emblém pojmenovaný podle ní
-    let saved = editing
-      ? await api.updateFaction(gameName, editing.id, { ...base, emblem: values.emblem === null ? null : undefined })
-      : await api.createFaction(gameName, base)
-    if (values.emblem) {
-      const ref = await api.storeImage(gameName, 'faction', values.emblem, saved.title)
-      saved = await api.updateFaction(gameName, saved.id, { ...base, emblem: ref })
-    }
-    upsertFaction(saved)
-    if (editing && editing.title !== saved.title) renameFactionLocally(editing.title, saved.title)
-  }
-
-  const deleteFaction = async (factionId: string) => {
-    const faction = factions.find(f => f.id === factionId)
-    await api.deleteFaction(gameName, factionId)
-    setFactions(prev => prev
-      .filter(f => f.id !== factionId)
-      .map(f => (faction ? {
-        ...f,
-        parentFaction: f.parentFaction === faction.title ? null : f.parentFaction,
-        relations: f.relations.filter(r => r.faction !== faction.title),
-      } : f)))
-    if (faction) setThreads(prev => prev.map(t => ({ ...t, factions: t.factions.filter(n => n !== faction.title) })))
-    if (faction) setQuests(prev => prev.map(q => ({ ...q, factions: q.factions.filter(n => n !== faction.title) })))
-    if (faction) setLore(prev => prev.map(l => ({ ...l, factions: l.factions.filter(n => n !== faction.title) })))
-  }
-
-  const handleFactionStanceChange = async (faction: Faction, stance: FactionStance) => {
-    const { id: _id, createdAt: _c, updatedAt: _u, emblem: _e, ...rest } = faction
-    try {
-      upsertFaction(await api.updateFaction(gameName, faction.id, { ...rest, stance }))
-    } catch (error) {
-      console.error('Úprava frakce selhala:', error)
-    }
-  }
-
   /** Z detailu entity přeskočit na jinou entitu (zavře aktuální dialog) */
-  const closeEntityModals = () => { setThreadModal(null); setQuestModal(null); setFactionModal(null); setLocationModal(null); setLoreModal(null); setSceneModal(null) }
-  const openFaction = (faction: Faction) => { closeEntityModals(); setFactionModal({ mode: 'edit', id: faction.id }) }
-  const openThread = (thread: StoryThread) => { closeEntityModals(); setThreadModal({ mode: 'edit', id: thread.id }) }
-  const openQuest = (quest: Quest) => { closeEntityModals(); setQuestModal({ mode: 'edit', id: quest.id }) }
+  const closeEntityModals = () => { setLocationModal(null); setSceneModal(null) }
   const openLocation = (location: StoryLocation) => { closeEntityModals(); setLocationModal({ mode: 'edit', id: location.id }) }
-  const openLore = (entry: LoreEntry) => { closeEntityModals(); setLoreModal({ mode: 'edit', id: entry.id }) }
   const openScene = (scene: SceneMeta) => { closeEntityModals(); setSceneModal({ mode: 'edit', id: scene.id }) }
 
-  // ---------- questy ----------
-
-  const upsertQuest = (saved: Quest) =>
-    setQuests(prev => (prev.some(q => q.id === saved.id) ? prev.map(q => (q.id === saved.id ? saved : q)) : [saved, ...prev]))
-
-  /** Přidá questy navržené AI při shrnutí scény k posouzení; vynechá názvy, které už mezi questy nebo návrhy jsou */
-  const addQuestProposals = (proposed: QuestProposal[], sceneTitle: string) => {
-    if (!proposed.length) return
-    setQuestProposals(prev => {
-      const taken = new Set([...quests.map(q => q.title), ...prev.map(p => p.title)].map(t => t.trim().toLocaleLowerCase('cs')))
-      const fresh = proposed
-        .filter(p => !taken.has(p.title.trim().toLocaleLowerCase('cs')))
-        .map((p, i) => ({ ...p, key: `${Date.now()}-${i}-${p.title}`, sceneTitle }))
-      return fresh.length ? [...prev, ...fresh] : prev
-    })
-  }
-
-  /** Schválení návrhu questu: vznikne quest jen s názvem a popisem (stav „k dispozici“), návrh zmizí ze seznamu */
-  const acceptQuestProposal = async (proposal: PendingQuestProposal) => {
-    const saved = await api.createQuest(gameName, { title: proposal.title, description: proposal.description, status: 'available' })
-    upsertQuest(saved)
-    setQuestProposals(prev => prev.filter(p => p.key !== proposal.key))
-  }
-
-  const handleQuestSubmit = async (input: QuestInput) => {
-    const editing = editingQuest
-    const saved = editing
-      ? await api.updateQuest(gameName, editing.id, input)
-      : await api.createQuest(gameName, input)
-    upsertQuest(saved)
-    // BE přepsal název v nadřazených vazbách ostatních questů a v lore → promítnout do stavu
-    if (editing && editing.title !== saved.title) {
-      setQuests(prev => prev.map(q => (q.parentQuest === editing.title ? { ...q, parentQuest: saved.title } : q)))
-      setLore(prev => prev.map(l => ({ ...l, quests: l.quests.map(n => (n === editing.title ? saved.title : n)) })))
-    }
-  }
-
-  const deleteQuest = async (questId: string) => {
-    const quest = quests.find(q => q.id === questId)
-    await api.deleteQuest(gameName, questId)
-    setQuests(prev => prev
-      .filter(q => q.id !== questId)
-      .map(q => (quest && q.parentQuest === quest.title ? { ...q, parentQuest: null } : q)))
-    if (quest) setLore(prev => prev.map(l => ({ ...l, quests: l.quests.filter(n => n !== quest.title) })))
-  }
-
-  /** Rychlá změna stavu ze seznamu – posílá se celý quest, BE ukládá soubor jako celek */
-  const handleQuestStatusChange = async (quest: Quest, status: QuestStatus) => {
-    const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = quest
-    try {
-      upsertQuest(await api.updateQuest(gameName, quest.id, { ...rest, status }))
-    } catch (error) {
-      console.error('Úprava questu selhala:', error)
-    }
-  }
-
-  // ---------- lokace ----------
+  // ---------- místa ----------
 
   const upsertLocation = (saved: StoryLocation) =>
     setLocations(prev => (prev.some(l => l.id === saved.id) ? prev.map(l => (l.id === saved.id ? saved : l)) : [...prev, saved]))
 
-  /** Po přejmenování lokace promítnout nový název do všech vazeb (BE to udělal v souborech) */
+  /** Po přejmenování místa promítnout nový název do vazeb (BE to udělal v úložišti) */
   const renameLocationLocally = (oldTitle: string, newTitle: string) => {
-    const rename = (n: string) => (n === oldTitle ? newTitle : n)
     setLocations(prev => prev.map(l => (l.parentLocation === oldTitle ? { ...l, parentLocation: newTitle } : l)))
     setScenes(prev => prev.map(s => (s.location === oldTitle ? { ...s, location: newTitle } : s)))
-    setThreads(prev => prev.map(t => ({ ...t, locations: t.locations.map(rename) })))
-    setQuests(prev => prev.map(q => ({ ...q, locations: q.locations.map(rename) })))
-    setFactions(prev => prev.map(f => ({ ...f, locations: f.locations.map(rename) })))
-    setLore(prev => prev.map(l => ({ ...l, locations: l.locations.map(rename) })))
   }
 
   const handleLocationSubmit = async (values: LocationFormValues) => {
     const editing = editingLocation
     const base: LocationInput = {
       title: values.title,
-      type: values.type,
-      status: values.status,
       parentLocation: values.parentLocation,
-      description: values.description,
-      secrets: values.secrets,
+      state: values.state,
     }
-    // Nejdřív lokace (kontrola duplicitního názvu a cyklu v hierarchii), teprve pak obrázek pojmenovaný podle ní
+    // Nejdřív místo (kontrola duplicitního názvu a cyklu v hierarchii), teprve pak obrázek pojmenovaný podle ní
     let saved = editing
       ? await api.updateLocation(gameName, editing.id, { ...base, image: values.image === null ? null : undefined })
       : await api.createLocation(gameName, base)
@@ -1472,54 +1138,8 @@ export default function StoryEditor() {
     setLocations(prev => prev
       .filter(l => l.id !== locationId)
       .map(l => (location && l.parentLocation === location.title ? { ...l, parentLocation: null } : l)))
-    if (!location) return
-    const without = (names: string[]) => names.filter(n => n !== location.title)
-    setScenes(prev => prev.map(s => (s.location === location.title ? { ...s, location: null } : s)))
-    setThreads(prev => prev.map(t => ({ ...t, locations: without(t.locations) })))
-    setQuests(prev => prev.map(q => ({ ...q, locations: without(q.locations) })))
-    setFactions(prev => prev.map(f => ({ ...f, locations: without(f.locations) })))
-    setLore(prev => prev.map(l => ({ ...l, locations: without(l.locations) })))
+    if (location) setScenes(prev => prev.map(s => (s.location === location.title ? { ...s, location: null } : s)))
   }
-
-  /** Rychlá změna stavu ze seznamu – posílá se celá lokace, BE ukládá soubor jako celek */
-  const handleLocationStatusChange = async (location: StoryLocation, status: LocationStatus) => {
-    const { id: _id, createdAt: _c, updatedAt: _u, image: _i, ...rest } = location
-    try {
-      upsertLocation(await api.updateLocation(gameName, location.id, { ...rest, status }))
-    } catch (error) {
-      console.error('Úprava lokace selhala:', error)
-    }
-  }
-
-  // ---------- lore ----------
-
-  const upsertLore = (saved: LoreEntry) =>
-    setLore(prev => (prev.some(l => l.id === saved.id) ? prev.map(l => (l.id === saved.id ? saved : l)) : [saved, ...prev]))
-
-  const handleLoreSubmit = async (input: LoreInput) => {
-    const editing = editingLore
-    const saved = editing
-      ? await api.updateLore(gameName, editing.id, input)
-      : await api.createLore(gameName, input)
-    upsertLore(saved)
-  }
-
-  const deleteLore = async (loreId: string) => {
-    await api.deleteLore(gameName, loreId)
-    setLore(prev => prev.filter(l => l.id !== loreId))
-  }
-
-  /** Rychlá změna osy znalost / pravdivost ze seznamu */
-  const patchLore = async (entry: LoreEntry, patch: Partial<LoreInput>) => {
-    const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = entry
-    try {
-      upsertLore(await api.updateLore(gameName, entry.id, { ...rest, ...patch }))
-    } catch (error) {
-      console.error('Úprava záznamu lore selhala:', error)
-    }
-  }
-  const handleLoreKnowledgeChange = (entry: LoreEntry, knowledge: LoreKnowledge) => void patchLore(entry, { knowledge })
-  const handleLoreTruthChange = (entry: LoreEntry, truth: LoreTruth) => void patchLore(entry, { truth })
 
   // ---------- moduly (docs/ARCHITECTURE_MODULES.md §8) ----------
 
@@ -1532,15 +1152,11 @@ export default function StoryEditor() {
     gameName,
     setup: { ...currentSettings, characters, narrator: setupNarrator, modules },
     scenes,
-    threads,
-    quests,
-    factions,
     locations,
-    lore,
     currentScene,
     currentEntries: toApiEntries(storyEntries),
     currentProse: isProse && proseDoc?.sceneId === currentSceneId ? proseDoc.doc : null,
-  }), [gameName, currentSettings, characters, setupNarrator, modules, scenes, threads, quests, factions, locations, lore, currentScene, storyEntries, isProse, proseDoc, currentSceneId])
+  }), [gameName, currentSettings, characters, setupNarrator, modules, scenes, locations, currentScene, storyEntries, isProse, proseDoc, currentSceneId])
 
   useEffect(() => { moduleRuntime.emit('scene.changed', { sceneId: currentSceneId }) }, [moduleRuntime, currentSceneId])
 
@@ -1679,21 +1295,9 @@ export default function StoryEditor() {
         onOpenSession={() => setShowSessionModal(true)}
         sessionRunning={sessionTimer.running}
         sessionPaused={!sessionTimer.running && sessionTimer.elapsed > 0}
-        onToggleThreads={() => setSidePanel(p => (p === 'threads' ? null : 'threads'))}
-        onToggleFactions={() => setSidePanel(p => (p === 'factions' ? null : 'factions'))}
-        onToggleQuests={() => setSidePanel(p => (p === 'quests' ? null : 'quests'))}
         onToggleLocations={() => setSidePanel(p => (p === 'locations' ? null : 'locations'))}
-        onToggleLore={() => setSidePanel(p => (p === 'lore' ? null : 'lore'))}
-        threadsOpen={sidePanel === 'threads'}
-        factionsOpen={sidePanel === 'factions'}
-        questsOpen={sidePanel === 'quests'}
         locationsOpen={sidePanel === 'locations'}
-        loreOpen={sidePanel === 'lore'}
-        openThreadCount={openThreadCount}
-        activeFactionCount={activeFactionCount}
-        activeQuestCount={activeQuestCount}
         locationCount={locations.length}
-        loreCount={lore.length}
         onClearStory={handleClearStory}
         onImportTranscript={currentSceneId ? () => setShowImportModal(true) : undefined}
         onShowBackground={() => {
@@ -1837,14 +1441,6 @@ export default function StoryEditor() {
             entryActions={currentSceneId ? entryId => <ModuleSlot name="scene.entryActions" sceneId={currentSceneId} entryId={entryId} /> : undefined}
             entryBadges={currentSceneId ? entryId => <ModuleSlot name="scene.entryBadges" sceneId={currentSceneId} entryId={entryId} /> : undefined}
           />
-          {/* Nové questy navržené AI při shrnutí scén – schválit / zamítnout */}
-          <QuestProposalsPanel
-            proposals={questProposals}
-            onAccept={acceptQuestProposal}
-            onReject={key => setQuestProposals(prev => prev.filter(p => p.key !== key))}
-            onClose={() => setQuestProposals([])}
-            darken={!darkBackground}
-          />
           {/* Panely modulů ukotvené ke scéně */}
           {currentSceneId && <ModuleSlot name="scene.dock" sceneId={currentSceneId} />}
           {/* Hromadné doplňování shrnutí: chyba */}
@@ -1891,53 +1487,19 @@ export default function StoryEditor() {
           )}
         </div>
 
-        {/* Postranní panel kampaně: dějové nitě | frakce | questy | lokace | lore */}
+        {/* Postranní panel kampaně (záložka Místa) */}
         {sidePanel && !interactiveView && (
           <SidePanel
             tab={sidePanel}
             onTabChange={setSidePanel}
-            counts={{ threads: openThreadCount, factions: activeFactionCount, quests: activeQuestCount, locations: locations.length, lore: lore.length }}
+            counts={{ locations: locations.length }}
             onClose={() => setSidePanel(null)}
           >
-            {sidePanel === 'threads' ? (
-              <ThreadsPanel
-                threads={threads}
-                onCreate={() => setThreadModal({ mode: 'create' })}
-                onEdit={(t) => setThreadModal({ mode: 'edit', id: t.id })}
-                onStatusChange={handleThreadStatusChange}
-                onClockStep={handleThreadClockStep}
-              />
-            ) : sidePanel === 'factions' ? (
-              <FactionsPanel
-                factions={displayFactions}
-                onCreate={() => setFactionModal({ mode: 'create' })}
-                onEdit={(f) => setFactionModal({ mode: 'edit', id: f.id })}
-                onStanceChange={handleFactionStanceChange}
-              />
-            ) : sidePanel === 'quests' ? (
-              <QuestsPanel
-                quests={displayQuests}
-                characterOptions={characterOptions}
-                onCreate={() => setQuestModal({ mode: 'create' })}
-                onEdit={(q) => setQuestModal({ mode: 'edit', id: q.id })}
-                onStatusChange={handleQuestStatusChange}
-              />
-            ) : sidePanel === 'locations' ? (
-              <LocationsPanel
-                locations={displayLocations}
-                onCreate={() => setLocationModal({ mode: 'create' })}
-                onEdit={(l) => setLocationModal({ mode: 'edit', id: l.id })}
-                onStatusChange={handleLocationStatusChange}
-              />
-            ) : (
-              <LorePanel
-                lore={lore}
-                onCreate={() => setLoreModal({ mode: 'create' })}
-                onEdit={(l) => setLoreModal({ mode: 'edit', id: l.id })}
-                onKnowledgeChange={handleLoreKnowledgeChange}
-                onTruthChange={handleLoreTruthChange}
-              />
-            )}
+            <LocationsPanel
+              locations={displayLocations}
+              onCreate={() => setLocationModal({ mode: 'create' })}
+              onEdit={(l) => setLocationModal({ mode: 'edit', id: l.id })}
+            />
           </SidePanel>
         )}
       </div>
@@ -2084,67 +1646,7 @@ export default function StoryEditor() {
           onClose={() => setCharacterPickerOpen(false)}
         />
       )}
-      {/* Vytvoření / úprava dějové nitě */}
-      {threadModal && (
-        <ThreadModal
-          key={threadModal.mode === 'edit' ? threadModal.id : 'new'}
-          thread={editingThread}
-          allCharacters={characterOptions}
-          allFactions={factionOptions}
-          allLocations={locationOptions}
-          sceneTitles={scenes.map(s => s.title)}
-          defaultScene={currentScene?.title ?? null}
-          relatedQuests={threadQuests}
-          relatedLore={threadLore}
-          onOpenQuest={openQuest}
-          onOpenLore={openLore}
-          onSubmit={handleThreadSubmit}
-          onDelete={editingThread ? () => deleteThread(editingThread.id) : undefined}
-          onClose={() => setThreadModal(null)}
-        />
-      )}
-      {/* Vytvoření / úprava questu */}
-      {questModal && (
-        <QuestModal
-          key={questModal.mode === 'edit' ? questModal.id : 'new'}
-          quest={editingQuest}
-          allCharacters={characterOptions}
-          allFactions={factionOptions}
-          allLocations={locationOptions}
-          allThreads={threads}
-          otherQuests={quests.filter(q => q.id !== editingQuest?.id)}
-          childQuests={questChildren}
-          relatedLore={questLore}
-          onSubmit={handleQuestSubmit}
-          onDelete={editingQuest ? () => deleteQuest(editingQuest.id) : undefined}
-          onOpenQuest={openQuest}
-          onOpenThread={openThread}
-          onOpenLore={openLore}
-          onClose={() => setQuestModal(null)}
-        />
-      )}
-      {/* Vytvoření / úprava frakce */}
-      {factionModal && (
-        <FactionModal
-          key={factionModal.mode === 'edit' ? factionModal.id : 'new'}
-          faction={editingFaction}
-          emblem={editingFaction ? assetUrl(gameName, editingFaction.emblem, assetVersion) : null}
-          allCharacters={characterOptions}
-          allLocations={locationOptions}
-          otherFactions={factions.filter(f => f.id !== editingFaction?.id)}
-          subfactions={factionSubfactions}
-          incomingRelations={factionIncomingRelations}
-          relatedThreads={factionThreads}
-          relatedLore={factionLore}
-          onSubmit={handleFactionSubmit}
-          onDelete={editingFaction ? () => deleteFaction(editingFaction.id) : undefined}
-          onOpenFaction={openFaction}
-          onOpenThread={openThread}
-          onOpenLore={openLore}
-          onClose={() => setFactionModal(null)}
-        />
-      )}
-      {/* Vytvoření / úprava lokace */}
+      {/* Vytvoření / úprava místa */}
       {locationModal && (
         <LocationModal
           key={locationModal.mode === 'edit' ? locationModal.id : 'new'}
@@ -2154,35 +1656,12 @@ export default function StoryEditor() {
           otherLocations={locations.filter(l => l.id !== editingLocation?.id)}
           childLocations={locationChildren}
           relatedScenes={locationScenes}
-          relatedThreads={locationThreads}
-          relatedQuests={locationQuests}
-          relatedFactions={locationFactions}
-          relatedLore={locationLore}
           onSubmit={handleLocationSubmit}
           onDelete={editingLocation ? () => deleteLocation(editingLocation.id) : undefined}
           onCreateChild={editingLocation ? () => setLocationModal({ mode: 'create', parent: editingLocation.title }) : undefined}
           onOpenLocation={openLocation}
           onOpenScene={openScene}
-          onOpenThread={openThread}
-          onOpenQuest={openQuest}
-          onOpenFaction={openFaction}
-          onOpenLore={openLore}
           onClose={() => setLocationModal(null)}
-        />
-      )}
-      {/* Vytvoření / úprava záznamu lore */}
-      {loreModal && (
-        <LoreModal
-          key={loreModal.mode === 'edit' ? loreModal.id : 'new'}
-          entry={editingLore}
-          allCharacters={characterOptions}
-          allLocations={locationOptions}
-          allFactions={factionOptions}
-          allQuests={questOptions}
-          allThreads={threadOptions}
-          onSubmit={handleLoreSubmit}
-          onDelete={editingLore ? () => deleteLore(editingLore.id) : undefined}
-          onClose={() => setLoreModal(null)}
         />
       )}
       {/* Přehled shrnutí všech scén (📚 v pásu scén); úprava scény se otevře nad ním */}
@@ -2230,7 +1709,7 @@ export default function StoryEditor() {
           required={scenes.length === 0}
           onSubmit={handleSceneSubmit}
           onCreateCharacter={createCharacterFromSceneModal}
-          onSummarize={editingScene ? () => api.summarizeScene(gameName, editingScene.id).then(r => { addQuestProposals(r.quests, r.title ?? editingScene.title); return r }) : undefined}
+          onSummarize={editingScene ? () => api.summarizeScene(gameName, editingScene.id) : undefined}
           onDelete={editingScene ? () => deleteScene(editingScene.id) : undefined}
           onClose={() => setSceneModal(null)}
         />

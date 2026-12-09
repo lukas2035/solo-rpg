@@ -4,9 +4,9 @@ import { boolean, doublePrecision, index, integer, jsonb, pgTable, text, timesta
 /**
  * Schéma Postgresu (v2, viz docs/ARCHITECTURE_V2.md §3).
  *
- * - `entities` je jedna tabulka pro všechny druhy entit (postava, vypravěč, scéna, nit, frakce, quest, lokace, lore, sezení);
+ * - `entities` je jedna tabulka pro všechny druhy entit (postava, vypravěč, scéna, místo, sezení, poznámkový list);
  *   společné věci jsou sloupce, zbytek je `fields` (JSONB) validovaný Zod schématem per `kind` (viz kinds.ts).
- * - `links` jsou generické hrany mezi entitami; `kind` hrany = název pole v API (`characters`, `leader`, `parent`, …).
+ * - `links` jsou generické hrany mezi entitami; `kind` hrany = název pole v API (`characters`, `location`, `parent`, …).
  * - `tenant_id` je zatím konstanta – připravuje multi-tenant SaaS.
  */
 
@@ -62,12 +62,12 @@ export const entities = pgTable(
     /** Data specifická pro `kind`, tvar určuje Zod schéma dané verze */
     fields: jsonb('fields').notNull().default({}),
     schemaVersion: integer('schema_version').notNull().default(1),
-    /** Obrázek entity (portrét, emblém, obrázek scény/lokace): lokální asset nebo vzdálená URL */
+    /** Obrázek entity (portrét, obrázek scény/místa): lokální asset nebo vzdálená URL */
     imageAssetId: text('image_asset_id'),
     imageUrl: text('image_url'),
     /** Text vlastněný uživatelem (poznámky) – AI do něj nezasahuje */
     notes: text('notes').notNull().default(''),
-    /** Text vlastněný AI („aktuální stav“ entity) */
+    /** Text vlastněný AI („aktuální stav“ entity; u místa jeho stav) */
     aiState: text('ai_state').notNull().default(''),
     /** Pořadí v seznamu (postavy/vypravěči v pásu, scény 1..n) */
     sortOrder: integer('sort_order').notNull().default(0),
@@ -92,11 +92,11 @@ export const links = pgTable(
     toId: text('to_id')
       .notNull()
       .references(() => entities.id, { onDelete: 'cascade' }),
-    /** Význam hrany z pohledu zdrojové entity (`characters`, `aiCharacters`, `leader`, `parent`, `relation`, …) */
+    /** Význam hrany z pohledu zdrojové entity (`characters`, `aiCharacters`, `location`, `parent`, …) */
     kind: text('kind').notNull(),
     /** Pořadí v rámci (from, kind) – seznamy postav scény apod. */
     position: integer('position').notNull().default(0),
-    /** Doplňková data hrany (vztah frakcí: stance + note) */
+    /** Doplňková data hrany (zatím je žádná hrana nepoužívá) */
     data: jsonb('data'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },

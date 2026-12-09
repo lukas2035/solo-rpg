@@ -92,11 +92,7 @@ export class VaultImporter {
       character: new Map(),
       narrator: new Map(),
       scene: new Map(),
-      thread: new Map(),
-      faction: new Map(),
-      quest: new Map(),
       location: new Map(),
-      lore: new Map(),
       session: new Map(),
       note: new Map(),
     }
@@ -145,19 +141,11 @@ export class VaultImporter {
     for (const l of detail.locations) {
       await add('location', l.title, {
         name: l.title,
-        fields: { type: l.type, status: l.status, description: l.description, secrets: l.secrets },
+        fields: {},
+        aiState: l.state,
         image: await image(l.image, 'location'),
         createdAt: l.createdAt,
         updatedAt: l.updatedAt,
-      })
-    }
-    for (const f of detail.factions) {
-      await add('faction', f.title, {
-        name: f.title,
-        fields: { type: f.type, status: f.status, stance: f.stance, goals: f.goals, description: f.description, secrets: f.secrets },
-        image: await image(f.emblem, 'faction'),
-        createdAt: f.createdAt,
-        updatedAt: f.updatedAt,
       })
     }
     for (const s of [...detail.scenes].sort((a, b) => a.order - b.order)) {
@@ -181,39 +169,6 @@ export class VaultImporter {
         updatedAt: s.updatedAt,
       })
     }
-    for (const t of detail.threads) {
-      await add('thread', t.title, {
-        name: t.title,
-        fields: {
-          type: t.type,
-          status: t.status,
-          horizon: t.horizon,
-          certainty: t.certainty,
-          revealCondition: t.revealCondition,
-          clock: t.clock,
-          description: t.description,
-        },
-        createdAt: t.createdAt,
-        updatedAt: t.updatedAt,
-      })
-    }
-    for (const q of detail.quests) {
-      await add('quest', q.title, {
-        name: q.title,
-        fields: { type: q.type, status: q.status, objectives: q.objectives, rewards: q.rewards, description: q.description, outcome: q.outcome },
-        notes: q.notes,
-        createdAt: q.createdAt,
-        updatedAt: q.updatedAt,
-      })
-    }
-    for (const l of detail.lore) {
-      await add('lore', l.title, {
-        name: l.title,
-        fields: { type: l.type, truth: l.truth, knowledge: l.knowledge, content: l.content, secrets: l.secrets },
-        createdAt: l.createdAt,
-        updatedAt: l.updatedAt,
-      })
-    }
     // Poznámkové listy: vault drží obsah jen jako markdown, do Postgresu se přenese jen název (a připnutí ke scénám)
     for (const n of detail.notes) {
       await add('note', n.title, { name: n.title, fields: {}, createdAt: n.createdAt, updatedAt: n.updatedAt })
@@ -232,20 +187,6 @@ export class VaultImporter {
     for (const l of detail.locations) {
       await links(ids.location.get(l.title)!, 'parent', resolve('location', l.parentLocation ? [l.parentLocation] : []))
     }
-    for (const f of detail.factions) {
-      const id = ids.faction.get(f.title)!
-      await links(id, 'leader', resolve('character', f.leader ? [f.leader] : []))
-      await links(id, 'parent', resolve('faction', f.parentFaction ? [f.parentFaction] : []).filter(x => x !== id))
-      await links(id, 'characters', resolve('character', f.characters))
-      await links(id, 'locations', resolve('location', f.locations))
-      const rel = f.relations.filter(r => ids.faction.has(r.faction) && ids.faction.get(r.faction) !== id)
-      await links(
-        id,
-        'relation',
-        rel.map(r => ids.faction.get(r.faction)!),
-        rel.map(r => ({ stance: r.stance, note: r.note })),
-      )
-    }
     for (const s of detail.scenes) {
       const id = ids.scene.get(s.title)!
       const chars = resolve('character', s.characters)
@@ -256,30 +197,6 @@ export class VaultImporter {
     }
     for (const s of sessions) {
       await links(ids.session.get(s.id)!, 'scenes', resolve('scene', s.scenes))
-    }
-    for (const t of detail.threads) {
-      const id = ids.thread.get(t.title)!
-      await links(id, 'characters', resolve('character', t.characters))
-      await links(id, 'scene', resolve('scene', t.scene ? [t.scene] : []))
-      await links(id, 'factions', resolve('faction', t.factions))
-      await links(id, 'locations', resolve('location', t.locations))
-    }
-    for (const q of detail.quests) {
-      const id = ids.quest.get(q.title)!
-      await links(id, 'questGiver', resolve('character', q.questGiver ? [q.questGiver] : []))
-      await links(id, 'parent', resolve('quest', q.parentQuest ? [q.parentQuest] : []).filter(x => x !== id))
-      await links(id, 'characters', resolve('character', q.characters))
-      await links(id, 'threads', resolve('thread', q.threads))
-      await links(id, 'factions', resolve('faction', q.factions))
-      await links(id, 'locations', resolve('location', q.locations))
-    }
-    for (const l of detail.lore) {
-      const id = ids.lore.get(l.title)!
-      await links(id, 'characters', resolve('character', l.characters))
-      await links(id, 'locations', resolve('location', l.locations))
-      await links(id, 'factions', resolve('faction', l.factions))
-      await links(id, 'quests', resolve('quest', l.quests))
-      await links(id, 'threads', resolve('thread', l.threads))
     }
 
     // ---- repliky scén ----

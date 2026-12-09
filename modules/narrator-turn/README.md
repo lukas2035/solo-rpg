@@ -44,7 +44,7 @@ Zapíná se per kampaň (okno Moduly). Tlačítka jsou ve všech hraných scén�
 Vycházejí z promptů vestavěného vypravěče (`solo-rpg-be/prompts/scene-prompt.md`, `rules-prompt.md`).
 
 Zpráva pro AI: zadání kampaně → zadání scény → jméno vypravěče → postavy hráče (za ty AI nemluví) → postavy hrané AI →
-scéna (lokace s popisem bez tajemství, popis) → kontext → co ví jen vypravěč → přepis scény (ořez na 8000 tokenů od
+scéna (místo se stavem, popis) → kontext → co ví jen vypravěč → přepis scény (ořez na 8000 tokenů od
 nejstarších) → pokyn hráče → úkol s délkou. Vypravěč scény je jen mluvčí, jeho `aiPrompt` se nečte.
 Přegenerování: přepis končí před replikou a úkol žádá jen novou repliku daného mluvčího (původní znění + pokyn hráče,
 délka podobná původní).

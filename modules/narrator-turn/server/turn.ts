@@ -82,12 +82,11 @@ export function buildTurnMessages(material: GenerationMaterial, input: TurnPromp
   sections.push(`## Postavy hráče (za ty NIKDY nemluv)\n${player.length ? player.map(characterBlock).join('\n') : '- (žádné)'}`)
   sections.push(`## Postavy hrané AI (za ty mluvíš a jednáš ty)\n${ai.length ? ai.map(characterBlock).join('\n') : '- (žádné – hraješ jen vypravěče)'}`)
 
-  // Tajemství lokace sem nepatří – co má AI vědět navíc, je ve skryté paměti scény
   const sceneLines = [`## Scéna: ${scene.title}`]
   if (scene.location) {
     const location = detail.locations.find(l => l.title === scene.location)
-    const description = location?.description.trim()
-    sceneLines.push(description ? `Lokace: ${scene.location} – ${description}` : `Lokace: ${scene.location}`)
+    const state = location?.state.trim()
+    sceneLines.push(state ? `Místo: ${scene.location} – ${state}` : `Místo: ${scene.location}`)
   }
   sceneLines.push(scene.description.trim() || '(bez popisu)')
   sections.push(sceneLines.join('\n'))

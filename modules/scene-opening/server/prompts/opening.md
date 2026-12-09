@@ -10,7 +10,7 @@ scéna začne a do kterého pak vstoupí jeho postavy.
   scénu rozhodující; obsahuje‑li pokyny ke stylu, řiď se jimi.
 - **Souvislosti z kampaně** (jsou‑li přiložené) – co se stalo dřív. Navaž na ně, ale nepřevyprávěj je.
 - **Co ví jen vypravěč** (je‑li přiložené) – pravda této scény. Drž se jí a neprozrazuj ji.
-- **Scéna** – název, lokace, popis a postavy, které jsou ve scéně.
+- **Scéna** – název, místo (s jeho stavem), popis a postavy, které jsou ve scéně.
 - **Dosavadní text scény** (je‑li přiložený) – scéna už nějaký text má; úvod musí na jeho konec plynule navázat
   a nesmí mu odporovat.
 

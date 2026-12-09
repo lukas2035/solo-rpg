@@ -13,7 +13,7 @@ export const ImageRefSchema = z.string().min(1).nullable()
 export type ImageRef = z.infer<typeof ImageRefSchema>
 
 /** Druhy entit kampaně (řádky tabulky `entities`) */
-export const EntityKindSchema = z.enum(['character', 'narrator', 'scene', 'thread', 'faction', 'quest', 'location', 'lore', 'session', 'note'])
+export const EntityKindSchema = z.enum(['character', 'narrator', 'scene', 'location', 'session', 'note'])
 export type EntityKind = z.infer<typeof EntityKindSchema>
 export const ENTITY_KINDS: readonly EntityKind[] = EntityKindSchema.options
 
@@ -571,7 +571,7 @@ export const SceneMetaSchema = z.object({
   image: ImageRefSchema,
   /** Celá jména postav přítomných ve scéně (frontmatter `characters` jako wikilinky) */
   characters: z.array(z.string()),
-  /** Název lokace, kde se scéna odehrává (frontmatter `location` jako wikilink); null = neuvedeno */
+  /** Název místa, kde se scéna odehrává (frontmatter `location` jako wikilink); null = neuvedeno */
   location: z.string().nullable(),
   /** Celá jména postav scény hraných AI (frontmatter `aiCharacters` jako wikilinky); ostatní postavy scény hraje hráč */
   aiCharacters: z.array(z.string()),
@@ -654,349 +654,33 @@ export const NoteDocSchema = z.object({ doc: ProseDocSchema.nullable() })
 export type NoteDoc = z.infer<typeof NoteDocSchema>
 
 /**
- * Thread = otevřená dějová nit kampaně (komplikace, hrozba, záhada, příležitost, závazek, vztah).
- * Soubor ve vaultu: `threads/<Název>.md` – frontmatter = strukturovaná pole, tělo = markdown popis.
- * Vazby na postavy a scénu vzniku jsou wikilinky (jako u scén); zpětné vazby se dopočítávají.
- * Hodnoty výčtů jsou stabilní klíče (v UI se překládají), nezávislé na pravidlech hry.
- */
-export const ThreadTypeSchema = z.enum(['complication', 'threat', 'mystery', 'opportunity', 'obligation', 'relationship'])
-export type ThreadType = z.infer<typeof ThreadTypeSchema>
-
-export const ThreadStatusSchema = z.enum(['latent', 'active', 'escalated', 'resolved', 'expired'])
-export type ThreadStatus = z.infer<typeof ThreadStatusSchema>
-/** Stavy, ve kterých nit stále „visí nad kampaní“ */
-export const OPEN_THREAD_STATUSES: readonly ThreadStatus[] = ['latent', 'active', 'escalated']
-
-export const ThreadHorizonSchema = z.enum(['immediate', 'short-term', 'long-term'])
-export type ThreadHorizon = z.infer<typeof ThreadHorizonSchema>
-
-export const ThreadCertaintySchema = z.enum(['confirmed', 'unresolved'])
-export type ThreadCertainty = z.infer<typeof ThreadCertaintySchema>
-
-/** Ručně spravované hodiny postupu/eskalace; `current` v rozsahu 0..max */
-export const ThreadClockSchema = z
-  .object({
-    current: z.number().int().nonnegative(),
-    max: z.number().int().min(1).max(24),
-  })
-  .refine(c => c.current <= c.max, { message: 'Hodnota hodin nesmí přesáhnout maximum.' })
-export type ThreadClock = z.infer<typeof ThreadClockSchema>
-
-export const StoryThreadSchema = z.object({
-  id: z.string().min(1),
-  /** Název = identita nitě, název souboru */
-  title: z.string().min(1),
-  type: ThreadTypeSchema,
-  status: ThreadStatusSchema,
-  horizon: ThreadHorizonSchema,
-  certainty: ThreadCertaintySchema,
-  /** Situace, při které má smysl vyhodnotit nejistotu (jen popis, nic neautomatizuje) */
-  revealCondition: z.string(),
-  /** null = hodiny vypnuté */
-  clock: ThreadClockSchema.nullable(),
-  /** Celá jména propojených postav (frontmatter `characters` jako wikilinky) */
-  characters: z.array(z.string()),
-  /** Název scény, ve které nit vznikla (frontmatter `scene` jako wikilink); null = neuvedeno */
-  scene: z.string().nullable(),
-  /** Názvy frakcí, kterých se nit týká (frontmatter `factions` jako wikilinky) */
-  factions: z.array(z.string()),
-  /** Názvy lokací, kterých se nit týká (frontmatter `locations` jako wikilinky) */
-  locations: z.array(z.string()),
-  /** Markdown popis – tělo souboru */
-  description: z.string(),
-  createdAt: z.number(),
-  updatedAt: z.number(),
-})
-export type StoryThread = z.infer<typeof StoryThreadSchema>
-
-/** Vstup pro vytvoření/úpravu nitě; nevyplněná pole při úpravě zůstávají beze změny */
-export const ThreadInputSchema = z.object({
-  title: z.string().trim().min(1).max(100),
-  type: ThreadTypeSchema,
-  status: ThreadStatusSchema.optional(),
-  horizon: ThreadHorizonSchema.optional(),
-  certainty: ThreadCertaintySchema.optional(),
-  revealCondition: z.string().optional(),
-  clock: ThreadClockSchema.nullable().optional(),
-  characters: z.array(z.string().trim().min(1)).optional(),
-  scene: z.string().trim().min(1).nullable().optional(),
-  factions: z.array(z.string().trim().min(1)).optional(),
-  locations: z.array(z.string().trim().min(1)).optional(),
-  description: z.string().optional(),
-})
-export type ThreadInput = z.infer<typeof ThreadInputSchema>
-
-/**
- * Faction = organizovaná skupina ve světě kampaně (stát, cech, kult, gang…).
- * Soubor `factions/<Název>.md`; vazby jsou wikilinky podle názvu, podfrakce a související nitě se dopočítávají.
- * Typ `group` = volná parta bez organizační struktury (kamarádi, sousedé); UI u ní skrývá vůdce, hierarchii, cíle a vztahy.
- */
-export const FactionTypeSchema = z.enum(['political', 'military', 'religious', 'criminal', 'commercial', 'clan', 'secret', 'supernatural', 'group', 'other'])
-export type FactionType = z.infer<typeof FactionTypeSchema>
-
-export const FactionStatusSchema = z.enum(['active', 'dormant', 'disbanded', 'destroyed', 'unknown'])
-export type FactionStatus = z.infer<typeof FactionStatusSchema>
-
-/** Postoj – k družině (`stance`) i mezi frakcemi (`relations[].stance`), jeden společný výčet */
-export const FactionStanceSchema = z.enum(['allied', 'friendly', 'neutral', 'tense', 'hostile', 'unknown'])
-export type FactionStance = z.infer<typeof FactionStanceSchema>
-
-/** Vztah k jiné frakci; uložený jen u frakce, kde vznikl (druhá strana ho vidí jako příchozí) */
-export const FactionRelationSchema = z.object({
-  /** Název cílové frakce (frontmatter jako wikilink) */
-  faction: z.string().min(1),
-  stance: FactionStanceSchema,
-  note: z.string(),
-})
-export type FactionRelation = z.infer<typeof FactionRelationSchema>
-
-export const FactionSchema = z.object({
-  id: z.string().min(1),
-  /** Název = identita frakce, název souboru */
-  title: z.string().min(1),
-  type: FactionTypeSchema,
-  status: FactionStatusSchema,
-  /** Postoj vůči protagonistům */
-  stance: FactionStanceSchema,
-  /** Celé jméno vůdce (wikilink), null = neznámý / kolektivní */
-  leader: z.string().nullable(),
-  /** Název nadřazené frakce (wikilink), null = žádná */
-  parentFaction: z.string().nullable(),
-  /** Obecné cíle organizace (prosté texty, v pořadí) */
-  goals: z.array(z.string()),
-  /** Celá jména důležitých postav (členové i jiné) */
-  characters: z.array(z.string()),
-  /** Názvy lokací – sídlo, území, působiště (wikilinky) */
-  locations: z.array(z.string()),
-  relations: z.array(FactionRelationSchema),
-  emblem: ImageRefSchema,
-  /** Markdown popis – tělo souboru před značkou `<!-- secrets -->` */
-  description: z.string(),
-  /** Tajemství (pravda kampaně, kterou protagonisté nemusí znát) – tělo za značkou */
-  secrets: z.string(),
-  createdAt: z.number(),
-  updatedAt: z.number(),
-})
-export type Faction = z.infer<typeof FactionSchema>
-
-export const FactionRelationInputSchema = z.object({
-  faction: z.string().trim().min(1),
-  stance: FactionStanceSchema,
-  note: z.string().optional(),
-})
-
-/** Vstup pro vytvoření/úpravu frakce; nevyplněná pole při úpravě zůstávají beze změny (`emblem: null` = odebrat) */
-export const FactionInputSchema = z.object({
-  title: z.string().trim().min(1).max(100),
-  type: FactionTypeSchema,
-  status: FactionStatusSchema.optional(),
-  stance: FactionStanceSchema.optional(),
-  leader: z.string().trim().min(1).nullable().optional(),
-  parentFaction: z.string().trim().min(1).nullable().optional(),
-  goals: z.array(z.string().max(300)).max(50).optional(),
-  characters: z.array(z.string().trim().min(1)).optional(),
-  locations: z.array(z.string().trim().min(1)).optional(),
-  relations: z.array(FactionRelationInputSchema).max(50).optional(),
-  emblem: ImageRefSchema.optional(),
-  description: z.string().optional(),
-  secrets: z.string().optional(),
-})
-export type FactionInput = z.infer<typeof FactionInputSchema>
-
-/**
- * Quest = konkrétní úkol / cíl, který postavy plní („co se snažíme udělat“); nit říká „co visí nad kampaní“.
- * Soubor `quests/<Název>.md`; vazby jsou wikilinky podle názvu, podřízené questy a zpětné vazby se dopočítávají.
- * Tělo = popis, za značkou `<!-- outcome -->` výsledek, za `<!-- notes -->` poznámky.
- */
-export const QuestTypeSchema = z.enum(['main', 'side', 'personal', 'investigation', 'faction', 'exploration', 'survival'])
-export type QuestType = z.infer<typeof QuestTypeSchema>
-
-export const QuestStatusSchema = z.enum(['available', 'active', 'paused', 'completed', 'failed', 'abandoned'])
-export type QuestStatus = z.infer<typeof QuestStatusSchema>
-/** Stavy, ve kterých quest ještě „běží“ (není ukončený) */
-export const OPEN_QUEST_STATUSES: readonly QuestStatus[] = ['available', 'active', 'paused']
-/** Výchozí pořadí questů v přehledu */
-export const QUEST_STATUS_ORDER: readonly QuestStatus[] = ['active', 'available', 'paused', 'completed', 'failed', 'abandoned']
-
-export const ObjectiveStatusSchema = z.enum(['pending', 'active', 'completed', 'failed', 'skipped'])
-export type ObjectiveStatus = z.infer<typeof ObjectiveStatusSchema>
-
-/** Dílčí cíl questu; pořadí = pořadí v poli (nemusí se plnit postupně) */
-export const QuestObjectiveSchema = z.object({
-  /** Stabilní interní id (pro budoucí strukturované AI operace); generuje BE */
-  id: z.string().min(1),
-  title: z.string().min(1),
-  status: ObjectiveStatusSchema,
-  /** Volitelný cíl se nepočítá do progressu a nebrání dokončení */
-  optional: z.boolean(),
-})
-export type QuestObjective = z.infer<typeof QuestObjectiveSchema>
-
-export const QuestSchema = z.object({
-  id: z.string().min(1),
-  /** Název = identita questu, název souboru */
-  title: z.string().min(1),
-  type: QuestTypeSchema,
-  status: QuestStatusSchema,
-  objectives: z.array(QuestObjectiveSchema),
-  /** Celé jméno zadavatele (wikilink), null = quest vznikl ze situace */
-  questGiver: z.string().nullable(),
-  /** Název nadřazeného questu (wikilink), null = samostatný */
-  parentQuest: z.string().nullable(),
-  /** Odměny – prosté texty nezávislé na pravidlech, v pořadí */
-  rewards: z.array(z.string()),
-  /** Celá jména souvisejících postav (wikilinky) */
-  characters: z.array(z.string()),
-  /** Názvy souvisejících dějových nití (wikilinky); nit může existovat i bez questu */
-  threads: z.array(z.string()),
-  /** Názvy souvisejících frakcí (wikilinky) */
-  factions: z.array(z.string()),
-  /** Názvy lokací, kde se quest odehrává (wikilinky) */
-  locations: z.array(z.string()),
-  /** Markdown popis – cíl questu, proč vznikl, co o něm postavy vědí */
-  description: z.string(),
-  /** Jak quest skutečně dopadl (hlavně u ukončených) */
-  outcome: z.string(),
-  /** Volné poznámky hráče */
-  notes: z.string(),
-  createdAt: z.number(),
-  updatedAt: z.number(),
-})
-export type Quest = z.infer<typeof QuestSchema>
-
-/** Vstup pro dílčí cíl; bez `id` = nový cíl (id přidělí BE) */
-export const QuestObjectiveInputSchema = z.object({
-  id: z.string().min(1).optional(),
-  title: z.string().trim().min(1).max(300),
-  status: ObjectiveStatusSchema.optional(),
-  optional: z.boolean().optional(),
-})
-export type QuestObjectiveInput = z.infer<typeof QuestObjectiveInputSchema>
-
-/** Vstup pro vytvoření/úpravu questu; povinný je jen název, nevyplněná pole při úpravě zůstávají beze změny (typ při vytvoření = `side`) */
-export const QuestInputSchema = z.object({
-  title: z.string().trim().min(1).max(100),
-  type: QuestTypeSchema.optional(),
-  status: QuestStatusSchema.optional(),
-  objectives: z.array(QuestObjectiveInputSchema).max(100).optional(),
-  questGiver: z.string().trim().min(1).nullable().optional(),
-  parentQuest: z.string().trim().min(1).nullable().optional(),
-  rewards: z.array(z.string().max(300)).max(50).optional(),
-  characters: z.array(z.string().trim().min(1)).optional(),
-  threads: z.array(z.string().trim().min(1)).optional(),
-  factions: z.array(z.string().trim().min(1)).optional(),
-  locations: z.array(z.string().trim().min(1)).optional(),
-  description: z.string().optional(),
-  outcome: z.string().optional(),
-  notes: z.string().optional(),
-})
-export type QuestInput = z.infer<typeof QuestInputSchema>
-
-/** Postup questu odvozený z povinných cílů (nikam se neukládá) */
-export function questProgress(objectives: readonly QuestObjective[]): { done: number; total: number } {
-  const required = objectives.filter(o => !o.optional)
-  return { done: required.filter(o => o.status === 'completed').length, total: required.length }
-}
-
-/**
- * StoryLocation = fyzické místo ve světě kampaně (kontinent, město, budova, dungeon…), hierarchické přes `parentLocation`.
- * Soubor `locations/<Název>.md`; vazby na lokaci vlastní ostatní entity (nit, quest, frakce, scéna) jako wikilinky,
- * lokace sama drží jen rodiče. Podřízené lokace a zpětné vazby se dopočítávají.
- * Tělo = popis, za značkou `<!-- secrets -->` tajemství místa (pravda, kterou postavy nemusí znát).
+ * StoryLocation = fyzické místo ve světě kampaně (kontinent, město, budova…), hierarchické přes `parentLocation`.
+ * Místo drží jen rodiče a svůj aktuální stav (`state`, sloupec `entities.ai_state`); vazbu na místo má scéna.
  * Název `StoryLocation` (ne `Location`) kvůli kolizi s DOM typem `Location`.
  */
-export const LocationTypeSchema = z.enum(['continent', 'region', 'island', 'city', 'town', 'village', 'district', 'building', 'dungeon', 'wilderness', 'landmark', 'other'])
-export type LocationType = z.infer<typeof LocationTypeSchema>
-
-/** Vztah postav k místu i jeho stav; `unknown` = lokace existuje, ale postavy ji ještě neobjevily */
-export const LocationStatusSchema = z.enum(['unknown', 'known', 'visited', 'abandoned', 'destroyed'])
-export type LocationStatus = z.infer<typeof LocationStatusSchema>
-
 export const StoryLocationSchema = z.object({
   id: z.string().min(1),
-  /** Název = identita lokace, název souboru */
+  /** Název = identita místa */
   title: z.string().min(1),
-  type: LocationTypeSchema,
-  status: LocationStatusSchema,
-  /** Název nadřazené lokace (wikilink), null = nejvyšší úroveň */
+  /** Název nadřazeného místa, null = nejvyšší úroveň */
   parentLocation: z.string().nullable(),
-  /** Obrázek místa (`portraits/locations/<Název>.<ext>`) */
+  /** Obrázek místa */
   image: ImageRefSchema,
-  /** Markdown popis – tělo souboru před značkou `<!-- secrets -->` */
-  description: z.string(),
-  /** Tajemství místa – tělo za značkou */
-  secrets: z.string(),
+  /** Aktuální stav místa (víceřádkový text) – generátory ho posílají AI jako popis místa scény */
+  state: z.string(),
   createdAt: z.number(),
   updatedAt: z.number(),
 })
 export type StoryLocation = z.infer<typeof StoryLocationSchema>
 
-/** Vstup pro vytvoření/úpravu lokace; nevyplněná pole při úpravě zůstávají beze změny (`image: null` = odebrat) */
+/** Vstup pro vytvoření/úpravu místa; nevyplněná pole při úpravě zůstávají beze změny (`image: null` = odebrat) */
 export const LocationInputSchema = z.object({
   title: z.string().trim().min(1).max(100),
-  type: LocationTypeSchema,
-  status: LocationStatusSchema.optional(),
   parentLocation: z.string().trim().min(1).nullable().optional(),
   image: ImageRefSchema.optional(),
-  description: z.string().optional(),
-  secrets: z.string().optional(),
+  state: z.string().optional(),
 })
 export type LocationInput = z.infer<typeof LocationInputSchema>
-
-/**
- * LoreEntry = záznam encyklopedie světa (historie, legenda, náboženství, magie…) – informace, ne úkol ani hrozba.
- * Soubor `lore/<Název>.md`; vazby na ostatní entity vlastní záznam (wikilinky), zpětné vazby se dopočítávají.
- * Dvě nezávislé osy: `truth` (je to skutečně pravda?) a `knowledge` (jak dobře to postavy znají?).
- * Tělo = obsah, jak je znám ve světě; za značkou `<!-- secrets -->` skutečná pravda (co se opravdu stalo).
- */
-export const LoreTypeSchema = z.enum(['history', 'legend', 'religion', 'culture', 'magic', 'cosmology', 'politics', 'event', 'prophecy', 'other'])
-export type LoreType = z.infer<typeof LoreTypeSchema>
-
-/** Pravdivost – hodnoty záměrně nejsou `true`/`false`, aby je YAML nečetl jako boolean */
-export const LoreTruthSchema = z.enum(['unknown', 'confirmed', 'partial', 'debunked'])
-export type LoreTruth = z.infer<typeof LoreTruthSchema>
-
-export const LoreKnowledgeSchema = z.enum(['unknown', 'rumored', 'known'])
-export type LoreKnowledge = z.infer<typeof LoreKnowledgeSchema>
-
-export const LoreEntrySchema = z.object({
-  id: z.string().min(1),
-  /** Název = identita záznamu, název souboru */
-  title: z.string().min(1),
-  type: LoreTypeSchema,
-  truth: LoreTruthSchema,
-  knowledge: LoreKnowledgeSchema,
-  /** Celá jména souvisejících postav (wikilinky) */
-  characters: z.array(z.string()),
-  /** Názvy souvisejících lokací, frakcí, questů a nití (wikilinky) */
-  locations: z.array(z.string()),
-  factions: z.array(z.string()),
-  quests: z.array(z.string()),
-  threads: z.array(z.string()),
-  /** Markdown – obsah záznamu tak, jak je znám ve světě */
-  content: z.string(),
-  /** Skutečná pravda (tělo za značkou `<!-- secrets -->`) */
-  secrets: z.string(),
-  createdAt: z.number(),
-  updatedAt: z.number(),
-})
-export type LoreEntry = z.infer<typeof LoreEntrySchema>
-
-/** Vstup pro vytvoření/úpravu záznamu; nevyplněná pole při úpravě zůstávají beze změny */
-export const LoreInputSchema = z.object({
-  title: z.string().trim().min(1).max(100),
-  type: LoreTypeSchema,
-  truth: LoreTruthSchema.optional(),
-  knowledge: LoreKnowledgeSchema.optional(),
-  characters: z.array(z.string().trim().min(1)).optional(),
-  locations: z.array(z.string().trim().min(1)).optional(),
-  factions: z.array(z.string().trim().min(1)).optional(),
-  quests: z.array(z.string().trim().min(1)).optional(),
-  threads: z.array(z.string().trim().min(1)).optional(),
-  content: z.string().optional(),
-  secrets: z.string().optional(),
-})
-export type LoreInput = z.infer<typeof LoreInputSchema>
 
 /**
  * GameSession = jedno reálné herní sezení (měřené stopkami). Může mít připojené scény, kterých se týkalo.
@@ -1101,7 +785,7 @@ export function sessionDraftRunningSince(events: readonly SessionDraftEvent[]): 
   return last?.type === 'start' ? last.at : null
 }
 
-/** Řetězec rodičů lokace od kořene k lokaci samotné (breadcrumb); cyklus/chybějící rodič řetězec ukončí */
+/** Řetězec rodičů místa od kořene k místu samotnému (breadcrumb); cyklus/chybějící rodič řetězec ukončí */
 export function locationPath(location: StoryLocation, all: readonly StoryLocation[]): StoryLocation[] {
   const chain: StoryLocation[] = [location]
   const seen = new Set<string>([location.id])
@@ -1143,11 +827,7 @@ export const GameDetailSchema = z.object({
   meta: GameMetaSchema,
   setup: GameSetupSchema,
   scenes: z.array(SceneMetaSchema),
-  threads: z.array(StoryThreadSchema),
-  factions: z.array(FactionSchema),
-  quests: z.array(QuestSchema),
   locations: z.array(StoryLocationSchema),
-  lore: z.array(LoreEntrySchema),
   /** Poznámkové listy hry (bez obsahu – ten se načítá zvlášť) */
   notes: z.array(NoteSchema),
 })
@@ -1165,13 +845,13 @@ export const CreateSceneRequestSchema = SceneInputSchema
 export type CreateSceneRequest = SceneInput
 
 /** Druh obrázku; `illustration` = obrázek v textu prózy, `texture` = textura pod textem prózy */
-export const AssetKindSchema = z.enum(['portrait', 'background', 'narrator', 'scene', 'faction', 'location', 'illustration', 'texture'])
+export const AssetKindSchema = z.enum(['portrait', 'background', 'narrator', 'scene', 'location', 'illustration', 'texture'])
 export type AssetKind = z.infer<typeof AssetKindSchema>
 
 export const AssetFromUrlRequestSchema = z.object({
   kind: AssetKindSchema,
   url: z.url(),
-  /** Celé jméno postavy (portrait), jméno vypravěče (narrator), název scény (scene), frakce (faction) či lokace (location) – určuje název souboru */
+  /** Celé jméno postavy (portrait), jméno vypravěče (narrator), název scény (scene) či místa (location) – určuje název souboru */
   ownerName: z.string().optional(),
 })
 export type AssetFromUrlRequest = z.infer<typeof AssetFromUrlRequestSchema>
@@ -1182,19 +862,9 @@ export type AssetResponse = z.infer<typeof AssetResponseSchema>
 export const ApiErrorSchema = z.object({ error: z.string() })
 export type ApiError = z.infer<typeof ApiErrorSchema>
 
-/** Quest, který AI při shrnutí scény navrhla jako nový (hráč ho v UI schválí → `POST /quests`, nebo zamítne) */
-export const QuestProposalSchema = z.object({
-  title: z.string().trim().min(1).max(100),
-  /** Co quest znamená – cíl, proč vznikl, co o něm postavy vědí */
-  description: z.string(),
-})
-export type QuestProposal = z.infer<typeof QuestProposalSchema>
-
 /** Odpověď `POST /api/games/:game/scenes/:scene/summary` – AI shrnutí děje scény (neukládá se, FE ho vloží do dialogu scény) */
 export const SceneSummaryResponseSchema = z.object({
   summary: z.string(),
-  /** Nové questy, které podle AI scéna otevírá a které ještě v seznamu questů nejsou (prázdné = žádné) */
-  quests: z.array(QuestProposalSchema),
   /**
    * Nový název scény místo výchozího „Scéna N“ – z úvodního nadpisu H1 prózy, jinak návrh AI. Null = scéna má vlastní
    * název (nebo ho AI nenavrhla) a nemá se měnit. Hromadné doplnění ho rovnou uloží, dialog scény ho předvyplní.

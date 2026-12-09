@@ -11,11 +11,7 @@ import {
   SceneInputSchema,
   SceneImportRequestSchema,
   StoryEntrySchema,
-  ThreadInputSchema,
-  FactionInputSchema,
-  QuestInputSchema,
   LocationInputSchema,
-  LoreInputSchema,
   NoteInputSchema,
   GameSessionInputSchema,
   SessionDraftSchema,
@@ -57,11 +53,7 @@ const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const GameParams = z.object({ game: z.string().min(1) })
 const SceneParams = GameParams.extend({ scene: z.string().min(1) })
 const CharacterParams = GameParams.extend({ character: z.string().min(1) })
-const ThreadParams = GameParams.extend({ thread: z.string().min(1) })
-const FactionParams = GameParams.extend({ faction: z.string().min(1) })
-const QuestParams = GameParams.extend({ quest: z.string().min(1) })
 const LocationParams = GameParams.extend({ location: z.string().min(1) })
-const LoreParams = GameParams.extend({ lore: z.string().min(1) })
 const NoteParams = GameParams.extend({ note: z.string().min(1) })
 const SessionParams = GameParams.extend({ session: z.string().min(1) })
 const AssetParams = GameParams.extend({ asset: z.string().min(1) })
@@ -173,7 +165,7 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
     return reply.code(201).send({ path })
   })
 
-  // ---------- setup (pozadí, aktuální vypravěč) ----------
+  // ---------- setup (pozadí, pravidla, nastavení kampaně) ----------
 
   app.put('/api/games/:game/setup', async (request) => {
     const { game } = GameParams.parse(request.params)
@@ -440,82 +432,7 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
     return { text: await buildRulesSection(config, detail.setup) }
   })
 
-  // ---------- dějové nitě (threads) ----------
-
-  app.get('/api/games/:game/threads', async (request) => {
-    const { game } = GameParams.parse(request.params)
-    return vault.storage.listThreads(game)
-  })
-
-  app.post('/api/games/:game/threads', async (request, reply) => {
-    const { game } = GameParams.parse(request.params)
-    const input = ThreadInputSchema.parse(request.body)
-    return reply.code(201).send(await vault.storage.createThread(game, input))
-  })
-
-  app.put('/api/games/:game/threads/:thread', async (request) => {
-    const { game, thread } = ThreadParams.parse(request.params)
-    const input = ThreadInputSchema.parse(request.body)
-    return vault.storage.updateThread(game, thread, input)
-  })
-
-  app.delete('/api/games/:game/threads/:thread', async (request, reply) => {
-    const { game, thread } = ThreadParams.parse(request.params)
-    await vault.storage.deleteThread(game, thread)
-    return reply.code(204).send()
-  })
-
-  // ---------- frakce (factions) ----------
-
-  app.get('/api/games/:game/factions', async (request) => {
-    const { game } = GameParams.parse(request.params)
-    return vault.storage.listFactions(game)
-  })
-
-  app.post('/api/games/:game/factions', async (request, reply) => {
-    const { game } = GameParams.parse(request.params)
-    const input = FactionInputSchema.parse(request.body)
-    return reply.code(201).send(await vault.storage.createFaction(game, input))
-  })
-
-  app.put('/api/games/:game/factions/:faction', async (request) => {
-    const { game, faction } = FactionParams.parse(request.params)
-    const input = FactionInputSchema.parse(request.body)
-    return vault.storage.updateFaction(game, faction, input)
-  })
-
-  app.delete('/api/games/:game/factions/:faction', async (request, reply) => {
-    const { game, faction } = FactionParams.parse(request.params)
-    await vault.storage.deleteFaction(game, faction)
-    return reply.code(204).send()
-  })
-
-  // ---------- questy (quests) ----------
-
-  app.get('/api/games/:game/quests', async (request) => {
-    const { game } = GameParams.parse(request.params)
-    return vault.storage.listQuests(game)
-  })
-
-  app.post('/api/games/:game/quests', async (request, reply) => {
-    const { game } = GameParams.parse(request.params)
-    const input = QuestInputSchema.parse(request.body)
-    return reply.code(201).send(await vault.storage.createQuest(game, input))
-  })
-
-  app.put('/api/games/:game/quests/:quest', async (request) => {
-    const { game, quest } = QuestParams.parse(request.params)
-    const input = QuestInputSchema.parse(request.body)
-    return vault.storage.updateQuest(game, quest, input)
-  })
-
-  app.delete('/api/games/:game/quests/:quest', async (request, reply) => {
-    const { game, quest } = QuestParams.parse(request.params)
-    await vault.storage.deleteQuest(game, quest)
-    return reply.code(204).send()
-  })
-
-  // ---------- lokace (locations) ----------
+  // ---------- místa (locations) ----------
 
   app.get('/api/games/:game/locations', async (request) => {
     const { game } = GameParams.parse(request.params)
@@ -537,31 +454,6 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
   app.delete('/api/games/:game/locations/:location', async (request, reply) => {
     const { game, location } = LocationParams.parse(request.params)
     await vault.storage.deleteLocation(game, location)
-    return reply.code(204).send()
-  })
-
-  // ---------- lore ----------
-
-  app.get('/api/games/:game/lore', async (request) => {
-    const { game } = GameParams.parse(request.params)
-    return vault.storage.listLore(game)
-  })
-
-  app.post('/api/games/:game/lore', async (request, reply) => {
-    const { game } = GameParams.parse(request.params)
-    const input = LoreInputSchema.parse(request.body)
-    return reply.code(201).send(await vault.storage.createLore(game, input))
-  })
-
-  app.put('/api/games/:game/lore/:lore', async (request) => {
-    const { game, lore } = LoreParams.parse(request.params)
-    const input = LoreInputSchema.parse(request.body)
-    return vault.storage.updateLore(game, lore, input)
-  })
-
-  app.delete('/api/games/:game/lore/:lore', async (request, reply) => {
-    const { game, lore } = LoreParams.parse(request.params)
-    await vault.storage.deleteLore(game, lore)
     return reply.code(204).send()
   })
 

@@ -52,14 +52,14 @@ function characterBlock(character: Character): string {
   return notes ? `- **${label}**\n${notes.split('\n').map(l => `  ${l}`).join('\n')}` : `- **${label}**`
 }
 
-/** Název, lokace (s popisem), popis a postavy scény */
+/** Název, místo (se stavem), popis a postavy scény */
 export function sceneMarkdown(material: GenerationMaterial): string {
   const { scene, detail } = material
   const lines = [`## Scéna: ${scene.title}`]
   if (scene.location) {
-    lines.push(`Lokace: ${scene.location}`)
+    lines.push(`Místo: ${scene.location}`)
     const location = detail.locations.find(l => l.title === scene.location)
-    if (location?.description.trim()) lines.push(`Popis lokace:\n${location.description.trim()}`)
+    if (location?.state.trim()) lines.push(`Stav místa:\n${location.state.trim()}`)
   }
   lines.push(scene.description.trim() ? `Popis scény:\n${scene.description.trim()}` : '(scéna nemá popis)')
   const sections = [lines.join('\n')]
@@ -158,7 +158,7 @@ export function parseOpening(raw: string, wantSecret: boolean): OpeningOutput {
 export function buildImagePromptMessages(material: GenerationMaterial, text: string, systemPrompt: string): ChatMessage[] {
   const { scene } = material
   const head = [`## Scéna: ${scene.title}`]
-  if (scene.location) head.push(`Lokace: ${scene.location}`)
+  if (scene.location) head.push(`Místo: ${scene.location}`)
   const sections = [material.briefMarkdown, material.sceneBriefMarkdown, head.join('\n'), `## Úvod scény\n${text.trim()}`, '## Úkol\nNapiš prompt pro Midjourney.']
   return [
     { role: 'system', content: systemPrompt.trim() },

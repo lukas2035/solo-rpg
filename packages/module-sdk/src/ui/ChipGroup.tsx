@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-/** Skupina přepínacích odznaků pro výčet (typ, stav, postoj…) – sdílené dialogy nití a frakcí */
+/** Skupina přepínacích odznaků pro výčet (typ, stav, délka…) */
 export function ChipGroup<T extends string>({ label, options, value, labels, hints, onChange, className }: {
   label: ReactNode
   options: readonly T[]

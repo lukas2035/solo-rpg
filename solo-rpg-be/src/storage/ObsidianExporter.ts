@@ -36,7 +36,7 @@ export class ObsidianExporter {
     const game = detail.meta.name
     const image = (ref: string | null, kind: Parameters<StorageProvider['saveAsset']>[1]['kind'], ownerName: string) => this.copyImage(sourceName, ref, target, game, kind, ownerName)
 
-    // Lokace: rodiče dřív než děti
+    // Místa: rodiče dřív než děti
     for (const loc of topo(detail.locations, l => l.title, l => l.parentLocation)) {
       await tick()
       await target.createLocation(game, { ...loc, image: await image(loc.image, 'location', loc.title) })
@@ -44,16 +44,6 @@ export class ObsidianExporter {
     for (const ch of detail.setup.characters) {
       await tick()
       await target.createCharacter(game, { ...ch, image: await image(ch.image, 'portrait', ch.name) })
-    }
-    for (const f of topo(detail.factions, f => f.title, f => f.parentFaction)) {
-      await tick()
-      await target.createFaction(game, { ...f, emblem: await image(f.emblem, 'faction', f.title) })
-    }
-    // Vztahy frakcí mohou mířit na frakce vytvořené později → druhý průchod
-    for (const f of detail.factions) {
-      if (f.relations.length === 0) continue
-      const created = (await target.listFactions(game)).find(x => x.title === f.title)
-      if (created) await target.updateFaction(game, created.id, { title: f.title, type: f.type, relations: f.relations })
     }
     // Poznámkové listy před scénami, aby se připnutí (`notes`) ve scénách vyřešila
     const noteIds = new Map<string, string>()
@@ -72,18 +62,6 @@ export class ObsidianExporter {
         proseBackground: { ...scene.proseBackground, image: await image(scene.proseBackground.image, 'texture', scene.title) },
       })
       sceneIds.set(scene.id, created.id)
-    }
-    for (const t of detail.threads) {
-      await tick()
-      await target.createThread(game, t)
-    }
-    for (const q of topo(detail.quests, q => q.title, q => q.parentQuest)) {
-      await tick()
-      await target.createQuest(game, q)
-    }
-    for (const l of detail.lore) {
-      await tick()
-      await target.createLore(game, l)
     }
     for (const scene of detail.scenes) {
       const targetId = sceneIds.get(scene.id)

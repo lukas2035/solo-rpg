@@ -42,9 +42,9 @@ Systémové prompty jsou v `server/prompts/` a čtou se při každém běhu (úp
 - `secret-background.md` – připojí se, když se tvoří tajné pozadí; model ho oddělí řádkem `=== TAJNÉ POZADÍ ===`;
 - `image-prompt.md` – prompt pro Midjourney (upravená kopie promptu jádra).
 
-Zpráva pro AI obsahuje zadání kampaně, zadání scény, kontext (builder), skrytou paměť, předchozí scénu (je‑li volba zapnutá; shrnutí a konec textu), scénu (lokace s popisem bez
-tajemství, popis, postavy – v hrané scéně rozdělené na hráčovy a ostatní) a konec dosavadního textu scény, má‑li
-scéna už nějaký text. Prompt obrázku dostane jen zadání, název a lokaci scény a hotový text úvodu – bez kontextu
+Zpráva pro AI obsahuje zadání kampaně, zadání scény, kontext (builder), skrytou paměť, předchozí scénu (je‑li volba zapnutá; shrnutí a konec textu), scénu (místo se stavem,
+popis, postavy – v hrané scéně rozdělené na hráčovy a ostatní) a konec dosavadního textu scény, má‑li
+scéna už nějaký text. Prompt obrázku dostane jen zadání, název a místo scény a hotový text úvodu – bez kontextu
 a bez skryté paměti.
 
 ## Rozšiřující body

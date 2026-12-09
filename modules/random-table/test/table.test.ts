@@ -62,7 +62,7 @@ const material = (withContext: boolean, withMemory: boolean): GenerationMaterial
   ({
     detail: {
       setup: { characters },
-      locations: [{ title: 'Hřbitov', description: 'Starý hřbitov za vsí.', secrets: 'Pod kaplí je krypta.' }],
+      locations: [{ title: 'Hřbitov', state: 'Starý hřbitov za vsí.' }],
     },
     scene: {
       title: 'Noc na hřbitově',
@@ -90,7 +90,6 @@ describe('sestavení zpráv', () => {
     const messages = buildTableMessages(material(withContext, hidden), { prompt: 'Co najde Klára v hrobce?', size: 6, hidden, sceneText, system: 'SYSTÉM TABULKY' })
     expect(messages).toMatchSnapshot()
     const user = messages[1].content
-    expect(user).not.toContain('Pod kaplí je krypta.')
     expect(user).toContain('přesně 6 možnostmi')
     expect(user.includes('Tabulku uvidí hráč')).toBe(!hidden)
   })

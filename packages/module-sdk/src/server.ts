@@ -40,7 +40,7 @@ export const defineServerModule = (module: ServerModule) => module
 export interface ModuleServerContext {
   moduleId: string
   log: FastifyBaseLogger
-  /** Celé úložiště kampaně – čtení i zápis všeho, co umí jádro (postavy, scény, repliky, nitě, questy, …) */
+  /** Celé úložiště kampaně – čtení i zápis všeho, co umí jádro (postavy, scény, repliky, místa, …) */
   storage: StorageProvider
   /** Vlastní data modulu (§5.3) */
   data: ModuleDataStore

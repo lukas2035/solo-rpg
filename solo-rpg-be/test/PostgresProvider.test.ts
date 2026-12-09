@@ -444,46 +444,36 @@ describe('vypravěči a setup', () => {
   })
 })
 
-describe('frakce, questy, lokace, lore', () => {
-  it('rodič: neexistující → null, sám sobě / cyklus → 400; vztahy max. jeden na frakci', async () => {
-    const root = await storage.createFaction(G, { title: 'Řád', type: 'religious', parentFaction: 'Neexistuje' })
-    expect(root.parentFaction).toBeNull()
-    expect(root.status).toBe('active')
-    const child = await storage.createFaction(G, { title: 'Odnož', type: 'secret', parentFaction: 'řád', relations: [{ faction: 'Řád', stance: 'tense' }, { faction: 'Řád', stance: 'allied' }, { faction: 'Odnož', stance: 'allied' }] })
-    expect(child.parentFaction).toBe('Řád')
-    expect(child.relations).toEqual([{ faction: 'Řád', stance: 'tense', note: '' }])
-    await expect(storage.updateFaction(G, root.id, { title: 'Řád', type: 'religious', parentFaction: 'Odnož' })).rejects.toBeInstanceOf(ValidationError)
-    await expect(storage.updateFaction(G, root.id, { title: 'Řád', type: 'religious', parentFaction: 'Řád' })).rejects.toBeInstanceOf(ValidationError)
-    // přejmenování rodiče se promítne do dítěte; smazání rodiče vazbu zruší
-    await storage.updateFaction(G, root.id, { title: 'Velký řád', type: 'religious' })
-    expect((await storage.listFactions(G)).find(f => f.id === child.id)?.parentFaction).toBe('Velký řád')
-    await storage.deleteFaction(G, root.id)
-    const orphan = (await storage.listFactions(G)).find(f => f.id === child.id)!
-    expect(orphan.parentFaction).toBeNull()
-    expect(orphan.relations).toEqual([])
+describe('místa', () => {
+  it('rodič: neexistující → null, sám sobě / cyklus → 400; přejmenování a smazání se promítne do dětí i scén', async () => {
+    const root = await storage.createLocation(G, { title: 'Praha', state: 'Hlavní město.', parentLocation: 'Neexistuje' })
+    expect(root).toMatchObject({ title: 'Praha', parentLocation: null, state: 'Hlavní město.', image: null })
+    const child = await storage.createLocation(G, { title: 'Pankrác', parentLocation: 'praha' })
+    expect(child.parentLocation).toBe('Praha')
+    expect(child.state).toBe('')
+    await expect(storage.updateLocation(G, root.id, { title: 'Praha', parentLocation: 'Pankrác' })).rejects.toBeInstanceOf(ValidationError)
+    await expect(storage.updateLocation(G, root.id, { title: 'Praha', parentLocation: 'Praha' })).rejects.toBeInstanceOf(ValidationError)
+    // úprava bez stavu ho nemění
+    expect((await storage.updateLocation(G, root.id, { title: 'Praha' })).state).toBe('Hlavní město.')
+    const scene = await storage.createScene(G, { title: 'Na Pankráci', location: 'pankrác' })
+    expect(scene.location).toBe('Pankrác')
+    await storage.updateLocation(G, child.id, { title: 'Pankrácká pláň', state: 'Pod věží.' })
+    const renamed = (await storage.getGame(G))!
+    expect(renamed.scenes.find(s => s.id === scene.id)?.location).toBe('Pankrácká pláň')
+    expect(renamed.locations.find(l => l.id === child.id)?.state).toBe('Pod věží.')
+    await storage.deleteLocation(G, child.id)
+    expect((await storage.getGame(G))!.scenes.find(s => s.id === scene.id)?.location).toBeNull()
+    await storage.deleteScene(G, scene.id)
+    const sub = await storage.createLocation(G, { title: 'Vyšehrad', parentLocation: 'Praha' })
+    await storage.updateLocation(G, root.id, { title: 'Hlavní Praha' })
+    expect((await storage.listLocations(G)).find(l => l.id === sub.id)?.parentLocation).toBe('Hlavní Praha')
   })
 
-  it('quest: cíle dostanou id a zachovají si ho, prázdné se vypustí; vazby na nitě/lokace', async () => {
-    const loc = await storage.createLocation(G, { title: 'Praha', type: 'city' })
-    expect(loc.status).toBe('known')
-    const thread = await storage.createThread(G, { title: 'Stín', type: 'mystery', locations: ['praha'], scene: 'Jedna' })
-    expect(thread.status).toBe('latent')
-    expect(thread.horizon).toBe('short-term')
-    expect(thread.locations).toEqual(['Praha'])
-    expect(thread.scene).toBe('Jedna')
-    const q = await storage.createQuest(G, { title: 'Najít', type: 'main', objectives: [{ title: 'A' }, { title: '  ' }, { title: 'B', optional: true }], threads: ['Stín'], locations: ['Praha'], rewards: [' zlato ', ''] })
-    expect(q.objectives.map(o => o.title)).toEqual(['A', 'B'])
-    expect(q.objectives[1].optional).toBe(true)
-    expect(q.rewards).toEqual(['zlato'])
-    const idA = q.objectives[0].id
-    const q2 = await storage.updateQuest(G, q.id, { title: 'Najít', type: 'main', objectives: [{ id: idA, title: 'A2', status: 'completed' }] })
-    expect(q2.objectives).toEqual([{ id: idA, title: 'A2', status: 'completed', optional: false }])
-    const lore = await storage.createLore(G, { title: 'Legenda', type: 'legend', quests: ['Najít'], threads: ['Stín'], characters: ['Aria Nox'] })
-    expect(lore.truth).toBe('unknown')
-    expect(lore.quests).toEqual(['Najít'])
-    await storage.deleteThread(G, thread.id)
-    expect((await storage.listLore(G))[0].threads).toEqual([])
-    expect((await storage.listQuests(G))[0].threads).toEqual([])
+  it('stará data (v1): popis → stav místa, tajemství → poznámky, typ a stav → _legacy (migrace 0020 + kinds)', async () => {
+    expect(parseFields('location', { type: 'city', status: 'known', description: 'Popis', secrets: 'Tajné' }, 1)).toEqual({
+      _legacy: { type: 'city', status: 'known', description: 'Popis', secrets: 'Tajné' },
+    })
+    expect(parseFields('location', { _legacy: { type: 'city' } }, 2)).toEqual({ _legacy: { type: 'city' } })
   })
 })
 
@@ -569,7 +559,7 @@ describe('export → import (round trip přes Obsidian vault)', () => {
     expect((await fs.readFile(path.join(dir, 'sounds', 'Úvod.mp3'))).toString()).toBe('kapitola-audio')
     expect(exported?.setup.characters.map(c => c.name)).toEqual(original.setup.characters.map(c => c.name))
     expect(exported?.scenes.map(s => [s.order, s.title, s.characters])).toEqual(original.scenes.map(s => [s.order, s.title, s.characters]))
-    expect(exported?.quests[0].objectives).toEqual(original.quests[0].objectives)
+    expect(exported?.locations.map(l => [l.title, l.parentLocation, l.state])).toEqual(original.locations.map(l => [l.title, l.parentLocation, l.state]))
     expect(exported?.setup.characters[0].image).toMatch(/^portraits\//)
     expect((await v1.getSceneEntries(G, exported!.scenes[0].id))?.map(e => e.text)).toEqual((await storage.getSceneEntries(G, original.scenes[0].id))?.map(e => e.text))
 
@@ -583,8 +573,7 @@ describe('export → import (round trip přes Obsidian vault)', () => {
     expect(reimported.setup.characters.map(c => c.name)).toEqual(original.setup.characters.map(c => c.name))
     expect(reimported.setup.characters[0].image).toMatch(/^assets\//)
     expect(reimported.scenes.map(s => [s.order, s.title, s.characters])).toEqual(original.scenes.map(s => [s.order, s.title, s.characters]))
-    expect(reimported.quests[0].objectives).toEqual(original.quests[0].objectives)
-    expect(reimported.lore[0].quests).toEqual(['Najít'])
+    expect(reimported.locations.map(l => [l.title, l.parentLocation, l.state])).toEqual(original.locations.map(l => [l.title, l.parentLocation, l.state]))
     expect((await storage.listSessions(G)).length).toBe(1)
     expect((await storage.getSceneEntries(G, reimported.scenes[0].id))?.length).toBe(4)
   })

@@ -13,7 +13,7 @@ const material = (withContext: boolean, withMemory: boolean): GenerationMaterial
   ({
     detail: {
       setup: { characters: [klara, josef], narratorName: 'Vypravěč', rules: 'Fate Core: hody 4dF.' },
-      locations: [{ title: 'Hřbitov', description: 'Starý hřbitov za vsí.', secrets: 'Pod kaplí je krypta.' }],
+      locations: [{ title: 'Hřbitov', state: 'Starý hřbitov za vsí.' }],
     },
     scene: {
       title: 'Noc na hřbitově',
@@ -51,7 +51,7 @@ const messages = (patch: Partial<TurnPromptInput> = {}, settings: Partial<TurnSe
 }
 
 describe('sestavení zpráv', () => {
-  it('obsahuje zadání, kontext, paměť, postavy a průběh v daném pořadí; tajemství lokace ne', () => {
+  it('obsahuje zadání, kontext, paměť, postavy a průběh v daném pořadí', () => {
     const { system, user } = messages()
     expect(system).toBe('SYSTÉM TAHU')
     const order = [
@@ -60,7 +60,7 @@ describe('sestavení zpráv', () => {
       '## Vypravěč\nŘádky vypravěče uvozuj přesně jménem: `Vypravěč:`',
       '## Postavy hráče (za ty NIKDY nemluv)\n- **Klára (Klára Nová)**\n  Mladá kněžka.',
       '## Postavy hrané AI (za ty mluvíš a jednáš ty)\n- **Hrobník (Hrobník Josef)**\n  Shrbený stařec.',
-      '## Scéna: Noc na hřbitově\nLokace: Hřbitov – Starý hřbitov za vsí.\nPostavy hledají ztracený hrob.',
+      '## Scéna: Noc na hřbitově\nMísto: Hřbitov – Starý hřbitov za vsí.\nPostavy hledají ztracený hrob.',
       'Hrdinové utekli z vesnice.',
       '## Co ví jen vypravěč',
       '## Dosavadní průběh scény',
@@ -70,7 +70,6 @@ describe('sestavení zpráv', () => {
     expect(positions.every(p => p >= 0)).toBe(true)
     expect([...positions].sort((a, b) => a - b)).toEqual(positions)
     expect(user).toContain('Je tu někdo?')
-    expect(user).not.toContain('Pod kaplí je krypta.')
     expect(user).not.toContain('Mluv temně a úsporně.')
     expect(user).not.toContain('## Pokyn hráče')
   })

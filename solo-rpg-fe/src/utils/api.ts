@@ -40,16 +40,8 @@ import type {
   SceneImportResponse,
   RulesPromptResponse,
   StoryEntry,
-  StoryThread,
-  ThreadInput,
-  Faction,
-  FactionInput,
-  Quest,
-  QuestInput,
   StoryLocation,
   LocationInput,
-  LoreEntry,
-  LoreInput,
   GameSession,
   GameSessionInput,
   SessionDraft,
@@ -388,34 +380,7 @@ export const generateImagePrompt = (game: string, sceneId: string, body: ImagePr
 /** Sekce o kostkách a pravidlech přesně tak, jak ji dostává AI (`prompts/rules-prompt.md` + pravidla hry) – pro textový export */
 export const getRulesPrompt = (game: string) => request<RulesPromptResponse>('GET', `${gamePath(game)}/rules-prompt`)
 
-// ---------- dějové nitě (threads) ----------
-
-export const listThreads = (game: string) => request<StoryThread[]>('GET', `${gamePath(game)}/threads`)
-export const createThread = (game: string, input: ThreadInput) => request<StoryThread>('POST', `${gamePath(game)}/threads`, input)
-export const updateThread = (game: string, threadId: string, input: ThreadInput) =>
-  request<StoryThread>('PUT', `${gamePath(game)}/threads/${encodeURIComponent(threadId)}`, input)
-export const deleteThread = (game: string, threadId: string) =>
-  request<void>('DELETE', `${gamePath(game)}/threads/${encodeURIComponent(threadId)}`)
-
-// ---------- frakce (factions) ----------
-
-export const listFactions = (game: string) => request<Faction[]>('GET', `${gamePath(game)}/factions`)
-export const createFaction = (game: string, input: FactionInput) => request<Faction>('POST', `${gamePath(game)}/factions`, input)
-export const updateFaction = (game: string, factionId: string, input: FactionInput) =>
-  request<Faction>('PUT', `${gamePath(game)}/factions/${encodeURIComponent(factionId)}`, input)
-export const deleteFaction = (game: string, factionId: string) =>
-  request<void>('DELETE', `${gamePath(game)}/factions/${encodeURIComponent(factionId)}`)
-
-// ---------- questy (quests) ----------
-
-export const listQuests = (game: string) => request<Quest[]>('GET', `${gamePath(game)}/quests`)
-export const createQuest = (game: string, input: QuestInput) => request<Quest>('POST', `${gamePath(game)}/quests`, input)
-export const updateQuest = (game: string, questId: string, input: QuestInput) =>
-  request<Quest>('PUT', `${gamePath(game)}/quests/${encodeURIComponent(questId)}`, input)
-export const deleteQuest = (game: string, questId: string) =>
-  request<void>('DELETE', `${gamePath(game)}/quests/${encodeURIComponent(questId)}`)
-
-// ---------- lokace (locations) ----------
+// ---------- místa (locations) ----------
 
 export const listLocations = (game: string) => request<StoryLocation[]>('GET', `${gamePath(game)}/locations`)
 export const createLocation = (game: string, input: LocationInput) => request<StoryLocation>('POST', `${gamePath(game)}/locations`, input)
@@ -423,15 +388,6 @@ export const updateLocation = (game: string, locationId: string, input: Location
   request<StoryLocation>('PUT', `${gamePath(game)}/locations/${encodeURIComponent(locationId)}`, input)
 export const deleteLocation = (game: string, locationId: string) =>
   request<void>('DELETE', `${gamePath(game)}/locations/${encodeURIComponent(locationId)}`)
-
-// ---------- lore ----------
-
-export const listLore = (game: string) => request<LoreEntry[]>('GET', `${gamePath(game)}/lore`)
-export const createLore = (game: string, input: LoreInput) => request<LoreEntry>('POST', `${gamePath(game)}/lore`, input)
-export const updateLore = (game: string, loreId: string, input: LoreInput) =>
-  request<LoreEntry>('PUT', `${gamePath(game)}/lore/${encodeURIComponent(loreId)}`, input)
-export const deleteLore = (game: string, loreId: string) =>
-  request<void>('DELETE', `${gamePath(game)}/lore/${encodeURIComponent(loreId)}`)
 
 // ---------- poznámkové listy ----------
 

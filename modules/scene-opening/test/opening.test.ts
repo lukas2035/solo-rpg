@@ -88,7 +88,7 @@ const material = (mode: 'play' | 'prose', withContext: boolean): GenerationMater
   ({
     detail: {
       setup: { characters },
-      locations: [{ title: 'Hřbitov', description: 'Starý hřbitov za vsí.', secrets: 'Pod kaplí je krypta.' }],
+      locations: [{ title: 'Hřbitov', state: 'Starý hřbitov za vsí.' }],
     },
     scene: {
       title: 'Noc na hřbitově',
@@ -118,7 +118,6 @@ describe('sestavení zpráv', () => {
     const messages = buildOpeningMessages(material(mode, withContext), { length: 'medium', secret: mode === 'play', sceneText: null, prompts })
     expect(messages).toMatchSnapshot()
     const user = messages[1].content
-    expect(user).not.toContain('Pod kaplí je krypta.')
     expect(user.includes('## Kontext')).toBe(withContext)
     expect(messages[0].content.includes(prompts.secret)).toBe(mode === 'play')
   })

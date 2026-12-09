@@ -1,10 +1,5 @@
-import type { Character, Faction, GameSettings, LoreEntry, Narrator, Note, ProseDoc, Quest, SceneMeta, StoryEntry, StoryLocation, StoryThread } from '@solo-rpg/shared'
-import { campaignNarratorName, locationPath, proseDocToMarkdown, questProgress } from '@solo-rpg/shared'
-import { THREAD_CERTAINTY_LABELS, THREAD_HORIZON_LABELS, THREAD_STATUS_LABELS, THREAD_TYPE_LABELS } from './threads'
-import { FACTION_STANCE_LABELS, FACTION_STATUS_LABELS, FACTION_TYPE_LABELS } from './factions'
-import { OBJECTIVE_STATUS_LABELS, QUEST_STATUS_LABELS, QUEST_TYPE_LABELS } from './quests'
-import { LOCATION_STATUS_LABELS, LOCATION_TYPE_LABELS } from './locations'
-import { LORE_KNOWLEDGE_LABELS, LORE_TRUTH_LABELS, LORE_TYPE_LABELS } from './lore'
+import type { Character, GameSettings, Narrator, Note, ProseDoc, SceneMeta, StoryEntry, StoryLocation } from '@solo-rpg/shared'
+import { campaignNarratorName, locationPath, proseDocToMarkdown } from '@solo-rpg/shared'
 
 /**
  * Export celé hry do jednoho čistě textového Markdown souboru – kontext pro externí AI chat (ChatGPT, Gemini…)
@@ -33,11 +28,7 @@ export interface GameExportData {
   entriesByScene: Record<string, StoryEntry[]>
   /** Dokumenty scén v režimu prózy podle id scény (null = scéna zatím nemá text); hrané scény tu nejsou */
   proseByScene?: Record<string, ProseDoc | null>
-  threads: StoryThread[]
-  factions: Faction[]
-  quests: Quest[]
   locations: StoryLocation[]
-  lore: LoreEntry[]
   /**
    * Poznámkové listy k přiložení: připnuté k exportovaným scénám; když některá exportovaná scéna nemá
    * připnutý žádný list, přikládají se všechny listy hry. `doc` = null → list zatím nemá obsah.
@@ -113,7 +104,7 @@ function entryLine(entry: StoryEntry, characters: readonly Character[], narrator
 }
 
 /**
- * Obsah scény pro export: lokace a postavy, popis, shrnutí a přepis replik (hraná scéna) nebo text (próza).
+ * Obsah scény pro export: místo a postavy, popis, shrnutí a přepis replik (hraná scéna) nebo text (próza).
  * `entries` / `prose` = načtený obsah scény (u prózy se `entries` nepoužívá a naopak).
  */
 export function sceneBodyMarkdown(
@@ -133,7 +124,7 @@ export function sceneBodyMarkdown(
         return lines.length ? `**Přepis**\n\n${lines.join('\n\n')}` : '_Scéna zatím nemá žádné záznamy._'
       })()
   return section([
-    fields(field('Lokace', scene.location), field('Postavy ve scéně', list(scene.characters))),
+    fields(field('Místo', scene.location), field('Postavy ve scéně', list(scene.characters))),
     block(null, scene.description),
     block('Shrnutí scény', scene.summary),
     body,
@@ -141,7 +132,7 @@ export function sceneBodyMarkdown(
 }
 
 export function buildGameMarkdown(data: GameExportData): string {
-  const { gameName, settings, rulesPrompt, characters, narrator, scenes, selectedSceneIds, entriesByScene, proseByScene = {}, threads, factions, quests, locations, lore, notes = [], notesIncludeAll = false } = data
+  const { gameName, settings, rulesPrompt, characters, narrator, scenes, selectedSceneIds, entriesByScene, proseByScene = {}, locations, notes = [], notesIncludeAll = false } = data
   const out: string[] = []
   const narratorName = campaignNarratorName(settings.narratorName)
   const h = (level: number, title: string) => out.push(`${'#'.repeat(level)} ${toPlainMarkdown(title)}`)
@@ -156,11 +147,11 @@ export function buildGameMarkdown(data: GameExportData): string {
   h(1, gameName)
   out.push(
     isSelection
-      ? 'Textový export sólové RPG hry (postavy, svět, dějové nitě, questy) s **výběrem scén**: obsahuje jen scény, ' +
+      ? 'Textový export sólové RPG hry (postavy, místa) s **výběrem scén**: obsahuje jen scény, ' +
           'které hráč označil jako důležité pro vytvoření kontextu k aktuálnímu řešenému tématu. Ostatní scény kampaně jsou ' +
           'v závěru vyjmenovány pouze názvem a jejich obsah v tomto souboru není. ' +
           'Slouží jako kontext o hře – obsahuje i tajemství a skutečnou pravdu kampaně, které postavy nemusí znát.'
-      : 'Kompletní textový export sólové RPG hry (postavy, svět, dějové nitě, questy a přepis všech scén). ' +
+      : 'Kompletní textový export sólové RPG hry (postavy, místa a přepis všech scén). ' +
           'Slouží jako kontext o hře – obsahuje i tajemství a skutečnou pravdu kampaně, které postavy nemusí znát.'
   )
 
@@ -196,135 +187,17 @@ export function buildGameMarkdown(data: GameExportData): string {
     out.push(toPlainMarkdown(c.notes) || '_Bez poznámek._')
   }
 
-  // ---------- lokace ----------
+  // ---------- místa ----------
   if (locations.length) {
-    h(2, 'Lokace')
+    h(2, 'Místa')
     const sorted = [...locations].sort((a, b) => locationPath(a, locations).length - locationPath(b, locations).length || a.title.localeCompare(b.title, 'cs'))
     for (const l of sorted) {
       h(3, l.title)
       const path = locationPath(l, locations)
       out.push(
         section([
-          fields(
-            field('Typ', LOCATION_TYPE_LABELS[l.type]),
-            field('Stav', LOCATION_STATUS_LABELS[l.status]),
-            field('Zařazení', path.length > 1 ? path.map(p => p.title).join(' › ') : null)
-          ),
-          block(null, l.description),
-          block('Tajemství místa', l.secrets),
-        ])
-      )
-    }
-  }
-
-  // ---------- frakce ----------
-  if (factions.length) {
-    h(2, 'Frakce')
-    for (const f of factions) {
-      h(3, f.title)
-      out.push(
-        section([
-          fields(
-            field('Typ', FACTION_TYPE_LABELS[f.type]),
-            field('Stav', FACTION_STATUS_LABELS[f.status]),
-            field('Postoj k postavám', FACTION_STANCE_LABELS[f.stance]),
-            field('Vůdce', f.leader),
-            field('Nadřazená frakce', f.parentFaction),
-            field('Důležité postavy', list(f.characters)),
-            field('Lokace', list(f.locations)),
-            field('Cíle', f.goals.length ? f.goals.map(toPlainMarkdown).join('; ') : null),
-            field(
-              'Vztahy',
-              f.relations.length
-                ? f.relations.map(r => `${toPlainMarkdown(r.faction)} – ${FACTION_STANCE_LABELS[r.stance]}${r.note ? ` (${toPlainMarkdown(r.note)})` : ''}`).join('; ')
-                : null
-            )
-          ),
-          block(null, f.description),
-          block('Tajemství', f.secrets),
-        ])
-      )
-    }
-  }
-
-  // ---------- questy ----------
-  if (quests.length) {
-    h(2, 'Questy')
-    for (const q of quests) {
-      h(3, q.title)
-      const progress = questProgress(q.objectives)
-      const objectives = q.objectives.length
-        ? q.objectives
-            .map(o => `- [${o.status === 'completed' ? 'x' : ' '}] ${toPlainMarkdown(o.title)} (${OBJECTIVE_STATUS_LABELS[o.status]}${o.optional ? ', volitelný' : ''})`)
-            .join('\n')
-        : null
-      out.push(
-        section([
-          fields(
-            field('Typ', QUEST_TYPE_LABELS[q.type]),
-            field('Stav', QUEST_STATUS_LABELS[q.status]),
-            field('Postup', progress.total ? `${progress.done}/${progress.total}` : null),
-            field('Zadavatel', q.questGiver),
-            field('Nadřazený quest', q.parentQuest),
-            field('Postavy', list(q.characters)),
-            field('Frakce', list(q.factions)),
-            field('Lokace', list(q.locations)),
-            field('Dějové nitě', list(q.threads)),
-            field('Odměny', q.rewards.length ? q.rewards.map(toPlainMarkdown).join('; ') : null)
-          ),
-          block(null, q.description),
-          objectives ? `**Dílčí cíle**\n\n${objectives}` : null,
-          block('Výsledek', q.outcome),
-          block('Poznámky', q.notes),
-        ])
-      )
-    }
-  }
-
-  // ---------- dějové nitě ----------
-  if (threads.length) {
-    h(2, 'Dějové nitě')
-    for (const t of threads) {
-      h(3, t.title)
-      out.push(
-        section([
-          fields(
-            field('Typ', THREAD_TYPE_LABELS[t.type]),
-            field('Stav', THREAD_STATUS_LABELS[t.status]),
-            field('Horizont', THREAD_HORIZON_LABELS[t.horizon]),
-            field('Jistota', THREAD_CERTAINTY_LABELS[t.certainty]),
-            field('Kdy vyhodnotit', t.revealCondition),
-            field('Hodiny', t.clock ? `${t.clock.current}/${t.clock.max}` : null),
-            field('Vznikla ve scéně', t.scene),
-            field('Postavy', list(t.characters)),
-            field('Frakce', list(t.factions)),
-            field('Lokace', list(t.locations))
-          ),
-          block(null, t.description),
-        ])
-      )
-    }
-  }
-
-  // ---------- lore ----------
-  if (lore.length) {
-    h(2, 'Lore – encyklopedie světa')
-    for (const l of lore) {
-      h(3, l.title)
-      out.push(
-        section([
-          fields(
-            field('Typ', LORE_TYPE_LABELS[l.type]),
-            field('Pravdivost', LORE_TRUTH_LABELS[l.truth]),
-            field('Znalost postav', LORE_KNOWLEDGE_LABELS[l.knowledge]),
-            field('Postavy', list(l.characters)),
-            field('Lokace', list(l.locations)),
-            field('Frakce', list(l.factions)),
-            field('Questy', list(l.quests)),
-            field('Dějové nitě', list(l.threads))
-          ),
-          block(null, l.content),
-          block('Skutečná pravda', l.secrets),
+          fields(field('Zařazení', path.length > 1 ? path.map(p => p.title).join(' › ') : null)),
+          block(null, l.state),
         ])
       )
     }

@@ -1,16 +1,12 @@
 /** Klientská část kontraktu modulů (docs/ARCHITECTURE_MODULES.md §8) */
 import type {
   EntityKind,
-  Faction,
   GameSetup,
   ImageRef,
-  LoreEntry,
   ProseDoc,
-  Quest,
   SceneMeta,
   StoryEntry,
   StoryLocation,
-  StoryThread,
 } from '@solo-rpg/shared'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import type { ModuleManifest } from './index.js'
@@ -134,14 +130,10 @@ export const defineClientModule = (module: ClientModule) => module
 
 export interface CampaignSnapshot {
   gameName: string
-  /** Postavy, vypravěči, nastavení, modules */
+  /** Postavy, vypravěč kampaně, nastavení, modules */
   setup: GameSetup
   scenes: SceneMeta[]
-  threads: StoryThread[]
-  quests: Quest[]
-  factions: Faction[]
   locations: StoryLocation[]
-  lore: LoreEntry[]
   currentScene: SceneMeta | null
   /** Repliky aktuální hrané scény */
   currentEntries: StoryEntry[]

@@ -141,6 +141,13 @@
       "when": 1796854891355,
       "tag": "0019_single_narrator",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796855377788,
+      "tag": "0020_remove_old_entities",
+      "breakpoints": true
     }
   ]
 }

@@ -112,7 +112,7 @@ beforeEach(async () => {
   // Jediný vypravěč kampaně vzniká s ní; jméno se mění v nastavení kampaně
   const { setup } = (await storage.getGame(G))!
   await storage.saveSetup(G, { ...setup, narratorName: 'Morrigan' })
-  await storage.createLocation(G, { title: 'Hřbitov', type: 'landmark', description: 'Starý hřbitov za vsí.', secrets: 'Pod kaplí je krypta.' })
+  await storage.createLocation(G, { title: 'Hřbitov', state: 'Starý hřbitov za vsí.' })
   play = await storage.createScene(G, {
     title: 'Noc na hřbitově',
     mode: 'play',
@@ -180,7 +180,6 @@ describe('tah vypravěče', () => {
     expect(user).toContain('Podívám se za roh.')
     expect(user).not.toContain('## Pokyny vypravěče')
     expect(user).toContain('## Postavy hrané AI (za ty mluvíš a jednáš ty)\n- **Hrobník (Josef Hrobník)**')
-    expect(user).not.toContain('Pod kaplí je krypta.')
   })
 
   it('nastavení modulu: pravidla, délka a doplněk promptu', async () => {

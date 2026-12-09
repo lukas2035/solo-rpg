@@ -110,7 +110,7 @@ beforeEach(async () => {
   await host.update(G, MODULE_ID, { enabled: true })
   const klara = await storage.createCharacter(G, { firstName: 'Klára', lastName: 'Nová', nickname: 'Klára', notes: 'Mladá kněžka.' })
   const josef = await storage.createCharacter(G, { firstName: 'Josef', lastName: 'Hrobník', nickname: 'Hrobník' })
-  await storage.createLocation(G, { title: 'Hřbitov', type: 'landmark', description: 'Starý hřbitov za vsí.', secrets: 'Pod kaplí je krypta.' })
+  await storage.createLocation(G, { title: 'Hřbitov', state: 'Starý hřbitov za vsí.' })
   play = await storage.createScene(G, {
     title: 'Noc na hřbitově',
     mode: 'play',
@@ -135,7 +135,7 @@ afterAll(async () => {
 })
 
 describe('generování úvodu', () => {
-  it('hraná scéna: zprávy obsahují zadání, scénu, postavy a kontext; tajemství lokace ne', async () => {
+  it('hraná scéna: zprávy obsahují zadání, scénu, postavy, kontext a stav místa', async () => {
     mockAi(OPENING_WITH_SECRET)
     await host.update(G, 'ctx-a', { enabled: true })
     await storage.saveGameAi(G, { ...defaultGameAiConfig(), contextBuilder: 'ctx-a' })
@@ -149,7 +149,6 @@ describe('generování úvodu', () => {
     expect(user.content).toContain('Starý hřbitov za vsí.')
     expect(user.content).toContain('## Postavy hráče')
     expect(user.content).toContain('## Další postavy ve scéně')
-    expect(user.content).not.toContain('Pod kaplí je krypta.')
     expect(user.content).not.toContain('Dosavadní text scény')
   })
 

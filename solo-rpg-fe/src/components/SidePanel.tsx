@@ -1,23 +1,19 @@
-export type SidePanelTab = 'threads' | 'factions' | 'quests' | 'locations' | 'lore'
+export type SidePanelTab = 'locations'
 
 interface SidePanelProps {
   tab: SidePanelTab
   onTabChange: (tab: SidePanelTab) => void
-  /** Odznaky na záložkách (otevřené nitě, aktivní frakce, aktivní questy, počet lokací / záznamů) */
+  /** Odznaky na záložkách (počet míst) */
   counts: Record<SidePanelTab, number>
   onClose: () => void
   children: React.ReactNode
 }
 
 const TABS: { id: SidePanelTab; icon: string; label: string }[] = [
-  { id: 'threads', icon: '🧵', label: 'Dějové nitě' },
-  { id: 'factions', icon: '🏴', label: 'Frakce' },
-  { id: 'quests', icon: '📜', label: 'Questy' },
-  { id: 'locations', icon: '📍', label: 'Lokace' },
-  { id: 'lore', icon: '📖', label: 'Lore' },
+  { id: 'locations', icon: '📍', label: 'Místa' },
 ]
 
-/** Postranní panel kampaně vpravo od příběhu – záložky Dějové nitě | Frakce | Questy | Lokace | Lore (zalamují se do více řádků) */
+/** Postranní panel kampaně vpravo od příběhu – záložky (zatím jen Místa; zalamují se do více řádků) */
 export default function SidePanel({ tab, onTabChange, counts, onClose, children }: SidePanelProps) {
   return (
     <aside className="w-[440px] max-w-full flex-shrink-0 h-full flex flex-col bg-[#0c0c0c]/95 border-l-2 border-[var(--accent)]/40 text-[var(--text)]">

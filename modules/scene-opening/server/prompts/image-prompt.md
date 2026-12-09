@@ -6,7 +6,7 @@ Jsi specialista na psaní promptů pro Midjourney. Dostaneš úvodní text scén
 ## Podklady
 
 - **Úvod scény** – hlavní a rozhodující podklad. Obrázek zachycuje to, co úvod popisuje; nic mu neodporuj.
-- **Scéna** – název a lokace; pomůže určit prostředí.
+- **Scéna** – název a místo; pomůže určit prostředí.
 - **Zadání kampaně a zadání scény** (jsou‑li přiložené) – jen pro představu o světě, době a atmosféře. Vytáhni
   z nich jen to, co má vizuální dopad (doba, styl světa, nálada); pokyny k psaní textu ignoruj.
 

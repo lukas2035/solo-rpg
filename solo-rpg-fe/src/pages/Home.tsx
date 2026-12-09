@@ -143,7 +143,7 @@ export default function Home() {
           Solo RPG Editor
         </h1>
         <p className="text-lg text-[var(--text)] mb-8 max-w-md">
-          Napište si svůj vlastní fantasy příběh. Vytvářejte postavy, lokace a interaktivní dialog.
+          Napište si svůj vlastní fantasy příběh. Vytvářejte postavy, místa a interaktivní dialog.
         </p>
 
         <div className="flex flex-col gap-4 mb-12 w-72">

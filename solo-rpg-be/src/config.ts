@@ -50,7 +50,7 @@ export interface Config {
     /** Limit délky odpovědi modelu (tokeny) */
     maxTokens: number
     temperature: number
-    /** Rozpočet tokenů pro kontext kampaně v promptu (nitě, questy, frakce, lokace, lore, shrnutí scén) – AI_CONTEXT_TOKENS */
+    /** Rozpočet tokenů pro kontext kampaně v promptu (místa, shrnutí scén) – AI_CONTEXT_TOKENS */
     contextTokens: number
     /** Rozpočet tokenů pro přepis scény v promptu (ořezává se od nejstarších záznamů) – AI_TRANSCRIPT_TOKENS */
     transcriptTokens: number

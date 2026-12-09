@@ -33,8 +33,8 @@ Systémové prompty jsou v `server/prompts/` a čtou se při každém běhu (úp
 - `table.md` – tabulka; model vrací JSON pole řetězců;
 - `interpret.md` – výklad hodu (replika vypravěče, nemluví za hráčovy postavy, neprozradí víc, než postavy poznají).
 
-Zpráva pro AI obsahuje zadání kampaně, zadání scény, kontext (builder), skrytou paměť, scénu (lokace s popisem bez
-tajemství, popis, postavy hráče a ostatní), konec přepisu scény a otázku (tabulka) nebo výsledek hodu (výklad).
+Zpráva pro AI obsahuje zadání kampaně, zadání scény, kontext (builder), skrytou paměť, scénu (místo se stavem,
+popis, postavy hráče a ostatní), konec přepisu scény a otázku (tabulka) nebo výsledek hodu (výklad).
 **Viditelná tabulka se tvoří bez skryté paměti** – její řádky vidí hráč.
 
 ## Rozšiřující body

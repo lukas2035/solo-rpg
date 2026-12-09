@@ -20,9 +20,6 @@ import {
   proseAppearanceFromLegacy,
   type Character,
   type CharacterInput,
-  type Faction,
-  type FactionInput,
-  type FactionRelation,
   type GameDetail,
   type GameMeta,
   type GameSession,
@@ -34,8 +31,6 @@ import {
   type GameSettings,
   type GameSetup,
   type LocationInput,
-  type LoreEntry,
-  type LoreInput,
   type Narrator,
   type NarratorInput,
   type Note,
@@ -43,31 +38,10 @@ import {
   type ProseDoc,
   type ProseImage,
   type ProseSound,
-  type Quest,
-  type QuestInput,
-  type QuestObjective,
   type SceneInput,
   type SceneMeta,
   type StoryEntry,
   type StoryLocation,
-  type StoryThread,
-  type ThreadClock,
-  type ThreadInput,
-  FactionStanceSchema,
-  FactionStatusSchema,
-  FactionTypeSchema,
-  LocationStatusSchema,
-  LocationTypeSchema,
-  LoreKnowledgeSchema,
-  LoreTruthSchema,
-  LoreTypeSchema,
-  ObjectiveStatusSchema,
-  QuestStatusSchema,
-  QuestTypeSchema,
-  ThreadCertaintySchema,
-  ThreadHorizonSchema,
-  ThreadStatusSchema,
-  ThreadTypeSchema,
 } from '@solo-rpg/shared'
 import {
   ConflictError,
@@ -105,16 +79,9 @@ const NARRATOR_DIR = 'narrators'
 const NARRATOR_PORTRAIT_DIR = `${PORTRAIT_DIR}/narrators`
 const BACKGROUND_DIR = 'backgrounds'
 const SCENE_DIR = 'scenes'
-const THREAD_DIR = 'threads'
-const FACTION_DIR = 'factions'
-/** Emblémy frakcí odděleně od portrétů postav */
-const FACTION_EMBLEM_DIR = `${PORTRAIT_DIR}/factions`
-const QUEST_DIR = 'quests'
 const LOCATION_DIR = 'locations'
 /** Obrázky lokací odděleně od portrétů postav */
 const LOCATION_IMAGE_DIR = `${PORTRAIT_DIR}/locations`
-const LORE_DIR = 'lore'
-/** Poznámkové listy hráče (volný text v editoru prózy, uložené jako markdown) */
 const NOTE_DIR = 'notes'
 /** Obrázky v textu prózy a textury pod ní */
 const ILLUSTRATION_DIR = 'illustrations'
@@ -125,14 +92,11 @@ const SOUND_DIR = 'sounds'
 const ENTRIES_MARKER = /<!--\s*entries\s*-->/
 /** Odděluje popis scény (před) od jejího shrnutí děje (za); leží před `<!-- entries -->` */
 const SUMMARY_MARKER = /<!--\s*summary\s*-->/
-/** Odděluje veřejný popis frakce (před) od jejích tajemství (za) */
+/** Ve starších souborech míst odděluje popis (před) od tajemství (za) */
 const SECRETS_MARKER = /<!--\s*secrets\s*-->/
 /** Odděluje popis vypravěče (před) od jeho doplňkového AI promptu (za) */
 const AI_PROMPT_MARKER = /<!--\s*ai-prompt\s*-->/
 /** Tělo questu: popis, pak `<!-- outcome -->` výsledek, pak `<!-- notes -->` poznámky (značky chybí, když je sekce prázdná) */
-const OUTCOME_MARKER = /<!--\s*outcome\s*-->/
-const NOTES_MARKER = /<!--\s*notes\s*-->/
-/** Tělo `game.md`: volné poznámky hráče (aplikace je nemění), za značkou popis herních pravidel pod příběhem */
 const RULES_MARKER = /<!--\s*rules\s*-->/
 
 type Frontmatter = Record<string, unknown>
@@ -165,34 +129,10 @@ interface SceneFile {
   meta: SceneMeta
 }
 
-interface ThreadFile {
-  fileName: string
-  data: Frontmatter
-  thread: StoryThread
-}
-
-interface FactionFile {
-  fileName: string
-  data: Frontmatter
-  faction: Faction
-}
-
-interface QuestFile {
-  fileName: string
-  data: Frontmatter
-  quest: Quest
-}
-
 interface LocationFile {
   fileName: string
   data: Frontmatter
   location: StoryLocation
-}
-
-interface LoreFile {
-  fileName: string
-  data: Frontmatter
-  lore: LoreEntry
 }
 
 interface NoteFile {
@@ -263,8 +203,8 @@ function joinSceneBody(description: string, summary: string, entriesMd: string):
   return `${head}<!-- entries -->\n${entriesMd}`
 }
 
-/** Tělo frakce / lokace / lore = veřejný popis + volitelně `<!-- secrets -->` + tajemství */
-function splitFactionBody(body: string): { description: string; secrets: string } {
+/** Tělo místa ze staršího vaultu = popis (dnes stav místa) + volitelně `<!-- secrets -->` + tajemství */
+function splitLocationBody(body: string): { description: string; secrets: string } {
   return splitByMarker(body, SECRETS_MARKER, 'secrets')
 }
 
@@ -286,57 +226,6 @@ function splitByMarker<K extends string>(body: string, marker: RegExp, key: K): 
   const clean = (s: string) => s.replace(/^\n+/, '').trimEnd()
   if (!match || match.index === undefined) return { description: clean(body), [key]: '' } as { description: string } & Record<K, string>
   return { description: clean(body.slice(0, match.index)), [key]: clean(body.slice(match.index + match[0].length)) } as { description: string } & Record<K, string>
-}
-
-/** Tělo questu = popis + volitelně `<!-- outcome -->` výsledek + volitelně `<!-- notes -->` poznámky (v tomto pořadí) */
-function splitQuestBody(body: string): { description: string; outcome: string; notes: string } {
-  const clean = (s: string) => s.replace(/^\n+/, '').trimEnd()
-  let rest = body
-  let notes = ''
-  const notesMatch = rest.match(NOTES_MARKER)
-  if (notesMatch && notesMatch.index !== undefined) {
-    notes = clean(rest.slice(notesMatch.index + notesMatch[0].length))
-    rest = rest.slice(0, notesMatch.index)
-  }
-  let outcome = ''
-  const outcomeMatch = rest.match(OUTCOME_MARKER)
-  if (outcomeMatch && outcomeMatch.index !== undefined) {
-    outcome = clean(rest.slice(outcomeMatch.index + outcomeMatch[0].length))
-    rest = rest.slice(0, outcomeMatch.index)
-  }
-  return { description: clean(rest), outcome, notes }
-}
-
-/** Frontmatter `objectives` questu: `{ id?, title, status?, optional? }`; chybějící id (ruční zápis v Obsidianu) se doplní */
-function parseObjectives(value: unknown): QuestObjective[] {
-  if (!Array.isArray(value)) return []
-  const objectives: QuestObjective[] = []
-  value.forEach((item, index) => {
-    // Prostý řetězec v seznamu = název nesplněného cíle
-    const rec: Record<string, unknown> = typeof item === 'string' ? { title: item } : typeof item === 'object' && item !== null ? (item as Record<string, unknown>) : {}
-    const title = stringOrNull(rec.title)
-    if (!title) return
-    const status = ObjectiveStatusSchema.safeParse(rec.status)
-    let id = stringOrNull(rec.id) ?? `objective-${index + 1}`
-    while (objectives.some(o => o.id === id)) id = `${id}-x`
-    objectives.push({ id, title, status: status.success ? status.data : 'pending', optional: rec.optional === true })
-  })
-  return objectives
-}
-
-/** Frontmatter `relations` frakce: `{ faction: [[Název]], stance, note? }` */
-function parseFactionRelations(value: unknown): FactionRelation[] {
-  if (!Array.isArray(value)) return []
-  const relations: FactionRelation[] = []
-  for (const item of value) {
-    if (typeof item !== 'object' || item === null) continue
-    const rec = item as Record<string, unknown>
-    const faction = parseLink(rec.faction)
-    if (!faction || relations.some(r => r.faction === faction)) continue
-    const stance = FactionStanceSchema.safeParse(rec.stance)
-    relations.push({ faction, stance: stance.success ? stance.data : 'unknown', note: stringOrNull(rec.note) ?? '' })
-  }
-  return relations
 }
 
 /** Frontmatter `characters` scény: wikilinky `[[Celé jméno|alias]]` nebo prostá jména → celá jména */
@@ -366,19 +255,10 @@ function replaceRef(list: string[], oldName: string, newName: string | null): st
   return list.flatMap(n => (n === oldName ? (newName ? [newName] : []) : [n]))
 }
 
-/** Hodiny nitě z frontmatteru; neplatný tvar = vypnuto */
-function parseClock(value: unknown): ThreadClock | null {
-  if (typeof value !== 'object' || value === null) return null
-  const { current, max } = value as Record<string, unknown>
-  if (typeof max !== 'number' || !Number.isInteger(max) || max < 1) return null
-  const cur = typeof current === 'number' && Number.isInteger(current) ? current : 0
-  return { current: Math.min(Math.max(cur, 0), max), max }
-}
-
 /**
  * Úložiště her ve struktuře čitelné Obsidianem:
  *
- * <vault>/<Hra>/game.md, characters/*.md, narrators/*.md, threads/*.md, factions/*.md, quests/*.md, locations/*.md, lore/*.md, portraits/, backgrounds/, scenes/*.md
+ * <vault>/<Hra>/game.md, characters/*.md, narrators/*.md, locations/*.md, notes/*.md, portraits/, backgrounds/, scenes/*.md
  */
 export class ObsidianVaultProvider implements StorageProvider {
   constructor(private readonly vaultPath: string) {}
@@ -484,7 +364,7 @@ export class ObsidianVaultProvider implements StorageProvider {
 
     const now = toIso(Date.now())
     await ensureDir(dir)
-    await Promise.all([CHARACTER_DIR, NARRATOR_DIR, THREAD_DIR, FACTION_DIR, QUEST_DIR, LOCATION_DIR, LORE_DIR, PORTRAIT_DIR, BACKGROUND_DIR, SCENE_DIR].map(sub => ensureDir(path.join(dir, sub))))
+    await Promise.all([CHARACTER_DIR, NARRATOR_DIR, LOCATION_DIR, PORTRAIT_DIR, BACKGROUND_DIR, SCENE_DIR].map(sub => ensureDir(path.join(dir, sub))))
     await this.writeGameFile(dir, {
       data: {
         name: trimmed,
@@ -513,21 +393,13 @@ export class ObsidianVaultProvider implements StorageProvider {
     const characters = await this.readCharacters(dir)
     const narrators = await this.readNarrators(dir)
     const scenes = await this.listScenes(name)
-    const threads = await this.readThreads(dir)
-    const factions = await this.readFactions(dir)
-    const quests = await this.readQuests(dir)
     const locations = await this.readLocations(dir)
-    const lore = await this.readLore(dir)
     const notes = await this.readNotes(dir)
     return {
       meta: this.metaFromGameFile(name.trim(), file, stat),
       setup: this.setupFromGameFile(file, characters.map(c => c.character), narrators),
       scenes,
-      threads: threads.map(t => t.thread),
-      factions: factions.map(f => f.faction),
-      quests: quests.map(q => q.quest),
       locations: locations.map(l => l.location),
-      lore: lore.map(l => l.lore),
       notes: notes.map(n => n.note),
     }
   }
@@ -735,10 +607,6 @@ export class ObsidianVaultProvider implements StorageProvider {
     if (name !== previous.name || character.nickname !== previous.nickname) {
       await this.renameSpeakerInScenes(dir, previous.name, name, character.nickname)
     }
-    if (name !== previous.name) await this.renameCharacterInThreads(dir, previous.name, name)
-    if (name !== previous.name) await this.renameCharacterInFactions(dir, previous.name, name)
-    if (name !== previous.name) await this.renameCharacterInQuests(dir, previous.name, name)
-    if (name !== previous.name) await this.renameRefInLore(dir, 'characters', previous.name, name)
     await this.touchGame(dir)
     return character
   }
@@ -752,10 +620,6 @@ export class ObsidianVaultProvider implements StorageProvider {
     await removeIfExists(path.join(charDir, current.fileName))
     if (current.character.image) await this.removePortraitIfUnused(dir, current.character.image, existing, characterId)
     await this.removeCharacterFromScenes(dir, current.character.name)
-    await this.renameCharacterInThreads(dir, current.character.name, null)
-    await this.renameCharacterInFactions(dir, current.character.name, null)
-    await this.renameCharacterInQuests(dir, current.character.name, null)
-    await this.renameRefInLore(dir, 'characters', current.character.name, null)
     await this.touchGame(dir)
   }
 
@@ -951,12 +815,6 @@ export class ObsidianVaultProvider implements StorageProvider {
         const base = safeFileName(asset.ownerName ?? '', 'vypravec')
         relPath = `${NARRATOR_PORTRAIT_DIR}/${base}${ext}`
         await this.removeSiblingsWithOtherExt(path.join(dir, NARRATOR_PORTRAIT_DIR), base, ext)
-        break
-      }
-      case 'faction': {
-        const base = safeFileName(asset.ownerName ?? '', 'frakce')
-        relPath = `${FACTION_EMBLEM_DIR}/${base}${ext}`
-        await this.removeSiblingsWithOtherExt(path.join(dir, FACTION_EMBLEM_DIR), base, ext)
         break
       }
       case 'location': {
@@ -1331,10 +1189,7 @@ export class ObsidianVaultProvider implements StorageProvider {
     }
     await this.writeSceneFile(dir, meta, current.entriesBody, current.data)
     await this.markAddedToScene(dir, characters.filter(n => !previous.characters.includes(n)))
-    if (title !== previous.title) {
-      await this.renameSceneInThreads(dir, previous.title, title)
-      await this.renameSceneInSessions(dir, previous.title, title)
-    }
+    if (title !== previous.title) await this.renameSceneInSessions(dir, previous.title, title)
 
     // Přesun na jinou pozici: přeskládat seřazený seznam a přečíslovat (i ostatní scény)
     const updated: SceneFile = { ...current, fileName: this.sceneFileName(meta.order, title), meta }
@@ -1401,764 +1256,23 @@ export class ObsidianVaultProvider implements StorageProvider {
     if (!scene) throw new NotFoundError(`Scéna „${sceneId}“ neexistuje.`)
     await removeIfExists(path.join(dir, SCENE_DIR, scene.fileName))
     if (scene.meta.image) await this.removeSceneImageIfUnused(dir, scene.meta.image, scenes, sceneId)
-    await this.renameSceneInThreads(dir, scene.meta.title, null)
     await this.renameSceneInSessions(dir, scene.meta.title, null)
     // Následující scény posunout, aby číslování zůstalo souvislé
     await this.renumberScenes(dir, scenes.filter(s => s !== scene))
     await this.touchGame(dir)
   }
 
-  // ---------- dějové nitě (threads) ----------
-
-  private threadFromFrontmatter(data: Frontmatter, baseName: string, body: string, stat: { birthtimeMs: number; mtimeMs: number }): StoryThread {
-    const type = ThreadTypeSchema.safeParse(data.type)
-    const status = ThreadStatusSchema.safeParse(data.status)
-    const horizon = ThreadHorizonSchema.safeParse(data.horizon)
-    const certainty = ThreadCertaintySchema.safeParse(data.certainty)
-    return {
-      id: stringOrNull(data.id) ?? baseName,
-      title: stringOrNull(data.title) ?? baseName,
-      // Neznámá hodnota ručně zapsaná v Obsidianu → rozumný výchozí stav, soubor se nepřepisuje, dokud ho uživatel neuloží
-      type: type.success ? type.data : 'complication',
-      status: status.success ? status.data : 'latent',
-      horizon: horizon.success ? horizon.data : 'short-term',
-      certainty: certainty.success ? certainty.data : 'confirmed',
-      revealCondition: stringOrNull(data.revealCondition) ?? '',
-      clock: parseClock(data.clock),
-      characters: parseCharacterLinks(data.characters),
-      scene: parseLink(data.scene),
-      factions: parseCharacterLinks(data.factions),
-      locations: parseCharacterLinks(data.locations),
-      description: body.replace(/^\n+/, '').trimEnd(),
-      createdAt: toTimestamp(data.createdAt, stat.birthtimeMs),
-      updatedAt: toTimestamp(data.updatedAt, stat.mtimeMs),
-    }
-  }
-
-  private async readThreads(dir: string): Promise<ThreadFile[]> {
-    const threadDir = path.join(dir, THREAD_DIR)
-    const files = await listFiles(threadDir, '.md')
-    const threads: ThreadFile[] = []
-    for (const fileName of files) {
-      const raw = await readTextIfExists(path.join(threadDir, fileName))
-      if (raw === null) continue
-      const parsed = matter(raw)
-      const stat = await fs.stat(path.join(threadDir, fileName))
-      const baseName = fileName.replace(/\.md$/i, '')
-      threads.push({ fileName, data: parsed.data as Frontmatter, thread: this.threadFromFrontmatter(parsed.data as Frontmatter, baseName, parsed.content, stat) })
-    }
-    // Nejnověji upravené nahoře
-    return threads.sort((a, b) => b.thread.updatedAt - a.thread.updatedAt || a.thread.title.localeCompare(b.thread.title, 'cs'))
-  }
-
-  private assertThreadTitleFree(existing: ThreadFile[], title: string, exceptId?: string): void {
-    const key = nameKey(title)
-    if (existing.some(t => t.thread.id !== exceptId && nameKey(t.thread.title) === key)) {
-      throw new ConflictError(`Dějová nit „${title}“ už existuje. Zvol jiný název.`)
-    }
-  }
-
-  private async writeThreadFile(dir: string, thread: StoryThread, extra: Frontmatter): Promise<void> {
-    const data: Frontmatter = {
-      ...extra,
-      id: thread.id,
-      title: thread.title,
-      type: thread.type,
-      status: thread.status,
-      horizon: thread.horizon,
-      certainty: thread.certainty,
-      revealCondition: thread.revealCondition || null,
-      clock: thread.clock,
-      characters: toCharacterLinks(thread.characters),
-      scene: thread.scene ? `[[${thread.scene}]]` : null,
-      factions: toCharacterLinks(thread.factions),
-      locations: toCharacterLinks(thread.locations),
-      createdAt: toIso(thread.createdAt),
-      updatedAt: toIso(thread.updatedAt),
-    }
-    const body = thread.description.trim() ? `\n${thread.description.trimEnd()}\n` : ''
-    await writeFileAtomic(path.join(dir, THREAD_DIR, `${safeFileName(thread.title)}.md`), matter.stringify(body, data))
-  }
-
-  /** Název scény nitě: jen existující scéna (kanonický zápis), jinak null */
-  private async normalizeThreadScene(dir: string, title: string | null): Promise<string | null> {
-    if (!title) return null
-    const scenes = await this.readScenes(dir)
-    return scenes.find(s => nameKey(s.meta.title) === nameKey(title))?.meta.title ?? null
-  }
-
-  /** Po přejmenování (newName) / smazání (null) postavy upravit vazby ve všech nitích. */
-  private async renameCharacterInThreads(dir: string, oldName: string, newName: string | null): Promise<void> {
-    for (const file of await this.readThreads(dir)) {
-      if (!file.thread.characters.includes(oldName)) continue
-      const characters = file.thread.characters.flatMap(n => (n === oldName ? (newName ? [newName] : []) : [n]))
-      await this.writeThreadFile(dir, { ...file.thread, characters }, file.data)
-    }
-  }
-
-  /** Po přejmenování (newTitle) / smazání (null) scény upravit vazby ve všech nitích. */
-  private async renameSceneInThreads(dir: string, oldTitle: string, newTitle: string | null): Promise<void> {
-    for (const file of await this.readThreads(dir)) {
-      if (file.thread.scene !== oldTitle) continue
-      await this.writeThreadFile(dir, { ...file.thread, scene: newTitle }, file.data)
-    }
-  }
-
-  /** Názvy frakcí nitě: jen existující frakce (kanonický zápis), bez duplicit */
-  private async normalizeThreadFactions(dir: string, titles: string[]): Promise<string[]> {
-    const factions = await this.readFactions(dir)
-    return this.normalizeFactionRefs(factions, titles)
-  }
-
-  /** Po přejmenování (newTitle) / smazání (null) frakce upravit vazby ve všech nitích. */
-  private async renameFactionInThreads(dir: string, oldTitle: string, newTitle: string | null): Promise<void> {
-    for (const file of await this.readThreads(dir)) {
-      if (!file.thread.factions.includes(oldTitle)) continue
-      const factions = file.thread.factions.flatMap(n => (n === oldTitle ? (newTitle ? [newTitle] : []) : [n]))
-      await this.writeThreadFile(dir, { ...file.thread, factions }, file.data)
-    }
-  }
-
-  /** Po přejmenování (newTitle) / smazání (null) lokace upravit vazby ve všech nitích. */
-  private async renameLocationInThreads(dir: string, oldTitle: string, newTitle: string | null): Promise<void> {
-    for (const file of await this.readThreads(dir)) {
-      if (!file.thread.locations.includes(oldTitle)) continue
-      await this.writeThreadFile(dir, { ...file.thread, locations: replaceRef(file.thread.locations, oldTitle, newTitle) }, file.data)
-    }
-  }
-
-  async listThreads(name: string): Promise<StoryThread[]> {
-    const dir = await this.requireGameDir(name)
-    return (await this.readThreads(dir)).map(t => t.thread)
-  }
-
-  async createThread(gameName: string, input: ThreadInput): Promise<StoryThread> {
-    const dir = await this.requireGameDir(gameName)
-    await ensureDir(path.join(dir, THREAD_DIR))
-    const existing = await this.readThreads(dir)
-    const title = input.title.trim()
-    this.assertThreadTitleFree(existing, title)
-    const now = Date.now()
-    const thread: StoryThread = {
-      id: `thread-${now}`,
-      title,
-      type: input.type,
-      status: input.status ?? 'latent',
-      horizon: input.horizon ?? 'short-term',
-      certainty: input.certainty ?? 'confirmed',
-      revealCondition: input.revealCondition?.trim() ?? '',
-      clock: input.clock ?? null,
-      characters: await this.normalizeSceneCharacters(dir, input.characters ?? []),
-      scene: await this.normalizeThreadScene(dir, input.scene ?? null),
-      factions: await this.normalizeThreadFactions(dir, input.factions ?? []),
-      locations: await this.normalizeLocationRefs(dir, input.locations ?? []),
-      description: input.description ?? '',
-      createdAt: now,
-      updatedAt: now,
-    }
-    await this.writeThreadFile(dir, thread, {})
-    await this.touchGame(dir)
-    return thread
-  }
-
-  async updateThread(gameName: string, threadId: string, input: ThreadInput): Promise<StoryThread> {
-    const dir = await this.requireGameDir(gameName)
-    const existing = await this.readThreads(dir)
-    const current = existing.find(t => t.thread.id === threadId)
-    if (!current) throw new NotFoundError(`Dějová nit „${threadId}“ neexistuje.`)
-    const previous = current.thread
-    const title = input.title.trim()
-    this.assertThreadTitleFree(existing, title, threadId)
-
-    // Název = název souboru; id zůstává
-    if (title !== previous.title) await removeIfExists(path.join(dir, THREAD_DIR, current.fileName))
-
-    const thread: StoryThread = {
-      ...previous,
-      title,
-      type: input.type,
-      status: input.status ?? previous.status,
-      horizon: input.horizon ?? previous.horizon,
-      certainty: input.certainty ?? previous.certainty,
-      revealCondition: input.revealCondition === undefined ? previous.revealCondition : input.revealCondition.trim(),
-      clock: input.clock === undefined ? previous.clock : input.clock,
-      characters: input.characters ? await this.normalizeSceneCharacters(dir, input.characters) : previous.characters,
-      scene: input.scene === undefined ? previous.scene : await this.normalizeThreadScene(dir, input.scene),
-      factions: input.factions ? await this.normalizeThreadFactions(dir, input.factions) : previous.factions,
-      locations: input.locations ? await this.normalizeLocationRefs(dir, input.locations) : previous.locations,
-      description: input.description ?? previous.description,
-      updatedAt: Date.now(),
-    }
-    await this.writeThreadFile(dir, thread, current.data)
-    if (title !== previous.title) await this.renameThreadInQuests(dir, previous.title, title)
-    if (title !== previous.title) await this.renameRefInLore(dir, 'threads', previous.title, title)
-    await this.touchGame(dir)
-    return thread
-  }
-
-  async deleteThread(gameName: string, threadId: string): Promise<void> {
-    const dir = await this.requireGameDir(gameName)
-    const existing = await this.readThreads(dir)
-    const current = existing.find(t => t.thread.id === threadId)
-    if (!current) throw new NotFoundError(`Dějová nit „${threadId}“ neexistuje.`)
-    await removeIfExists(path.join(dir, THREAD_DIR, current.fileName))
-    await this.renameThreadInQuests(dir, current.thread.title, null)
-    await this.renameRefInLore(dir, 'threads', current.thread.title, null)
-    await this.touchGame(dir)
-  }
-
-  // ---------- frakce (factions) ----------
-
-  private factionFromFrontmatter(data: Frontmatter, baseName: string, body: string, stat: { birthtimeMs: number; mtimeMs: number }): Faction {
-    const type = FactionTypeSchema.safeParse(data.type)
-    const status = FactionStatusSchema.safeParse(data.status)
-    const stance = FactionStanceSchema.safeParse(data.stance)
-    const { description, secrets } = splitFactionBody(body)
-    return {
-      id: stringOrNull(data.id) ?? baseName,
-      title: stringOrNull(data.title) ?? baseName,
-      // Neznámá hodnota ručně zapsaná v Obsidianu → rozumný výchozí stav, soubor se nepřepisuje, dokud ho uživatel neuloží
-      type: type.success ? type.data : 'other',
-      status: status.success ? status.data : 'active',
-      stance: stance.success ? stance.data : 'unknown',
-      leader: parseLink(data.leader),
-      parentFaction: parseLink(data.parentFaction),
-      goals: Array.isArray(data.goals) ? data.goals.filter((g): g is string => typeof g === 'string' && g.trim() !== '').map(g => g.trim()) : [],
-      characters: parseCharacterLinks(data.characters),
-      locations: parseCharacterLinks(data.locations),
-      relations: parseFactionRelations(data.relations),
-      emblem: stringOrNull(data.emblem),
-      description,
-      secrets,
-      createdAt: toTimestamp(data.createdAt, stat.birthtimeMs),
-      updatedAt: toTimestamp(data.updatedAt, stat.mtimeMs),
-    }
-  }
-
-  private async readFactions(dir: string): Promise<FactionFile[]> {
-    const factionDir = path.join(dir, FACTION_DIR)
-    const files = await listFiles(factionDir, '.md')
-    const factions: FactionFile[] = []
-    for (const fileName of files) {
-      const raw = await readTextIfExists(path.join(factionDir, fileName))
-      if (raw === null) continue
-      const parsed = matter(raw)
-      const stat = await fs.stat(path.join(factionDir, fileName))
-      const baseName = fileName.replace(/\.md$/i, '')
-      factions.push({ fileName, data: parsed.data as Frontmatter, faction: this.factionFromFrontmatter(parsed.data as Frontmatter, baseName, parsed.content, stat) })
-    }
-    return factions.sort((a, b) => a.faction.title.localeCompare(b.faction.title, 'cs'))
-  }
-
-  private assertFactionTitleFree(existing: FactionFile[], title: string, exceptId?: string): void {
-    const key = nameKey(title)
-    if (existing.some(f => f.faction.id !== exceptId && nameKey(f.faction.title) === key)) {
-      throw new ConflictError(`Frakce „${title}“ už existuje. Zvol jiný název.`)
-    }
-  }
-
-  private async writeFactionFile(dir: string, faction: Faction, extra: Frontmatter): Promise<void> {
-    const data: Frontmatter = {
-      ...extra,
-      id: faction.id,
-      title: faction.title,
-      type: faction.type,
-      status: faction.status,
-      stance: faction.stance,
-      leader: faction.leader ? `[[${faction.leader}]]` : null,
-      parentFaction: faction.parentFaction ? `[[${faction.parentFaction}]]` : null,
-      goals: faction.goals,
-      characters: toCharacterLinks(faction.characters),
-      locations: toCharacterLinks(faction.locations),
-      relations: faction.relations.map(r => ({ faction: `[[${r.faction}]]`, stance: r.stance, ...(r.note ? { note: r.note } : {}) })),
-      emblem: faction.emblem,
-      createdAt: toIso(faction.createdAt),
-      updatedAt: toIso(faction.updatedAt),
-    }
-    const description = faction.description.trim() ? `\n${faction.description.trimEnd()}\n` : ''
-    const secrets = faction.secrets.trim() ? `\n<!-- secrets -->\n\n${faction.secrets.trimEnd()}\n` : ''
-    await writeFileAtomic(path.join(dir, FACTION_DIR, `${safeFileName(faction.title)}.md`), matter.stringify(description + secrets, data))
-  }
-
-  /** Názvy frakcí: jen existující (kanonický zápis), bez duplicit, volitelně bez jedné (sebe sama) */
-  private normalizeFactionRefs(factions: FactionFile[], titles: string[], exceptId?: string): string[] {
-    const result: string[] = []
-    for (const title of titles) {
-      const found = factions.find(f => f.faction.id !== exceptId && nameKey(f.faction.title) === nameKey(title))
-      if (found && !result.includes(found.faction.title)) result.push(found.faction.title)
-    }
-    return result
-  }
-
-  /** Vůdce: jen existující postava (kanonické jméno), jinak null */
-  private async normalizeCharacterRef(dir: string, name: string | null): Promise<string | null> {
-    if (!name) return null
-    return (await this.normalizeSceneCharacters(dir, [name]))[0] ?? null
-  }
-
-  /**
-   * Nadřazená frakce: musí existovat, nesmí být frakce sama a nesmí vytvořit cyklus
-   * (řetězec rodičů kandidáta nesmí vést zpět k upravované frakci).
-   */
-  private resolveParentFaction(factions: FactionFile[], selfId: string | undefined, selfTitle: string, title: string | null): string | null {
-    if (!title) return null
-    const parent = factions.find(f => nameKey(f.faction.title) === nameKey(title))
-    if (!parent) return null
-    if (parent.faction.id === selfId || nameKey(parent.faction.title) === nameKey(selfTitle)) {
-      throw new ValidationError('Frakce nemůže být nadřazená sama sobě.')
-    }
-    const seen = new Set<string>()
-    let cursor: FactionFile | undefined = parent
-    while (cursor?.faction.parentFaction) {
-      if (seen.has(cursor.faction.id)) break
-      seen.add(cursor.faction.id)
-      const next = factions.find(f => f.faction.title === cursor!.faction.parentFaction)
-      if (next && next.faction.id === selfId) {
-        throw new ValidationError(`Frakce „${parent.faction.title}“ je podřízená této frakci – vznikl by cyklus.`)
-      }
-      cursor = next
-    }
-    return parent.faction.title
-  }
-
-  /** Vztahy: jen k existujícím jiným frakcím, max. jeden na cílovou frakci */
-  private normalizeFactionRelations(factions: FactionFile[], relations: FactionInput['relations'], selfId?: string): FactionRelation[] {
-    const result: FactionRelation[] = []
-    for (const rel of relations ?? []) {
-      const [target] = this.normalizeFactionRefs(factions, [rel.faction], selfId)
-      if (!target || result.some(r => r.faction === target)) continue
-      result.push({ faction: target, stance: rel.stance, note: rel.note?.trim() ?? '' })
-    }
-    return result
-  }
-
-  /** Po přejmenování (newName) / smazání (null) postavy upravit vůdce a postavy ve všech frakcích. */
-  private async renameCharacterInFactions(dir: string, oldName: string, newName: string | null): Promise<void> {
-    for (const file of await this.readFactions(dir)) {
-      const f = file.faction
-      if (f.leader !== oldName && !f.characters.includes(oldName)) continue
-      await this.writeFactionFile(dir, {
-        ...f,
-        leader: f.leader === oldName ? newName : f.leader,
-        characters: f.characters.flatMap(n => (n === oldName ? (newName ? [newName] : []) : [n])),
-      }, file.data)
-    }
-  }
-
-  /** Po přejmenování (newTitle) / smazání (null) frakce upravit nadřazenou frakci a vztahy v ostatních frakcích. */
-  private async renameFactionInFactions(dir: string, oldTitle: string, newTitle: string | null): Promise<void> {
-    for (const file of await this.readFactions(dir)) {
-      const f = file.faction
-      const inRelations = f.relations.some(r => r.faction === oldTitle)
-      if (f.parentFaction !== oldTitle && !inRelations) continue
-      await this.writeFactionFile(dir, {
-        ...f,
-        parentFaction: f.parentFaction === oldTitle ? newTitle : f.parentFaction,
-        relations: f.relations.flatMap(r => (r.faction === oldTitle ? (newTitle ? [{ ...r, faction: newTitle }] : []) : [r])),
-      }, file.data)
-    }
-  }
-
-  /** Smaže emblém ve vaultu, pokud ho nepoužívá jiná frakce. */
-  private async removeEmblemIfUnused(dir: string, emblem: string, factions: FactionFile[], exceptId: string): Promise<void> {
-    if (isRemoteImage(emblem) || !emblem.startsWith(`${PORTRAIT_DIR}/`)) return
-    const used = factions.some(f => f.faction.id !== exceptId && f.faction.emblem === emblem)
-    if (!used) await removeIfExists(path.join(dir, emblem))
-  }
-
-  /** Po přejmenování (newTitle) / smazání (null) lokace upravit vazby ve všech frakcích. */
-  private async renameLocationInFactions(dir: string, oldTitle: string, newTitle: string | null): Promise<void> {
-    for (const file of await this.readFactions(dir)) {
-      if (!file.faction.locations.includes(oldTitle)) continue
-      await this.writeFactionFile(dir, { ...file.faction, locations: replaceRef(file.faction.locations, oldTitle, newTitle) }, file.data)
-    }
-  }
-
-  async listFactions(name: string): Promise<Faction[]> {
-    const dir = await this.requireGameDir(name)
-    return (await this.readFactions(dir)).map(f => f.faction)
-  }
-
-  async createFaction(gameName: string, input: FactionInput): Promise<Faction> {
-    const dir = await this.requireGameDir(gameName)
-    await ensureDir(path.join(dir, FACTION_DIR))
-    const existing = await this.readFactions(dir)
-    const title = input.title.trim()
-    this.assertFactionTitleFree(existing, title)
-    const now = Date.now()
-    const faction: Faction = {
-      id: `faction-${now}`,
-      title,
-      type: input.type,
-      status: input.status ?? 'active',
-      stance: input.stance ?? 'unknown',
-      leader: await this.normalizeCharacterRef(dir, input.leader ?? null),
-      parentFaction: this.resolveParentFaction(existing, undefined, title, input.parentFaction ?? null),
-      goals: (input.goals ?? []).map(g => g.trim()).filter(Boolean),
-      characters: await this.normalizeSceneCharacters(dir, input.characters ?? []),
-      locations: await this.normalizeLocationRefs(dir, input.locations ?? []),
-      relations: this.normalizeFactionRelations(existing, input.relations),
-      emblem: input.emblem ?? null,
-      description: input.description ?? '',
-      secrets: input.secrets ?? '',
-      createdAt: now,
-      updatedAt: now,
-    }
-    await this.writeFactionFile(dir, faction, {})
-    await this.touchGame(dir)
-    return faction
-  }
-
-  async updateFaction(gameName: string, factionId: string, input: FactionInput): Promise<Faction> {
-    const dir = await this.requireGameDir(gameName)
-    const existing = await this.readFactions(dir)
-    const current = existing.find(f => f.faction.id === factionId)
-    if (!current) throw new NotFoundError(`Frakce „${factionId}“ neexistuje.`)
-    const previous = current.faction
-    const title = input.title.trim()
-    this.assertFactionTitleFree(existing, title, factionId)
-
-    let emblem = input.emblem === undefined ? previous.emblem : input.emblem
-
-    // Název = název souboru; id zůstává
-    if (title !== previous.title) {
-      await removeIfExists(path.join(dir, FACTION_DIR, current.fileName))
-      // Emblém ve vaultu nese název → přejmenovat spolu s frakcí
-      if (previous.emblem && emblem === previous.emblem && previous.emblem.startsWith(`${FACTION_EMBLEM_DIR}/`) && (await exists(path.join(dir, previous.emblem)))) {
-        const ext = path.extname(previous.emblem)
-        const base = safeFileName(title, 'frakce')
-        await this.removeSiblingsWithOtherExt(path.join(dir, FACTION_EMBLEM_DIR), base, ext)
-        const target = `${FACTION_EMBLEM_DIR}/${base}${ext}`
-        await fs.rename(path.join(dir, previous.emblem), path.join(dir, target))
-        emblem = target
-      }
-    }
-    if (previous.emblem && emblem !== previous.emblem) {
-      await this.removeEmblemIfUnused(dir, previous.emblem, existing, factionId)
-    }
-
-    const faction: Faction = {
-      ...previous,
-      title,
-      type: input.type,
-      status: input.status ?? previous.status,
-      stance: input.stance ?? previous.stance,
-      leader: input.leader === undefined ? previous.leader : await this.normalizeCharacterRef(dir, input.leader),
-      parentFaction: input.parentFaction === undefined
-        ? previous.parentFaction
-        : this.resolveParentFaction(existing, factionId, title, input.parentFaction),
-      goals: input.goals ? input.goals.map(g => g.trim()).filter(Boolean) : previous.goals,
-      characters: input.characters ? await this.normalizeSceneCharacters(dir, input.characters) : previous.characters,
-      locations: input.locations ? await this.normalizeLocationRefs(dir, input.locations) : previous.locations,
-      relations: input.relations ? this.normalizeFactionRelations(existing, input.relations, factionId) : previous.relations,
-      emblem,
-      description: input.description ?? previous.description,
-      secrets: input.secrets ?? previous.secrets,
-      updatedAt: Date.now(),
-    }
-    await this.writeFactionFile(dir, faction, current.data)
-    if (title !== previous.title) {
-      await this.renameFactionInFactions(dir, previous.title, title)
-      await this.renameFactionInThreads(dir, previous.title, title)
-      await this.renameFactionInQuests(dir, previous.title, title)
-      await this.renameRefInLore(dir, 'factions', previous.title, title)
-    }
-    await this.touchGame(dir)
-    return faction
-  }
-
-  async deleteFaction(gameName: string, factionId: string): Promise<void> {
-    const dir = await this.requireGameDir(gameName)
-    const existing = await this.readFactions(dir)
-    const current = existing.find(f => f.faction.id === factionId)
-    if (!current) throw new NotFoundError(`Frakce „${factionId}“ neexistuje.`)
-    await removeIfExists(path.join(dir, FACTION_DIR, current.fileName))
-    if (current.faction.emblem) await this.removeEmblemIfUnused(dir, current.faction.emblem, existing, factionId)
-    await this.renameFactionInFactions(dir, current.faction.title, null)
-    await this.renameFactionInThreads(dir, current.faction.title, null)
-    await this.renameFactionInQuests(dir, current.faction.title, null)
-    await this.renameRefInLore(dir, 'factions', current.faction.title, null)
-    await this.touchGame(dir)
-  }
-
-  // ---------- questy (quests) ----------
-
-  private questFromFrontmatter(data: Frontmatter, baseName: string, body: string, stat: { birthtimeMs: number; mtimeMs: number }): Quest {
-    const type = QuestTypeSchema.safeParse(data.type)
-    const status = QuestStatusSchema.safeParse(data.status)
-    const { description, outcome, notes } = splitQuestBody(body)
-    return {
-      id: stringOrNull(data.id) ?? baseName,
-      title: stringOrNull(data.title) ?? baseName,
-      // Neznámá hodnota ručně zapsaná v Obsidianu → rozumný výchozí stav, soubor se nepřepisuje, dokud ho uživatel neuloží
-      type: type.success ? type.data : 'side',
-      status: status.success ? status.data : 'available',
-      objectives: parseObjectives(data.objectives),
-      questGiver: parseLink(data.questGiver),
-      parentQuest: parseLink(data.parentQuest),
-      rewards: Array.isArray(data.rewards) ? data.rewards.filter((r): r is string => typeof r === 'string' && r.trim() !== '').map(r => r.trim()) : [],
-      characters: parseCharacterLinks(data.characters),
-      threads: parseCharacterLinks(data.threads),
-      factions: parseCharacterLinks(data.factions),
-      locations: parseCharacterLinks(data.locations),
-      description,
-      outcome,
-      notes,
-      createdAt: toTimestamp(data.createdAt, stat.birthtimeMs),
-      updatedAt: toTimestamp(data.updatedAt, stat.mtimeMs),
-    }
-  }
-
-  private async readQuests(dir: string): Promise<QuestFile[]> {
-    const questDir = path.join(dir, QUEST_DIR)
-    const files = await listFiles(questDir, '.md')
-    const quests: QuestFile[] = []
-    for (const fileName of files) {
-      const raw = await readTextIfExists(path.join(questDir, fileName))
-      if (raw === null) continue
-      const parsed = matter(raw)
-      const stat = await fs.stat(path.join(questDir, fileName))
-      const baseName = fileName.replace(/\.md$/i, '')
-      quests.push({ fileName, data: parsed.data as Frontmatter, quest: this.questFromFrontmatter(parsed.data as Frontmatter, baseName, parsed.content, stat) })
-    }
-    // Nejnověji upravené nahoře; řazení podle stavu si dělá UI
-    return quests.sort((a, b) => b.quest.updatedAt - a.quest.updatedAt || a.quest.title.localeCompare(b.quest.title, 'cs'))
-  }
-
-  private assertQuestTitleFree(existing: QuestFile[], title: string, exceptId?: string): void {
-    const key = nameKey(title)
-    if (existing.some(q => q.quest.id !== exceptId && nameKey(q.quest.title) === key)) {
-      throw new ConflictError(`Quest „${title}“ už existuje. Zvol jiný název.`)
-    }
-  }
-
-  private async writeQuestFile(dir: string, quest: Quest, extra: Frontmatter): Promise<void> {
-    const data: Frontmatter = {
-      ...extra,
-      id: quest.id,
-      title: quest.title,
-      type: quest.type,
-      status: quest.status,
-      questGiver: quest.questGiver ? `[[${quest.questGiver}]]` : null,
-      parentQuest: quest.parentQuest ? `[[${quest.parentQuest}]]` : null,
-      // `optional` zapisujeme jen když platí, aby YAML zůstal čitelný
-      objectives: quest.objectives.map(o => ({ id: o.id, title: o.title, status: o.status, ...(o.optional ? { optional: true } : {}) })),
-      rewards: quest.rewards,
-      characters: toCharacterLinks(quest.characters),
-      threads: toCharacterLinks(quest.threads),
-      factions: toCharacterLinks(quest.factions),
-      locations: toCharacterLinks(quest.locations),
-      createdAt: toIso(quest.createdAt),
-      updatedAt: toIso(quest.updatedAt),
-    }
-    const description = quest.description.trim() ? `\n${quest.description.trimEnd()}\n` : ''
-    const outcome = quest.outcome.trim() ? `\n<!-- outcome -->\n\n${quest.outcome.trimEnd()}\n` : ''
-    const notes = quest.notes.trim() ? `\n<!-- notes -->\n\n${quest.notes.trimEnd()}\n` : ''
-    await writeFileAtomic(path.join(dir, QUEST_DIR, `${safeFileName(quest.title)}.md`), matter.stringify(description + outcome + notes, data))
-  }
-
-  /** Názvy nití: jen existující (kanonický zápis), bez duplicit */
-  private async normalizeQuestThreads(dir: string, titles: string[]): Promise<string[]> {
-    const threads = await this.readThreads(dir)
-    const result: string[] = []
-    for (const title of titles) {
-      const found = threads.find(t => nameKey(t.thread.title) === nameKey(title))
-      if (found && !result.includes(found.thread.title)) result.push(found.thread.title)
-    }
-    return result
-  }
-
-  /**
-   * Cíle questu: zachovat id existujících, novým přidělit `objective-<ts>-<n>`; prázdné názvy vypustit.
-   * Pořadí vstupu = uložené pořadí.
-   */
-  private normalizeObjectives(input: QuestInput['objectives'], previous: QuestObjective[]): QuestObjective[] {
-    const now = Date.now()
-    const result: QuestObjective[] = []
-    let counter = 0
-    for (const item of input ?? []) {
-      const title = item.title.trim()
-      if (!title) continue
-      const prev = item.id ? previous.find(o => o.id === item.id) : undefined
-      let id = prev?.id ?? item.id ?? `objective-${now}-${++counter}`
-      while (result.some(o => o.id === id)) id = `objective-${now}-${++counter}`
-      result.push({ id, title, status: item.status ?? prev?.status ?? 'pending', optional: item.optional ?? prev?.optional ?? false })
-    }
-    return result
-  }
-
-  /** Nadřazený quest: musí existovat, nesmí být quest sám a nesmí vytvořit cyklus */
-  private resolveParentQuest(quests: QuestFile[], selfId: string | undefined, selfTitle: string, title: string | null): string | null {
-    if (!title) return null
-    const parent = quests.find(q => nameKey(q.quest.title) === nameKey(title))
-    if (!parent) return null
-    if (parent.quest.id === selfId || nameKey(parent.quest.title) === nameKey(selfTitle)) {
-      throw new ValidationError('Quest nemůže být nadřazený sám sobě.')
-    }
-    const seen = new Set<string>()
-    let cursor: QuestFile | undefined = parent
-    while (cursor?.quest.parentQuest) {
-      if (seen.has(cursor.quest.id)) break
-      seen.add(cursor.quest.id)
-      const next = quests.find(q => q.quest.title === cursor!.quest.parentQuest)
-      if (next && next.quest.id === selfId) {
-        throw new ValidationError(`Quest „${parent.quest.title}“ je podřízený tomuto questu – vznikl by cyklus.`)
-      }
-      cursor = next
-    }
-    return parent.quest.title
-  }
-
-  /** Po přejmenování (newName) / smazání (null) postavy upravit zadavatele a postavy ve všech questech. */
-  private async renameCharacterInQuests(dir: string, oldName: string, newName: string | null): Promise<void> {
-    for (const file of await this.readQuests(dir)) {
-      const q = file.quest
-      if (q.questGiver !== oldName && !q.characters.includes(oldName)) continue
-      await this.writeQuestFile(dir, {
-        ...q,
-        questGiver: q.questGiver === oldName ? newName : q.questGiver,
-        characters: q.characters.flatMap(n => (n === oldName ? (newName ? [newName] : []) : [n])),
-      }, file.data)
-    }
-  }
-
-  /** Po přejmenování (newTitle) / smazání (null) nitě upravit vazby ve všech questech. */
-  private async renameThreadInQuests(dir: string, oldTitle: string, newTitle: string | null): Promise<void> {
-    for (const file of await this.readQuests(dir)) {
-      if (!file.quest.threads.includes(oldTitle)) continue
-      const threads = file.quest.threads.flatMap(n => (n === oldTitle ? (newTitle ? [newTitle] : []) : [n]))
-      await this.writeQuestFile(dir, { ...file.quest, threads }, file.data)
-    }
-  }
-
-  /** Po přejmenování (newTitle) / smazání (null) frakce upravit vazby ve všech questech. */
-  private async renameFactionInQuests(dir: string, oldTitle: string, newTitle: string | null): Promise<void> {
-    for (const file of await this.readQuests(dir)) {
-      if (!file.quest.factions.includes(oldTitle)) continue
-      const factions = file.quest.factions.flatMap(n => (n === oldTitle ? (newTitle ? [newTitle] : []) : [n]))
-      await this.writeQuestFile(dir, { ...file.quest, factions }, file.data)
-    }
-  }
-
-  /** Po přejmenování (newTitle) / smazání (null) questu upravit nadřazený quest v ostatních questech. */
-  private async renameQuestInQuests(dir: string, oldTitle: string, newTitle: string | null): Promise<void> {
-    for (const file of await this.readQuests(dir)) {
-      if (file.quest.parentQuest !== oldTitle) continue
-      await this.writeQuestFile(dir, { ...file.quest, parentQuest: newTitle }, file.data)
-    }
-  }
-
-  /** Po přejmenování (newTitle) / smazání (null) lokace upravit vazby ve všech questech. */
-  private async renameLocationInQuests(dir: string, oldTitle: string, newTitle: string | null): Promise<void> {
-    for (const file of await this.readQuests(dir)) {
-      if (!file.quest.locations.includes(oldTitle)) continue
-      await this.writeQuestFile(dir, { ...file.quest, locations: replaceRef(file.quest.locations, oldTitle, newTitle) }, file.data)
-    }
-  }
-
-  async listQuests(name: string): Promise<Quest[]> {
-    const dir = await this.requireGameDir(name)
-    return (await this.readQuests(dir)).map(q => q.quest)
-  }
-
-  async createQuest(gameName: string, input: QuestInput): Promise<Quest> {
-    const dir = await this.requireGameDir(gameName)
-    await ensureDir(path.join(dir, QUEST_DIR))
-    const existing = await this.readQuests(dir)
-    const title = input.title.trim()
-    this.assertQuestTitleFree(existing, title)
-    const now = Date.now()
-    const quest: Quest = {
-      id: `quest-${now}`,
-      title,
-      type: input.type ?? 'side',
-      status: input.status ?? 'available',
-      objectives: this.normalizeObjectives(input.objectives, []),
-      questGiver: await this.normalizeCharacterRef(dir, input.questGiver ?? null),
-      parentQuest: this.resolveParentQuest(existing, undefined, title, input.parentQuest ?? null),
-      rewards: (input.rewards ?? []).map(r => r.trim()).filter(Boolean),
-      characters: await this.normalizeSceneCharacters(dir, input.characters ?? []),
-      threads: await this.normalizeQuestThreads(dir, input.threads ?? []),
-      factions: await this.normalizeThreadFactions(dir, input.factions ?? []),
-      locations: await this.normalizeLocationRefs(dir, input.locations ?? []),
-      description: input.description ?? '',
-      outcome: input.outcome ?? '',
-      notes: input.notes ?? '',
-      createdAt: now,
-      updatedAt: now,
-    }
-    await this.writeQuestFile(dir, quest, {})
-    await this.touchGame(dir)
-    return quest
-  }
-
-  async updateQuest(gameName: string, questId: string, input: QuestInput): Promise<Quest> {
-    const dir = await this.requireGameDir(gameName)
-    const existing = await this.readQuests(dir)
-    const current = existing.find(q => q.quest.id === questId)
-    if (!current) throw new NotFoundError(`Quest „${questId}“ neexistuje.`)
-    const previous = current.quest
-    const title = input.title.trim()
-    this.assertQuestTitleFree(existing, title, questId)
-
-    // Název = název souboru; id zůstává
-    if (title !== previous.title) await removeIfExists(path.join(dir, QUEST_DIR, current.fileName))
-
-    const quest: Quest = {
-      ...previous,
-      title,
-      type: input.type ?? previous.type,
-      status: input.status ?? previous.status,
-      objectives: input.objectives ? this.normalizeObjectives(input.objectives, previous.objectives) : previous.objectives,
-      questGiver: input.questGiver === undefined ? previous.questGiver : await this.normalizeCharacterRef(dir, input.questGiver),
-      parentQuest: input.parentQuest === undefined
-        ? previous.parentQuest
-        : this.resolveParentQuest(existing, questId, title, input.parentQuest),
-      rewards: input.rewards ? input.rewards.map(r => r.trim()).filter(Boolean) : previous.rewards,
-      characters: input.characters ? await this.normalizeSceneCharacters(dir, input.characters) : previous.characters,
-      threads: input.threads ? await this.normalizeQuestThreads(dir, input.threads) : previous.threads,
-      factions: input.factions ? await this.normalizeThreadFactions(dir, input.factions) : previous.factions,
-      locations: input.locations ? await this.normalizeLocationRefs(dir, input.locations) : previous.locations,
-      description: input.description ?? previous.description,
-      outcome: input.outcome ?? previous.outcome,
-      notes: input.notes ?? previous.notes,
-      updatedAt: Date.now(),
-    }
-    await this.writeQuestFile(dir, quest, current.data)
-    if (title !== previous.title) await this.renameQuestInQuests(dir, previous.title, title)
-    if (title !== previous.title) await this.renameRefInLore(dir, 'quests', previous.title, title)
-    await this.touchGame(dir)
-    return quest
-  }
-
-  async deleteQuest(gameName: string, questId: string): Promise<void> {
-    const dir = await this.requireGameDir(gameName)
-    const existing = await this.readQuests(dir)
-    const current = existing.find(q => q.quest.id === questId)
-    if (!current) throw new NotFoundError(`Quest „${questId}“ neexistuje.`)
-    await removeIfExists(path.join(dir, QUEST_DIR, current.fileName))
-    // Podřízené questy zůstávají, jen ztratí rodiče; nitě a frakce se nemění
-    await this.renameQuestInQuests(dir, current.quest.title, null)
-    await this.renameRefInLore(dir, 'quests', current.quest.title, null)
-    await this.touchGame(dir)
-  }
-
-  // ---------- lokace (locations) ----------
+  // ---------- místa (locations) ----------
 
   private locationFromFrontmatter(data: Frontmatter, baseName: string, body: string, stat: { birthtimeMs: number; mtimeMs: number }): StoryLocation {
-    const type = LocationTypeSchema.safeParse(data.type)
-    const status = LocationStatusSchema.safeParse(data.status)
-    const { description, secrets } = splitFactionBody(body)
+    // Tělo = stav místa; starší soubory mají za značkou `<!-- secrets -->` tajemství – to se už nečte
+    const { description } = splitLocationBody(body)
     return {
       id: stringOrNull(data.id) ?? baseName,
       title: stringOrNull(data.title) ?? baseName,
-      // Neznámá hodnota ručně zapsaná v Obsidianu → rozumný výchozí stav, soubor se nepřepisuje, dokud ho uživatel neuloží
-      type: type.success ? type.data : 'other',
-      status: status.success ? status.data : 'known',
       parentLocation: parseLink(data.parentLocation),
       image: stringOrNull(data.image),
-      description,
-      secrets,
+      state: description,
       createdAt: toTimestamp(data.createdAt, stat.birthtimeMs),
       updatedAt: toTimestamp(data.updatedAt, stat.mtimeMs),
     }
@@ -2182,7 +1296,7 @@ export class ObsidianVaultProvider implements StorageProvider {
   private assertLocationTitleFree(existing: LocationFile[], title: string, exceptId?: string): void {
     const key = nameKey(title)
     if (existing.some(l => l.location.id !== exceptId && nameKey(l.location.title) === key)) {
-      throw new ConflictError(`Lokace „${title}“ už existuje. Zvol jiný název.`)
+      throw new ConflictError(`Místo „${title}“ už existuje. Zvol jiný název.`)
     }
   }
 
@@ -2191,16 +1305,16 @@ export class ObsidianVaultProvider implements StorageProvider {
       ...extra,
       id: location.id,
       title: location.title,
-      type: location.type,
-      status: location.status,
       parentLocation: location.parentLocation ? `[[${location.parentLocation}]]` : null,
       image: location.image,
       createdAt: toIso(location.createdAt),
       updatedAt: toIso(location.updatedAt),
     }
-    const description = location.description.trim() ? `\n${location.description.trimEnd()}\n` : ''
-    const secrets = location.secrets.trim() ? `\n<!-- secrets -->\n\n${location.secrets.trimEnd()}\n` : ''
-    await writeFileAtomic(path.join(dir, LOCATION_DIR, `${safeFileName(location.title)}.md`), matter.stringify(description + secrets, data))
+    // Typ a stav ze starších souborů se nepřenášejí
+    delete data.type
+    delete data.status
+    const body = location.state.trim() ? `\n${location.state.trimEnd()}\n` : ''
+    await writeFileAtomic(path.join(dir, LOCATION_DIR, `${safeFileName(location.title)}.md`), matter.stringify(body, data))
   }
 
   /** Názvy lokací: jen existující (kanonický zápis), bez duplicit */
@@ -2226,7 +1340,7 @@ export class ObsidianVaultProvider implements StorageProvider {
     const parent = locations.find(l => nameKey(l.location.title) === nameKey(title))
     if (!parent) return null
     if (parent.location.id === selfId || nameKey(parent.location.title) === nameKey(selfTitle)) {
-      throw new ValidationError('Lokace nemůže být nadřazená sama sobě.')
+      throw new ValidationError('Místo nemůže být nadřazené samo sobě.')
     }
     const seen = new Set<string>()
     let cursor: LocationFile | undefined = parent
@@ -2235,7 +1349,7 @@ export class ObsidianVaultProvider implements StorageProvider {
       seen.add(cursor.location.id)
       const next = locations.find(l => l.location.title === cursor!.location.parentLocation)
       if (next && next.location.id === selfId) {
-        throw new ValidationError(`Lokace „${parent.location.title}“ leží uvnitř této lokace – vznikl by cyklus.`)
+        throw new ValidationError(`Místo „${parent.location.title}“ leží uvnitř tohoto místa – vznikl by cyklus.`)
       }
       cursor = next
     }
@@ -2262,10 +1376,6 @@ export class ObsidianVaultProvider implements StorageProvider {
   private async renameLocationEverywhere(dir: string, oldTitle: string, newTitle: string | null): Promise<void> {
     await this.renameLocationInLocations(dir, oldTitle, newTitle)
     await this.renameLocationInScenes(dir, oldTitle, newTitle)
-    await this.renameLocationInThreads(dir, oldTitle, newTitle)
-    await this.renameLocationInFactions(dir, oldTitle, newTitle)
-    await this.renameLocationInQuests(dir, oldTitle, newTitle)
-    await this.renameRefInLore(dir, 'locations', oldTitle, newTitle)
   }
 
   /** Smaže obrázek lokace ve vaultu, pokud ho nepoužívá jiná lokace. */
@@ -2290,12 +1400,9 @@ export class ObsidianVaultProvider implements StorageProvider {
     const location: StoryLocation = {
       id: `location-${now}`,
       title,
-      type: input.type,
-      status: input.status ?? 'known',
       parentLocation: this.resolveParentLocation(existing, undefined, title, input.parentLocation ?? null),
       image: input.image ?? null,
-      description: input.description ?? '',
-      secrets: input.secrets ?? '',
+      state: input.state ?? '',
       createdAt: now,
       updatedAt: now,
     }
@@ -2308,7 +1415,7 @@ export class ObsidianVaultProvider implements StorageProvider {
     const dir = await this.requireGameDir(gameName)
     const existing = await this.readLocations(dir)
     const current = existing.find(l => l.location.id === locationId)
-    if (!current) throw new NotFoundError(`Lokace „${locationId}“ neexistuje.`)
+    if (!current) throw new NotFoundError(`Místo „${locationId}“ neexistuje.`)
     const previous = current.location
     const title = input.title.trim()
     this.assertLocationTitleFree(existing, title, locationId)
@@ -2335,14 +1442,11 @@ export class ObsidianVaultProvider implements StorageProvider {
     const location: StoryLocation = {
       ...previous,
       title,
-      type: input.type,
-      status: input.status ?? previous.status,
       parentLocation: input.parentLocation === undefined
         ? previous.parentLocation
         : this.resolveParentLocation(existing, locationId, title, input.parentLocation),
       image,
-      description: input.description ?? previous.description,
-      secrets: input.secrets ?? previous.secrets,
+      state: input.state ?? previous.state,
       updatedAt: Date.now(),
     }
     await this.writeLocationFile(dir, location, current.data)
@@ -2355,174 +1459,11 @@ export class ObsidianVaultProvider implements StorageProvider {
     const dir = await this.requireGameDir(gameName)
     const existing = await this.readLocations(dir)
     const current = existing.find(l => l.location.id === locationId)
-    if (!current) throw new NotFoundError(`Lokace „${locationId}“ neexistuje.`)
+    if (!current) throw new NotFoundError(`Místo „${locationId}“ neexistuje.`)
     await removeIfExists(path.join(dir, LOCATION_DIR, current.fileName))
     if (current.location.image) await this.removeLocationImageIfUnused(dir, current.location.image, existing, locationId)
-    // Podřízené lokace zůstávají, jen ztratí rodiče; vazby v ostatních entitách se odeberou
+    // Podřízená místa zůstávají, jen ztratí rodiče; vazba ve scénách se odebere
     await this.renameLocationEverywhere(dir, current.location.title, null)
-    await this.touchGame(dir)
-  }
-
-  // ---------- lore ----------
-
-  private loreFromFrontmatter(data: Frontmatter, baseName: string, body: string, stat: { birthtimeMs: number; mtimeMs: number }): LoreEntry {
-    const type = LoreTypeSchema.safeParse(data.type)
-    const truth = LoreTruthSchema.safeParse(data.truth)
-    const knowledge = LoreKnowledgeSchema.safeParse(data.knowledge)
-    const { description, secrets } = splitFactionBody(body)
-    return {
-      id: stringOrNull(data.id) ?? baseName,
-      title: stringOrNull(data.title) ?? baseName,
-      // Neznámá hodnota ručně zapsaná v Obsidianu → rozumný výchozí stav, soubor se nepřepisuje, dokud ho uživatel neuloží
-      type: type.success ? type.data : 'other',
-      truth: truth.success ? truth.data : 'unknown',
-      knowledge: knowledge.success ? knowledge.data : 'known',
-      characters: parseCharacterLinks(data.characters),
-      locations: parseCharacterLinks(data.locations),
-      factions: parseCharacterLinks(data.factions),
-      quests: parseCharacterLinks(data.quests),
-      threads: parseCharacterLinks(data.threads),
-      content: description,
-      secrets,
-      createdAt: toTimestamp(data.createdAt, stat.birthtimeMs),
-      updatedAt: toTimestamp(data.updatedAt, stat.mtimeMs),
-    }
-  }
-
-  private async readLore(dir: string): Promise<LoreFile[]> {
-    const loreDir = path.join(dir, LORE_DIR)
-    const files = await listFiles(loreDir, '.md')
-    const entries: LoreFile[] = []
-    for (const fileName of files) {
-      const raw = await readTextIfExists(path.join(loreDir, fileName))
-      if (raw === null) continue
-      const parsed = matter(raw)
-      const stat = await fs.stat(path.join(loreDir, fileName))
-      const baseName = fileName.replace(/\.md$/i, '')
-      entries.push({ fileName, data: parsed.data as Frontmatter, lore: this.loreFromFrontmatter(parsed.data as Frontmatter, baseName, parsed.content, stat) })
-    }
-    return entries.sort((a, b) => a.lore.title.localeCompare(b.lore.title, 'cs'))
-  }
-
-  private assertLoreTitleFree(existing: LoreFile[], title: string, exceptId?: string): void {
-    const key = nameKey(title)
-    if (existing.some(l => l.lore.id !== exceptId && nameKey(l.lore.title) === key)) {
-      throw new ConflictError(`Záznam lore „${title}“ už existuje. Zvol jiný název.`)
-    }
-  }
-
-  private async writeLoreFile(dir: string, lore: LoreEntry, extra: Frontmatter): Promise<void> {
-    const data: Frontmatter = {
-      ...extra,
-      id: lore.id,
-      title: lore.title,
-      type: lore.type,
-      truth: lore.truth,
-      knowledge: lore.knowledge,
-      characters: toCharacterLinks(lore.characters),
-      locations: toCharacterLinks(lore.locations),
-      factions: toCharacterLinks(lore.factions),
-      quests: toCharacterLinks(lore.quests),
-      threads: toCharacterLinks(lore.threads),
-      createdAt: toIso(lore.createdAt),
-      updatedAt: toIso(lore.updatedAt),
-    }
-    const content = lore.content.trim() ? `\n${lore.content.trimEnd()}\n` : ''
-    const secrets = lore.secrets.trim() ? `\n<!-- secrets -->\n\n${lore.secrets.trimEnd()}\n` : ''
-    await writeFileAtomic(path.join(dir, LORE_DIR, `${safeFileName(lore.title)}.md`), matter.stringify(content + secrets, data))
-  }
-
-  /** Názvy questů: jen existující (kanonický zápis), bez duplicit */
-  private async normalizeQuestRefs(dir: string, titles: string[]): Promise<string[]> {
-    const quests = await this.readQuests(dir)
-    const result: string[] = []
-    for (const title of titles) {
-      const found = quests.find(q => nameKey(q.quest.title) === nameKey(title))
-      if (found && !result.includes(found.quest.title)) result.push(found.quest.title)
-    }
-    return result
-  }
-
-  /** Po přejmenování (newTitle) / smazání (null) entity upravit daný seznam vazeb ve všech záznamech lore. */
-  private async renameRefInLore(dir: string, field: 'characters' | 'locations' | 'factions' | 'quests' | 'threads', oldTitle: string, newTitle: string | null): Promise<void> {
-    for (const file of await this.readLore(dir)) {
-      if (!file.lore[field].includes(oldTitle)) continue
-      await this.writeLoreFile(dir, { ...file.lore, [field]: replaceRef(file.lore[field], oldTitle, newTitle) }, file.data)
-    }
-  }
-
-  async listLore(name: string): Promise<LoreEntry[]> {
-    const dir = await this.requireGameDir(name)
-    return (await this.readLore(dir)).map(l => l.lore)
-  }
-
-  async createLore(gameName: string, input: LoreInput): Promise<LoreEntry> {
-    const dir = await this.requireGameDir(gameName)
-    await ensureDir(path.join(dir, LORE_DIR))
-    const existing = await this.readLore(dir)
-    const title = input.title.trim()
-    this.assertLoreTitleFree(existing, title)
-    const now = Date.now()
-    const lore: LoreEntry = {
-      id: `lore-${now}`,
-      title,
-      type: input.type,
-      truth: input.truth ?? 'unknown',
-      knowledge: input.knowledge ?? 'known',
-      characters: await this.normalizeSceneCharacters(dir, input.characters ?? []),
-      locations: await this.normalizeLocationRefs(dir, input.locations ?? []),
-      factions: await this.normalizeThreadFactions(dir, input.factions ?? []),
-      quests: await this.normalizeQuestRefs(dir, input.quests ?? []),
-      threads: await this.normalizeQuestThreads(dir, input.threads ?? []),
-      content: input.content ?? '',
-      secrets: input.secrets ?? '',
-      createdAt: now,
-      updatedAt: now,
-    }
-    await this.writeLoreFile(dir, lore, {})
-    await this.touchGame(dir)
-    return lore
-  }
-
-  async updateLore(gameName: string, loreId: string, input: LoreInput): Promise<LoreEntry> {
-    const dir = await this.requireGameDir(gameName)
-    const existing = await this.readLore(dir)
-    const current = existing.find(l => l.lore.id === loreId)
-    if (!current) throw new NotFoundError(`Záznam lore „${loreId}“ neexistuje.`)
-    const previous = current.lore
-    const title = input.title.trim()
-    this.assertLoreTitleFree(existing, title, loreId)
-
-    // Název = název souboru; id zůstává
-    if (title !== previous.title) await removeIfExists(path.join(dir, LORE_DIR, current.fileName))
-
-    const lore: LoreEntry = {
-      ...previous,
-      title,
-      type: input.type,
-      truth: input.truth ?? previous.truth,
-      knowledge: input.knowledge ?? previous.knowledge,
-      characters: input.characters ? await this.normalizeSceneCharacters(dir, input.characters) : previous.characters,
-      locations: input.locations ? await this.normalizeLocationRefs(dir, input.locations) : previous.locations,
-      factions: input.factions ? await this.normalizeThreadFactions(dir, input.factions) : previous.factions,
-      quests: input.quests ? await this.normalizeQuestRefs(dir, input.quests) : previous.quests,
-      threads: input.threads ? await this.normalizeQuestThreads(dir, input.threads) : previous.threads,
-      content: input.content ?? previous.content,
-      secrets: input.secrets ?? previous.secrets,
-      updatedAt: Date.now(),
-    }
-    await this.writeLoreFile(dir, lore, current.data)
-    await this.touchGame(dir)
-    return lore
-  }
-
-  async deleteLore(gameName: string, loreId: string): Promise<void> {
-    const dir = await this.requireGameDir(gameName)
-    const existing = await this.readLore(dir)
-    const current = existing.find(l => l.lore.id === loreId)
-    if (!current) throw new NotFoundError(`Záznam lore „${loreId}“ neexistuje.`)
-    // Na lore nic neodkazuje (vazby vlastní záznam sám) – stačí smazat soubor
-    await removeIfExists(path.join(dir, LORE_DIR, current.fileName))
     await this.touchGame(dir)
   }
 

@@ -456,9 +456,9 @@ kontext, který `StoryEditor` naplní (není to refaktoring `StoryEditoru` – j
 ```ts
 export interface CampaignSnapshot {
   gameName: string
-  setup: GameSetup                 // postavy, vypravěči, nastavení, modules
+  setup: GameSetup                 // postavy, vypravěč kampaně, nastavení, modules
   scenes: SceneMeta[]
-  threads: StoryThread[]; quests: Quest[]; factions: Faction[]; locations: StoryLocation[]; lore: LoreEntry[]
+  locations: StoryLocation[]
   currentScene: SceneMeta | null
   /** Repliky aktuální hrané scény */
   currentEntries: StoryEntry[]

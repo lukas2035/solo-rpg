@@ -103,7 +103,7 @@ beforeEach(async () => {
   await storage.createGame(G)
   await host.update(G, MODULE_ID, { enabled: true })
   const klara = await storage.createCharacter(G, { firstName: 'Klára', lastName: 'Nová', nickname: 'Klára', notes: 'Mladá kněžka.' })
-  await storage.createLocation(G, { title: 'Krypta', type: 'landmark', description: 'Vlhká krypta pod kaplí.', secrets: 'Za oltářem je tajná chodba.' })
+  await storage.createLocation(G, { title: 'Krypta', state: 'Vlhká krypta pod kaplí.' })
   play = await storage.createScene(G, { title: 'V kryptě', mode: 'play', location: 'Krypta', description: 'Klára prohledává kryptu.', characters: [klara.name], aiCharacters: [] })
   other = await storage.createScene(G, { title: 'Jinde', mode: 'play' })
   prose = await storage.createScene(G, { title: 'Ráno', mode: 'prose' })
@@ -133,7 +133,6 @@ describe('viditelná tabulka', () => {
     expect(run.trace!.memory).toEqual([])
     const user = run.trace!.messages[1].content
     expect(user).not.toContain('Truhla je prokletá.')
-    expect(user).not.toContain('Za oltářem je tajná chodba.')
     expect(user).toContain(STORY)
     expect(user).toContain(`## Otázka\n${PROMPT}`)
     expect(user).toContain('Tabulku uvidí hráč')

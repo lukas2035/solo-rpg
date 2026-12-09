@@ -1,27 +1,11 @@
 import { z } from 'zod'
 import {
-  FactionStanceSchema,
-  FactionStatusSchema,
-  FactionTypeSchema,
-  LocationStatusSchema,
-  LocationTypeSchema,
-  LoreKnowledgeSchema,
-  LoreTruthSchema,
-  LoreTypeSchema,
   ProseBackgroundSchema,
   ProseFontSchema,
   ProsePromptEntrySchema,
   ProseTextColorSchema,
   proseAppearanceFromLegacy,
-  QuestObjectiveSchema,
-  QuestStatusSchema,
-  QuestTypeSchema,
   SceneModeSchema,
-  ThreadCertaintySchema,
-  ThreadClockSchema,
-  ThreadHorizonSchema,
-  ThreadStatusSchema,
-  ThreadTypeSchema,
 } from '@solo-rpg/shared'
 import type { EntityKind } from './ids.js'
 
@@ -69,43 +53,11 @@ export const SceneFields = z.object({
   summaryStale: z.boolean(),
   ...legacy,
 })
-export const ThreadFields = z.object({
-  type: ThreadTypeSchema,
-  status: ThreadStatusSchema,
-  horizon: ThreadHorizonSchema,
-  certainty: ThreadCertaintySchema,
-  revealCondition: z.string(),
-  clock: ThreadClockSchema.nullable(),
-  description: z.string(),
-  ...legacy,
-})
-export const FactionFields = z.object({
-  type: FactionTypeSchema,
-  status: FactionStatusSchema,
-  stance: FactionStanceSchema,
-  goals: z.array(z.string()),
-  description: z.string(),
-  secrets: z.string(),
-  ...legacy,
-})
-export const QuestFields = z.object({
-  type: QuestTypeSchema,
-  status: QuestStatusSchema,
-  objectives: z.array(QuestObjectiveSchema),
-  rewards: z.array(z.string()),
-  description: z.string(),
-  outcome: z.string(),
-  ...legacy,
-})
-export const LocationFields = z.object({ type: LocationTypeSchema, status: LocationStatusSchema, description: z.string(), secrets: z.string(), ...legacy })
-export const LoreFields = z.object({
-  type: LoreTypeSchema,
-  truth: LoreTruthSchema,
-  knowledge: LoreKnowledgeSchema,
-  content: z.string(),
-  secrets: z.string(),
-  ...legacy,
-})
+/**
+ * Místo: název ve sloupci `name`, stav místa ve sloupci `ai_state`, rodič v `links`. Ve `fields` zůstal jen `_legacy`
+ * (typ a stav z v1).
+ */
+export const LocationFields = z.object({ ...legacy })
 export const SessionFields = z.object({
   startedAt: z.number(),
   endedAt: z.number(),
@@ -124,11 +76,7 @@ export const FIELD_SCHEMAS = {
   character: CharacterFields,
   narrator: NarratorFields,
   scene: SceneFields,
-  thread: ThreadFields,
-  faction: FactionFields,
-  quest: QuestFields,
   location: LocationFields,
-  lore: LoreFields,
   session: SessionFields,
   note: NoteFields,
 } satisfies Record<EntityKind, z.ZodTypeAny>
@@ -224,11 +172,14 @@ export const KIND_VERSIONS: Record<EntityKind, { current: number; migrations: Re
       },
     },
   },
-  thread: { current: 1, migrations: {} },
-  faction: { current: 1, migrations: {} },
-  quest: { current: 1, migrations: {} },
-  location: { current: 1, migrations: {} },
-  lore: { current: 1, migrations: {} },
+  // v2: místo zjednodušené na název, rodiče, obrázek a stav (`ai_state`) – vše staré z `fields` do `_legacy`
+  //     (SQL migrace 0020 přesunula popis do `ai_state`, tajemství do `notes` a v `_legacy` nechala typ a stav)
+  location: {
+    current: 2,
+    migrations: {
+      1: old => ({ _legacy: old }),
+    },
+  },
   session: { current: 1, migrations: {} },
   note: { current: 1, migrations: {} },
 }
@@ -254,9 +205,9 @@ export function currentVersion(kind: EntityKind): number {
 export interface LinkSpec {
   /** Druh cílové entity */
   target: EntityKind
-  /** `one` = nejvýš jedna hrana (leader, parent, scene, location), `many` = seznam s pořadím */
+  /** `one` = nejvýš jedna hrana (parent, location), `many` = seznam s pořadím */
   cardinality: 'one' | 'many'
-  /** Hrana nese data (vztah frakcí: { stance, note }) */
+  /** Hrana nese data */
   withData?: boolean
 }
 
@@ -274,36 +225,8 @@ export const LINK_SPECS: Record<EntityKind, Record<string, LinkSpec>> = {
     /** Poznámkové listy připnuté ke scéně */
     notes: { target: 'note', cardinality: 'many' },
   },
-  thread: {
-    characters: { target: 'character', cardinality: 'many' },
-    scene: { target: 'scene', cardinality: 'one' },
-    factions: { target: 'faction', cardinality: 'many' },
-    locations: { target: 'location', cardinality: 'many' },
-  },
-  faction: {
-    leader: { target: 'character', cardinality: 'one' },
-    parent: { target: 'faction', cardinality: 'one' },
-    characters: { target: 'character', cardinality: 'many' },
-    locations: { target: 'location', cardinality: 'many' },
-    relation: { target: 'faction', cardinality: 'many', withData: true },
-  },
-  quest: {
-    questGiver: { target: 'character', cardinality: 'one' },
-    parent: { target: 'quest', cardinality: 'one' },
-    characters: { target: 'character', cardinality: 'many' },
-    threads: { target: 'thread', cardinality: 'many' },
-    factions: { target: 'faction', cardinality: 'many' },
-    locations: { target: 'location', cardinality: 'many' },
-  },
   location: {
     parent: { target: 'location', cardinality: 'one' },
-  },
-  lore: {
-    characters: { target: 'character', cardinality: 'many' },
-    locations: { target: 'location', cardinality: 'many' },
-    factions: { target: 'faction', cardinality: 'many' },
-    quests: { target: 'quest', cardinality: 'many' },
-    threads: { target: 'thread', cardinality: 'many' },
   },
   session: {
     /** Scény, kterých se sezení týkalo */
@@ -311,6 +234,3 @@ export const LINK_SPECS: Record<EntityKind, Record<string, LinkSpec>> = {
   },
   note: {},
 }
-
-export const FactionRelationData = z.object({ stance: FactionStanceSchema, note: z.string() })
-export type FactionRelationData = z.infer<typeof FactionRelationData>

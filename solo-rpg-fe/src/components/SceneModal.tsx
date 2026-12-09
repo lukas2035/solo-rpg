@@ -9,7 +9,6 @@ import CharacterPicker from './CharacterPicker'
 import type { CharacterOption } from '../utils/characterOptions'
 import type { CharacterFormValues } from './CharacterModal'
 import { inputClass, selectAll } from '../utils/forms'
-import { LOCATION_TYPE_ICONS } from '../utils/locations'
 import { assetUrl, useAssetVersion } from '../utils/api'
 
 /** Hodnoty formuláře; `image` = undefined → obrázek beze změny, null → odstranit, string → nový (data:/http URL, nebo odkaz z knihovny `assets/…`) */
@@ -23,7 +22,7 @@ export interface SceneFormValues {
   characters: string[]
   /** Celá jména postav scény hraných AI (podmnožina `characters`) */
   aiCharacters: string[]
-  /** Název lokace, kde se scéna odehrává */
+  /** Název místa, kde se scéna odehrává */
   location: string | null
   /** Pozice scény v pořadí (1 = první); ostatní scény se přečíslují */
   order: number
@@ -64,11 +63,11 @@ interface SceneModalProps {
   defaultCharacters?: string[]
   /** Předvybrané postavy hrané AI pro novou scénu (typicky z poslední scény) */
   defaultAiCharacters?: string[]
-  /** Předvybraná lokace pro novou scénu (typicky lokace poslední scény) */
+  /** Předvybrané místo pro novou scénu (typicky místo poslední scény) */
   defaultLocation?: string | null
   /** Všechny postavy hry, ze kterých scéna vybírá */
   allCharacters: SceneCharacterOption[]
-  /** Lokace hry (výběr „odehrává se v“) */
+  /** Místa hry (výběr „odehrává se v“) */
   allLocations?: StoryLocation[]
   /** Poznámkové listy hry (výběr připnutých) */
   allNotes?: Note[]
@@ -297,7 +296,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
                 <select value={location ?? ''} onChange={(e) => setLocation(e.target.value || null)} className={inputClass}>
                   <option value="">— neuvedeno —</option>
                   {[...allLocations].sort((a, b) => a.title.localeCompare(b.title, 'cs')).map(l => (
-                    <option key={l.id} value={l.title}>{LOCATION_TYPE_ICONS[l.type]} {l.title}</option>
+                    <option key={l.id} value={l.title}>{l.title}</option>
                   ))}
                 </select>
               </label>
