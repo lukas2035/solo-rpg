@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Hlídá hranice mezi jádrem a moduly (docs/ARCHITECTURE_MODULES.md §3.4, §8.7):
 // - pravidla importů 1–4 z §3.4 (pravidlo 5 – modulové typy v packages/shared – strojově ověřit nejde),
-// - shodu jmen slotů (`SlotId` v SDK ↔ katalog v §8.3) a hooků (`NarratorHooks` v SDK ↔ §6.3).
+// - shodu jmen slotů (`SlotId` v SDK ↔ katalog v §8.3); hooky (§6.3) se drží ručně.
 // Importy se hledají regexem – stačí na `import … from '…'`, `export … from '…'`, `import('…')` a `require('…')`.
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { builtinModules } from 'node:module'
@@ -215,7 +215,7 @@ for (const id of moduleIds) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Katalog slotů a hooků (§8.7)
+// Katalog slotů (§8.7)
 
 const doc = read(DOC)
 function docSection(number) {
