@@ -14,13 +14,17 @@ i v próze.
   řádku `**Styl scény (🔞):**` do konce). Zda je zaškrtnuté, se pozná ze zadání. Generování se stylem označí
   scénu 🔞, takže běh použije AI pro 🔞. Prázdné zadání scény 🔞 má styl předvyplněný.
 - **Délka** – krátký / střední / delší úvod.
+- **Navázat na předchozí scénu „…“** – jen když scéna má předchozí (podle pořadí). AI dostane shrnutí předchozí
+  scény (`SceneMeta.summary`) a krátký konec jejího textu, jen pro tento běh – do zadání scény se nic neuloží. Chybí‑li
+  shrnutí nebo je zastaralé, dialog na to upozorní. Výjimka z hranice kontextu (materiál mimo aktuální scénu jinak
+  přináší sestavovač kontextu) – volba se týká jen tohoto generátoru a hráč ji zapíná sám (rozhodl Lukáš).
 - **Vytvořit tajné pozadí scény** – jen v hrané scéně.
 - **Připravit prompt pro Midjourney** – po vygenerování textu se spustí druhý běh. Tlačítkem „Znovu z textu“ jde
   prompt připravit z ručně upraveného úvodu.
 - **Vložit do scény** – hraná scéna: záznam vypravěče; próza: text na konec dokumentu. Teprve teď se tajné pozadí
   zapíše do skryté paměti scény 🔒. Zahozený nebo znovu vygenerovaný text nic nezanechá.
 
-Volby dialogu (délka, tajné pozadí, Midjourney) si modul pamatuje v nastavení kampaně.
+Volby dialogu (délka, předchozí scéna, tajné pozadí, Midjourney) si modul pamatuje v nastavení kampaně.
 
 ## Data
 - **Nastavení modulu v kampani** (`OpeningSettings`): poslední volby dialogu a text stylu pro 🔞 scény
@@ -38,14 +42,14 @@ Systémové prompty jsou v `server/prompts/` a čtou se při každém běhu (úp
 - `secret-background.md` – připojí se, když se tvoří tajné pozadí; model ho oddělí řádkem `=== TAJNÉ POZADÍ ===`;
 - `image-prompt.md` – prompt pro Midjourney (upravená kopie promptu jádra).
 
-Zpráva pro AI obsahuje zadání kampaně, zadání scény, kontext (builder), skrytou paměť, scénu (lokace s popisem bez
+Zpráva pro AI obsahuje zadání kampaně, zadání scény, kontext (builder), skrytou paměť, předchozí scénu (je‑li volba zapnutá; shrnutí a konec textu), scénu (lokace s popisem bez
 tajemství, popis, postavy – v hrané scéně rozdělené na hráčovy a ostatní) a konec dosavadního textu scény, má‑li
 scéna už nějaký text. Prompt obrázku dostane jen zadání, název a lokaci scény a hotový text úvodu – bez kontextu
 a bez skryté paměti.
 
 ## Rozšiřující body
 Server (`server/`), routy pod `/api/games/:game/modules/scene-opening`:
-- `POST /scenes/:scene/generate` – `{ brief, length, secret }` → `{ runId, text, hasSecret, sceneUpdated }`;
+- `POST /scenes/:scene/generate` – `{ brief, length, secret, previous }` → `{ runId, text, hasSecret, sceneUpdated }`;
   tajné pozadí nikdy nevrací;
 - `POST /scenes/:scene/image-prompt` – `{ parentRunId, text }` → `{ runId, prompt }`;
 - `POST /scenes/:scene/accept` – `{ runId }` → `{ memoryItemId }`; zapíše tajné pozadí do skryté paměti,

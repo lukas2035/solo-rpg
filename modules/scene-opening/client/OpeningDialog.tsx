@@ -8,6 +8,7 @@ import {
   addAdultStyle,
   hasAdultStyle,
   initialBrief,
+  previousScene,
   removeAdultStyle,
   type AcceptResponse,
   type GenerateResponse,
@@ -28,11 +29,13 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
   const settings = parsed.success ? parsed.data : DEFAULT_SETTINGS
   const scene = scenes.find(s => s.id === sceneId)
   const isPlay = scene?.mode === 'play'
+  const prevScene = previousScene(scenes, sceneId)
 
   const [brief, setBrief] = useState(() => (scene ? initialBrief(scene, settings.adultStyle) : ''))
   const [length, setLength] = useState<OpeningLength>(settings.length)
   const [secret, setSecret] = useState(settings.secret)
   const [imagePrompt, setImagePrompt] = useState(settings.imagePrompt)
+  const [previous, setPrevious] = useState(settings.previous)
 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -69,11 +72,12 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
     setBusy(true)
     setError(null)
     setInserted(false)
-    if (length !== settings.length || secret !== settings.secret || imagePrompt !== settings.imagePrompt) {
-      opening.saveSettings({ ...settings, length, secret, imagePrompt }).catch(() => {})
+    if (length !== settings.length || secret !== settings.secret || imagePrompt !== settings.imagePrompt || (prevScene && previous !== settings.previous)) {
+      opening.saveSettings({ ...settings, length, secret, imagePrompt, previous: prevScene ? previous : settings.previous }).catch(() => {})
     }
     try {
-      const response = await opening.api.request<GenerateResponse>('POST', `${path}/generate`, { brief, length, secret: isPlay && secret })
+      const body = { brief, length, secret: isPlay && secret, previous: prevScene !== null && previous }
+      const response = await opening.api.request<GenerateResponse>('POST', `${path}/generate`, body)
       setResult({ runId: response.runId, text: response.text, hasSecret: response.hasSecret })
       setImage(null)
       setImageError(null)
@@ -137,6 +141,20 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
           <ChipGroup label="Délka úvodu" options={LENGTH_OPTIONS} value={length} labels={LENGTH_LABEL} hints={LENGTH_HINT} onChange={setLength} />
 
           <div className="flex flex-col gap-1.5">
+            {prevScene && (
+              <div className="flex flex-col gap-0.5">
+                <label className={checkboxClass} title="AI dostane shrnutí předchozí scény a konec jejího textu – jen pro toto generování, do zadání scény se nic neuloží">
+                  <input type="checkbox" checked={previous} onChange={e => setPrevious(e.target.checked)} />
+                  Navázat na předchozí scénu „{prevScene.title}“
+                </label>
+                {previous && !prevScene.summary.trim() && (
+                  <span className="ml-6 text-xs text-amber-300">⚠️ Předchozí scéna nemá shrnutí – AI dostane jen konec jejího textu. Shrnutí vytvoříš v dialogu té scény.</span>
+                )}
+                {previous && prevScene.summary.trim() && prevScene.summaryStale && (
+                  <span className="ml-6 text-xs text-amber-300">⚠️ Shrnutí předchozí scény je zastaralé – scéna se od něj změnila.</span>
+                )}
+              </div>
+            )}
             <label className={checkboxClass} title="Připíše na konec zadání blok stylu z nastavení modulu; generování pak scénu označí 🔞">
               <input type="checkbox" checked={adultStyle} onChange={e => toggleAdultStyle(e.target.checked)} />
               Styl pro 🔞 scény

@@ -5,6 +5,7 @@ import {
   GENERATOR_ID,
   OpeningOutputSchema,
   hasAdultStyle,
+  previousScene,
   type AcceptResponse,
   type GenerateRequest,
   type GenerateResponse,
@@ -19,8 +20,11 @@ import {
   buildOpeningMessages,
   parseImagePrompt,
   parseOpening,
+  PREVIOUS_PROSE_TAIL_CHARS,
+  PREVIOUS_TEXT_BUDGET_TOKENS,
   sceneTextFromEntries,
   sceneTextFromProse,
+  type PreviousScene,
   type SceneText,
 } from './opening.js'
 
@@ -48,10 +52,17 @@ export class OpeningService {
     return { detail, scene }
   }
 
-  private async sceneText(game: string, detail: GameDetail, scene: SceneMeta): Promise<SceneText | null> {
-    if (scene.mode === 'prose') return sceneTextFromProse(await this.ctx.storage.getSceneDocument(game, scene.id))
+  private async sceneText(game: string, detail: GameDetail, scene: SceneMeta, short = false): Promise<SceneText | null> {
+    if (scene.mode === 'prose') return sceneTextFromProse(await this.ctx.storage.getSceneDocument(game, scene.id), short ? PREVIOUS_PROSE_TAIL_CHARS : undefined)
     const entries = (await this.ctx.storage.getSceneEntries(game, scene.id)) ?? []
-    return sceneTextFromEntries(entries, detail.setup.characters, scene.narrator ?? 'Vypravěč')
+    return sceneTextFromEntries(entries, detail.setup.characters, scene.narrator ?? 'Vypravěč', short ? PREVIOUS_TEXT_BUDGET_TOKENS : undefined)
+  }
+
+  /** Předchozí scéna podle pořadí – shrnutí a krátký konec textu; null = scéna je první */
+  private async previous(game: string, detail: GameDetail, scene: SceneMeta): Promise<PreviousScene | null> {
+    const previous = previousScene(detail.scenes, scene.id)
+    if (!previous) return null
+    return { title: previous.title, summary: previous.summary, text: await this.sceneText(game, detail, previous, true) }
   }
 
   /**
@@ -70,10 +81,16 @@ export class OpeningService {
       game,
       sceneId: scene.id,
       generatorId: GENERATOR_ID,
-      input: { brief: request.brief, length: request.length, secret },
+      input: { brief: request.brief, length: request.length, secret, previous: request.previous },
       secret,
       buildMessages: async material =>
-        buildOpeningMessages(material, { length: request.length, secret, prompts, sceneText: await this.sceneText(game, material.detail, material.scene) }),
+        buildOpeningMessages(material, {
+          length: request.length,
+          secret,
+          prompts,
+          sceneText: await this.sceneText(game, material.detail, material.scene),
+          previous: request.previous ? await this.previous(game, material.detail, material.scene) : null,
+        }),
       parse: result => parseOpening(result.content, secret),
       options: { maxTokens: MAX_TOKENS[request.length] + (secret ? SECRET_EXTRA_TOKENS : 0) },
     })

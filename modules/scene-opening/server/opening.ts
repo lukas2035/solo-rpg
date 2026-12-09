@@ -17,9 +17,21 @@ export interface SceneText {
   omitted: boolean
 }
 
+/** Předchozí scéna, na kterou úvod navazuje */
+export interface PreviousScene {
+  title: string
+  /** Shrnutí scény (`SceneMeta.summary`); prázdné = scéna ho nemá */
+  summary: string
+  /** Konec textu scény */
+  text: SceneText | null
+}
+
 /** Rozpočet pro konec dosavadního textu scény */
 export const SCENE_TEXT_BUDGET_TOKENS = 1500
 const PROSE_TAIL_CHARS = 5000
+/** Rozpočet pro konec textu předchozí scény – hlavní je shrnutí, konec textu jen ukáže, kde děj skončil */
+export const PREVIOUS_TEXT_BUDGET_TOKENS = 600
+export const PREVIOUS_PROSE_TAIL_CHARS = 2000
 
 const LENGTH_TASK: Record<OpeningLength, string> = {
   short: 'Krátký úvod: jeden odstavec, zhruba 60–100 slov.',
@@ -67,20 +79,20 @@ export function sceneMarkdown(material: GenerationMaterial): string {
 }
 
 /** Konec přepisu hrané scény; null = scéna nemá žádnou repliku */
-export function sceneTextFromEntries(entries: StoryEntry[], characters: Character[], narratorName: string): SceneText | null {
+export function sceneTextFromEntries(entries: StoryEntry[], characters: Character[], narratorName: string, budgetTokens = SCENE_TEXT_BUDGET_TOKENS): SceneText | null {
   const story = storyEntries(entries)
   if (story.length === 0) return null
-  const cutoff = transcriptCutoff(story.map(e => e.text), SCENE_TEXT_BUDGET_TOKENS)
+  const cutoff = transcriptCutoff(story.map(e => e.text), budgetTokens)
   return { text: formatTranscript(story.slice(cutoff), characters, narratorName), omitted: cutoff > 0 }
 }
 
 /** Konec textu prózy (obrázky vynechané); null = próza nemá text */
-export function sceneTextFromProse(doc: ProseDoc | null): SceneText | null {
+export function sceneTextFromProse(doc: ProseDoc | null, tailChars = PROSE_TAIL_CHARS): SceneText | null {
   if (!doc) return null
   const markdown = proseDocToMarkdown(doc, () => null).trim()
   if (!markdown) return null
-  if (markdown.length <= PROSE_TAIL_CHARS) return { text: markdown, omitted: false }
-  const tail = markdown.slice(-PROSE_TAIL_CHARS)
+  if (markdown.length <= tailChars) return { text: markdown, omitted: false }
+  const tail = markdown.slice(-tailChars)
   const paragraph = tail.indexOf('\n\n')
   return { text: (paragraph >= 0 ? tail.slice(paragraph) : tail).trim(), omitted: true }
 }
@@ -90,12 +102,26 @@ export interface OpeningMessagesOptions {
   /** Tvořit tajné pozadí */
   secret: boolean
   sceneText: SceneText | null
+  /** Předchozí scéna, na kterou má úvod navázat; null = nenavazovat */
+  previous?: PreviousScene | null
   prompts: OpeningPrompts
+}
+
+/** Shrnutí a konec textu předchozí scény; '' = scéna nemá ani jedno */
+export function previousSceneMarkdown(previous: PreviousScene): string {
+  const parts: string[] = []
+  if (previous.summary.trim()) parts.push(`### Shrnutí\n${previous.summary.trim()}`)
+  if (previous.text) {
+    const note = previous.text.omitted ? '(začátek vynechán)\n\n' : ''
+    parts.push(`### Konec textu\n${note}${previous.text.text}`)
+  }
+  return parts.length ? `## Předchozí scéna: ${previous.title}\n${parts.join('\n\n')}` : ''
 }
 
 export function buildOpeningMessages(material: GenerationMaterial, options: OpeningMessagesOptions): ChatMessage[] {
   const { scene } = material
-  const sections = [material.briefMarkdown, material.sceneBriefMarkdown, material.contextMarkdown, material.memoryMarkdown, sceneMarkdown(material)]
+  const previous = options.previous ? previousSceneMarkdown(options.previous) : ''
+  const sections = [material.briefMarkdown, material.sceneBriefMarkdown, material.contextMarkdown, material.memoryMarkdown, previous, sceneMarkdown(material)]
 
   if (options.sceneText) {
     const note = options.sceneText.omitted ? '(začátek vynechán)\n\n' : ''
@@ -104,6 +130,7 @@ export function buildOpeningMessages(material: GenerationMaterial, options: Open
 
   const task = [
     options.sceneText ? 'Napiš úvod této scény tak, aby plynule navázal na její dosavadní text.' : 'Napiš úvod této scény.',
+    ...(previous ? ['Děj navazuje na předchozí scénu – respektuj, jak skončila; neopakuj ji ani ji znovu nevyprávěj.'] : []),
     LENGTH_TASK[options.length],
     scene.mode === 'play'
       ? 'Text bude replikou vypravěče na začátku hrané scény; hráč na něj odpoví jednáním svých postav.'

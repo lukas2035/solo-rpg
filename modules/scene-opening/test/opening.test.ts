@@ -7,9 +7,10 @@ import {
   addAdultStyle,
   hasAdultStyle,
   initialBrief,
+  previousScene,
   removeAdultStyle,
 } from '../shared/index.js'
-import { buildImagePromptMessages, buildOpeningMessages, parseImagePrompt, parseOpening, sceneTextFromEntries, sceneTextFromProse } from '../server/opening.js'
+import { buildImagePromptMessages, buildOpeningMessages, parseImagePrompt, parseOpening, previousSceneMarkdown, sceneTextFromEntries, sceneTextFromProse } from '../server/opening.js'
 
 const STYLE = `${ADULT_STYLE_MARKER}\nPiš otevřeně.`
 
@@ -130,6 +131,22 @@ describe('sestavení zpráv', () => {
       prompts,
     })
     expect(messages[1].content).toMatchSnapshot()
+  })
+
+  it('navázání na předchozí scénu', () => {
+    const previous = { title: 'Útěk z vesnice', summary: 'Hrdinové utekli před davem.', text: { text: 'Klára: Rychle, k hřbitovu!', omitted: true } }
+    const messages = buildOpeningMessages(material('play', false), { length: 'short', secret: false, sceneText: null, previous, prompts })
+    expect(messages[1].content).toMatchSnapshot()
+    expect(previousSceneMarkdown({ title: 'Prázdná', summary: ' ', text: null })).toBe('')
+    expect(previousSceneMarkdown({ title: 'Jen shrnutí', summary: 'Shrnutí.', text: null })).toBe('## Předchozí scéna: Jen shrnutí\n### Shrnutí\nShrnutí.')
+  })
+
+  it('předchozí scéna podle pořadí', () => {
+    const scenes = [{ id: 'c', order: 5 }, { id: 'a', order: 1 }, { id: 'b', order: 3 }]
+    expect(previousScene(scenes, 'c')?.id).toBe('b')
+    expect(previousScene(scenes, 'b')?.id).toBe('a')
+    expect(previousScene(scenes, 'a')).toBeNull()
+    expect(previousScene(scenes, 'x')).toBeNull()
   })
 
   it('prompt obrázku vychází z textu úvodu, ne z kontextu ani paměti', () => {

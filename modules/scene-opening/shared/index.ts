@@ -38,11 +38,13 @@ export const OpeningSettingsSchema = z.object({
   length: OpeningLengthSchema.default('medium'),
   secret: z.boolean().default(true),
   imagePrompt: z.boolean().default(false),
+  /** Navázat na předchozí scénu (její shrnutí a konec textu) */
+  previous: z.boolean().default(true),
   adultStyle: z.string().max(4000).default(DEFAULT_ADULT_STYLE),
 })
 export type OpeningSettings = z.infer<typeof OpeningSettingsSchema>
 
-export const DEFAULT_SETTINGS: OpeningSettings = { length: 'medium', secret: true, imagePrompt: false, adultStyle: DEFAULT_ADULT_STYLE }
+export const DEFAULT_SETTINGS: OpeningSettings = { length: 'medium', secret: true, imagePrompt: false, previous: true, adultStyle: DEFAULT_ADULT_STYLE }
 
 /** Maximální délka zadání scény – stejná jako `SceneInputSchema.aiPrompt` v jádru */
 export const BRIEF_MAX_LENGTH = 5000
@@ -56,6 +58,8 @@ export const GenerateRequestSchema = z.object({
   length: OpeningLengthSchema,
   /** Vytvořit tajné pozadí (jen hraná scéna; v próze se ignoruje) */
   secret: z.boolean(),
+  /** Poslat AI shrnutí a konec textu předchozí scény (podle pořadí); jen pro tento běh, do scény se nic neukládá */
+  previous: z.boolean().default(false),
 })
 export type GenerateRequest = z.infer<typeof GenerateRequestSchema>
 
@@ -101,6 +105,15 @@ export const OpeningOutputSchema = z.object({
 export type OpeningOutput = z.infer<typeof OpeningOutputSchema>
 
 // ---------- Styl pro 🔞 scény v zadání scény ----------
+
+/** Předchozí scéna podle pořadí; null = scéna je první */
+export function previousScene<T extends { id: string; order: number }>(scenes: readonly T[], sceneId: string): T | null {
+  const current = scenes.find(s => s.id === sceneId)
+  if (!current) return null
+  let best: T | null = null
+  for (const s of scenes) if (s.order < current.order && (!best || s.order > best.order)) best = s
+  return best
+}
 
 /** Zadání obsahuje blok stylu pro 🔞 scény (= zaškrtávátko je zaškrtnuté) */
 export const hasAdultStyle = (brief: string): boolean => brief.includes(ADULT_STYLE_MARKER)

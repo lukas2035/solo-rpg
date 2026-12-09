@@ -120,6 +120,45 @@ Krátký úvod: jeden odstavec, zhruba 60–100 slov.
 Text bude replikou vypravěče na začátku hrané scény; hráč na něj odpoví jednáním svých postav."
 `;
 
+exports[`sestavení zpráv > navázání na předchozí scénu 1`] = `
+"## Kampaň
+Temná fantasy.
+
+## Zadání scény
+Hororová scéna, pomalé tempo.
+
+## Předchozí scéna: Útěk z vesnice
+### Shrnutí
+Hrdinové utekli před davem.
+
+### Konec textu
+(začátek vynechán)
+
+Klára: Rychle, k hřbitovu!
+
+## Scéna: Noc na hřbitově
+Lokace: Hřbitov
+Popis lokace:
+Starý hřbitov za vsí.
+Popis scény:
+Postavy hledají ztracený hrob.
+
+## Postavy hráče (za ty nemluv ani nejednej)
+- **Klára (Klára Nová)**
+  Mladá kněžka.
+- **Bran (Bran Stín)**
+
+## Další postavy ve scéně
+- **Hrobník (Hrobník Josef)**
+  Shrbený stařec.
+
+## Úkol
+Napiš úvod této scény.
+Děj navazuje na předchozí scénu – respektuj, jak skončila; neopakuj ji ani ji znovu nevyprávěj.
+Krátký úvod: jeden odstavec, zhruba 60–100 slov.
+Text bude replikou vypravěče na začátku hrané scény; hráč na něj odpoví jednáním svých postav."
+`;
+
 exports[`sestavení zpráv > prompt obrázku vychází z textu úvodu, ne z kontextu ani paměti 1`] = `
 [
   {

@@ -71,7 +71,7 @@ const mockAi = (...contents: string[]) => {
 
 const url = (scene: SceneMeta, action: string) => `/api/games/${encodeURIComponent(G)}/modules/${MODULE_ID}/scenes/${scene.id}/${action}`
 const post = (scene: SceneMeta, action: string, payload: object) => app.inject({ method: 'POST', url: url(scene, action), payload })
-const generate = async (scene: SceneMeta, payload: Partial<{ brief: string; length: string; secret: boolean }> = {}) => {
+const generate = async (scene: SceneMeta, payload: Partial<{ brief: string; length: string; secret: boolean; previous: boolean }> = {}) => {
   const res = await post(scene, 'generate', { brief: 'Hororová scéna, pomalé tempo.', length: 'medium', secret: true, ...payload })
   expect(res.statusCode).toBe(200)
   return { body: res.json<GenerateResponse>(), raw: res.body }
@@ -220,6 +220,27 @@ describe('generování úvodu', () => {
     await storage.saveSceneEntries(G, play.id, [{ id: 'e1', characterName: null, narratorName: 'Vypravěč', text: 'Brána zavrzala.', timestamp: 1 }])
     const { body } = await generate(play, { secret: false })
     expect((await runOf(body.runId)).trace!.messages[1].content).toContain('## Dosavadní text scény (konec)')
+  })
+
+  it('na přání naváže na předchozí scénu (shrnutí a konec textu), jen pro tento běh', async () => {
+    mockAi(OPENING)
+    await storage.saveSceneEntries(G, play.id, [{ id: 'e1', characterName: null, narratorName: 'Vypravěč', text: 'Hrobník zmizel v kryptě.', timestamp: 1 }])
+    await storage.updateScene(G, play.id, { title: play.title, summary: 'Hrdinové našli kryptu, hrobník utekl.' })
+
+    const linked = await generate(prose, { previous: true })
+    const user = (await runOf(linked.body.runId)).trace!.messages[1].content
+    expect(user).toContain('## Předchozí scéna: Noc na hřbitově')
+    expect(user).toContain('Hrdinové našli kryptu, hrobník utekl.')
+    expect(user).toContain('Hrobník zmizel v kryptě.')
+    expect(user).toContain('Děj navazuje na předchozí scénu')
+    expect((await sceneOf(prose)).aiPrompt).not.toContain('krypt')
+
+    const plain = await generate(prose)
+    expect((await runOf(plain.body.runId)).trace!.messages[1].content).not.toContain('## Předchozí scéna')
+
+    // První scéna předchozí nemá – volba nic nepřidá
+    const first = await generate(play, { previous: true, secret: false })
+    expect((await runOf(first.body.runId)).trace!.messages[1].content).not.toContain('## Předchozí scéna')
   })
 })
 
