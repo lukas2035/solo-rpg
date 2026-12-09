@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Note, SceneMeta, SceneMode, StoryLocation } from '@solo-rpg/shared'
+import type { GraphEntity, Note, SceneMeta, SceneMode, StoryLocation } from '@solo-rpg/shared'
 import type { ModuleForm } from '@solo-rpg/module-sdk/client'
 import ModuleSlot from '../moduleHost/ModuleSlot'
 import { MODULE_MANIFESTS } from '../moduleHost/registry'
@@ -24,6 +24,8 @@ export interface SceneFormValues {
   aiCharacters: string[]
   /** Název místa, kde se scéna odehrává */
   location: string | null
+  /** Dějová linka, do které scéna patří */
+  storylineId: string | null
   /** Pozice scény v pořadí (1 = první); ostatní scény se přečíslují */
   order: number
   /** Režim scény: hraná (repliky postav) nebo próza (textový editor); vzhled prózy (pozadí, písmo) se nastavuje v editoru */
@@ -69,6 +71,12 @@ interface SceneModalProps {
   allCharacters: SceneCharacterOption[]
   /** Místa hry (výběr „odehrává se v“) */
   allLocations?: StoryLocation[]
+  /** Založí nové místo z výběru místa; vrátí jeho název */
+  onCreateLocation?: (name: string) => Promise<string>
+  /** Dějové linky kampaně (výběr linky scény; nabízí neuzavřené a dosavadní linku scény) */
+  storylines?: GraphEntity[]
+  /** Linka nové scény (aktuální linka kampaně) */
+  defaultStorylineId?: string | null
   /** Poznámkové listy hry (výběr připnutých) */
   allNotes?: Note[]
   /** Předvybrané připnuté listy pro novou scénu (typicky listy poslední scény) */
@@ -91,7 +99,7 @@ interface SceneModalProps {
 }
 
 /** Dialog pro vytvoření a úpravu scény (název, pozice, obrázek = pozadí scény, markdown popis, shrnutí děje, přítomné postavy) */
-export default function SceneModal({ game, onLibraryChanged, scene, scenes, image, defaultMode = 'play', defaultAdult = false, defaultTitle = '', defaultCharacters = [], defaultAiCharacters = [], defaultLocation = null, allCharacters, allLocations = [], allNotes = [], defaultNotes = [], required = false, onSubmit, onCreateCharacter, onSummarize, onDelete, onClose, moduleForm }: SceneModalProps) {
+export default function SceneModal({ game, onLibraryChanged, scene, scenes, image, defaultMode = 'play', defaultAdult = false, defaultTitle = '', defaultCharacters = [], defaultAiCharacters = [], defaultLocation = null, allCharacters, allLocations = [], onCreateLocation, storylines = [], defaultStorylineId = null, allNotes = [], defaultNotes = [], required = false, onSubmit, onCreateCharacter, onSummarize, onDelete, onClose, moduleForm }: SceneModalProps) {
   const isEdit = scene !== null
   const sorted = [...scenes].sort((a, b) => a.order - b.order)
   // Pozice podle indexu v seřazeném seznamu (soubory ve vaultu mohou mít mezery v číslování)
@@ -108,6 +116,10 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
   const [selected, setSelected] = useState<string[]>(scene?.characters ?? defaultCharacters)
   const [aiSelected, setAiSelected] = useState<string[]>(scene?.aiCharacters ?? defaultAiCharacters)
   const [location, setLocation] = useState<string | null>(scene ? scene.location : defaultLocation)
+  /** Název nového místa (null = vybírá se z existujících) */
+  const [newLocation, setNewLocation] = useState<string | null>(null)
+  const [storylineId, setStorylineId] = useState<string | null>(scene ? scene.storylineId : defaultStorylineId)
+  const storylineOptions = storylines.filter(s => s.status !== 'closed' || s.id === storylineId).sort((a, b) => a.name.localeCompare(b.name, 'cs'))
   const [notes, setNotes] = useState<string[]>(scene?.notes ?? defaultNotes)
   const sortedNotes = [...allNotes].sort((a, b) => a.title.localeCompare(b.title, 'cs'))
   const notesSelected = sortedNotes.filter(n => notes.includes(n.title))
@@ -182,6 +194,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
     setSaving(true)
     setError(null)
     try {
+      const createdLocation = newLocation?.trim() && onCreateLocation ? await onCreateLocation(newLocation.trim()) : null
       await onSubmit({
         title: trimmed,
         description,
@@ -189,7 +202,8 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
         image: imageChanged ? editImage : undefined,
         characters: selected.filter(n => allCharacters.some(c => c.name === n)),
         aiCharacters: aiSelected.filter(n => selected.includes(n) && allCharacters.some(c => c.name === n)),
-        location: location && allLocations.some(l => l.title === location) ? location : null,
+        location: createdLocation ?? (location && allLocations.some(l => l.title === location) ? location : null),
+        storylineId: storylineId && storylines.some(s => s.id === storylineId) ? storylineId : null,
         order,
         mode,
         adult,
@@ -290,15 +304,32 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
                 </select>
               </label>
             )}
-            {allLocations.length > 0 && (
+            {storylineOptions.length > 0 && (
+              <label className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">
+                Dějová linka
+                <select value={storylineId ?? ''} onChange={(e) => setStorylineId(e.target.value || null)} className={inputClass}>
+                  <option value="">— žádná —</option>
+                  {storylineOptions.map(s => <option key={s.id} value={s.id}>{s.name}{s.status === 'closed' ? ' (uzavřená)' : ''}</option>)}
+                </select>
+              </label>
+            )}
+            {(allLocations.length > 0 || onCreateLocation) && (
               <label className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">
                 Odehrává se v
-                <select value={location ?? ''} onChange={(e) => setLocation(e.target.value || null)} className={inputClass}>
+                <select
+                  value={newLocation !== null ? '__new__' : location ?? ''}
+                  onChange={(e) => { if (e.target.value === '__new__') setNewLocation(''); else { setNewLocation(null); setLocation(e.target.value || null) } }}
+                  className={inputClass}
+                >
                   <option value="">— neuvedeno —</option>
                   {[...allLocations].sort((a, b) => a.title.localeCompare(b.title, 'cs')).map(l => (
                     <option key={l.id} value={l.title}>{l.title}</option>
                   ))}
+                  {onCreateLocation && <option value="__new__">＋ Nové místo…</option>}
                 </select>
+                {newLocation !== null && (
+                  <input type="text" autoFocus value={newLocation} onChange={(e) => setNewLocation(e.target.value)} placeholder="Název nového místa" className={inputClass} />
+                )}
               </label>
             )}
             <label className="flex flex-col gap-1 text-left text-sm text-[var(--text)] flex-1">

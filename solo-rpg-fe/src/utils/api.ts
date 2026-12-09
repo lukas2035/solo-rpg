@@ -75,10 +75,13 @@ const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? ''
 
 export class ApiError extends Error {
   readonly status: number
+  /** 409 při kolizi jména v grafu: id existující entity */
+  readonly existingId?: string
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, existingId?: string) {
     super(message)
     this.status = status
+    this.existingId = existingId
   }
 }
 
@@ -117,13 +120,15 @@ async function send(method: string, url: string, body?: unknown, init?: { keepal
   })
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`
+    let existingId: string | undefined
     try {
-      const data = (await response.json()) as { error?: string }
+      const data = (await response.json()) as { error?: string; existingId?: string }
       if (data.error) message = data.error
+      existingId = data.existingId
     } catch {
       // tělo není JSON
     }
-    throw new ApiError(response.status, message)
+    throw new ApiError(response.status, message, existingId)
   }
   return response
 }

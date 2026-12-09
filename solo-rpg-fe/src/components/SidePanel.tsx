@@ -1,19 +1,21 @@
-export type SidePanelTab = 'locations'
+import type { GraphEntityKind } from '@solo-rpg/shared'
+import { GRAPH_KIND_META, GRAPH_TABS } from '../utils/graph'
+
+/** Záložky prohlížeče grafu = druhy entit */
+export type SidePanelTab = GraphEntityKind
 
 interface SidePanelProps {
   tab: SidePanelTab
   onTabChange: (tab: SidePanelTab) => void
-  /** Odznaky na záložkách (počet míst) */
+  /** Odznaky na záložkách (počty entit) */
   counts: Record<SidePanelTab, number>
   onClose: () => void
   children: React.ReactNode
 }
 
-const TABS: { id: SidePanelTab; icon: string; label: string }[] = [
-  { id: 'locations', icon: '📍', label: 'Místa' },
-]
+const TABS: { id: SidePanelTab; icon: string; label: string }[] = GRAPH_TABS.map(id => ({ id, icon: GRAPH_KIND_META[id].icon, label: GRAPH_KIND_META[id].plural }))
 
-/** Postranní panel kampaně vpravo od příběhu – záložky (zatím jen Místa; zalamují se do více řádků) */
+/** Postranní panel kampaně vpravo od příběhu – prohlížeč grafu se záložkami podle druhu entit (zalamují se do více řádků) */
 export default function SidePanel({ tab, onTabChange, counts, onClose, children }: SidePanelProps) {
   return (
     <aside className="w-[440px] max-w-full flex-shrink-0 h-full flex flex-col bg-[#0c0c0c]/95 border-l-2 border-[var(--accent)]/40 text-[var(--text)]">

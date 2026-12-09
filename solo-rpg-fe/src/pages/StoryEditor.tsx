@@ -1,9 +1,9 @@
 import { useParams, useNavigate } from 'react-router-dom'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { campaignNarratorName } from '@solo-rpg/shared'
-import type { Character, CharacterInput, GameSettings, GameSetup, ImageRef, LocationInput, Narrator, Note, ProseAiRequest, ProseBackground, ProseDoc, ProseFont, ProseFontPreset, ProsePromptEntry, SceneInput, SceneMeta, StoryEntry as ApiStoryEntry, StoryLocation } from '@solo-rpg/shared'
-import { DEFAULT_CAMPAIGN_PREFERENCES, DEFAULT_PROSE_BACKGROUND, locationPath, previousSceneWithSummary } from '@solo-rpg/shared'
-import type { CampaignPreferences, GraphSnapshot } from '@solo-rpg/shared'
+import type { Character, CharacterInput, GameSettings, GameSetup, ImageRef, Narrator, Note, ProseAiRequest, ProseBackground, ProseDoc, ProseFont, ProseFontPreset, ProsePromptEntry, SceneInput, SceneMeta, StoryEntry as ApiStoryEntry, StoryLocation } from '@solo-rpg/shared'
+import { DEFAULT_CAMPAIGN_PREFERENCES, DEFAULT_PROSE_BACKGROUND, previousSceneWithSummary } from '@solo-rpg/shared'
+import type { CampaignPreferences, GraphEntity, GraphEntityKind, GraphSnapshot } from '@solo-rpg/shared'
 import CharacterBar from '../components/CharacterBar'
 import StoryPanel from '../components/StoryPanel'
 import InputArea from '../components/InputArea'
@@ -36,8 +36,9 @@ import ImagePromptModal from '../components/ImagePromptModal'
 import ProseBackgroundModal, { type ProseBackgroundDraft } from '../components/ProseBackgroundModal'
 import SceneBar from '../components/SceneBar'
 import { needsSummary } from '../utils/scenes'
-import LocationsPanel, { type DisplayLocation } from '../components/LocationsPanel'
-import LocationModal, { type LocationFormValues } from '../components/LocationModal'
+import GraphPanel from '../components/graph/GraphPanel'
+import GraphEntityModal from '../components/graph/GraphEntityModal'
+import SceneEntityModal from '../components/graph/SceneEntityModal'
 import SidePanel, { type SidePanelTab } from '../components/SidePanel'
 import * as api from '../utils/api'
 import { buildGameMarkdown, defaultExportNotes, downloadTextFile, exportFileName, proseToPlainMarkdown } from '../utils/exportGame'
@@ -86,7 +87,7 @@ function notesFloatingDefaultBox() {
 }
 type SceneModalState = { mode: 'create' } | { mode: 'edit'; id: string }
 /** Nové místo může mít předvyplněného rodiče (z detailu rodiče) */
-type LocationModalState = { mode: 'create'; parent?: string | null } | { mode: 'edit'; id: string }
+type GraphModalState = { mode: 'create'; kind: GraphEntityKind; parentId?: string | null } | { mode: 'edit'; id: string }
 
 const SETUP_AUTOSAVE_MS = 600
 /** Prázdný graf, než se načte */
@@ -151,7 +152,10 @@ export default function StoryEditor() {
   const [sceneModal, setSceneModal] = useState<SceneModalState | null>(null)
   const [sidePanel, setSidePanel] = useState<SidePanelTab | null>(null)
   const [locations, setLocations] = useState<StoryLocation[]>([])
-  const [locationModal, setLocationModal] = useState<LocationModalState | null>(null)
+  /** Detail entity grafu (prohlížeč grafu) */
+  const [graphModal, setGraphModal] = useState<GraphModalState | null>(null)
+  /** „Entita do scény“ (🧩 v pásu scény) */
+  const [sceneEntityOpen, setSceneEntityOpen] = useState(false)
   const [showShortcutNumbers, setShowShortcutNumbers] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   /** Cesty souborů změněných mimo aplikaci; null = žádné nevyřízené změny */
@@ -163,6 +167,7 @@ export default function StoryEditor() {
   const moduleRuntime = useModuleRuntime()
   const sceneFormHost = useModuleFormHost()
   const characterFormHost = useModuleFormHost()
+  const graphFormHost = useModuleFormHost()
 
   // Sledování změn ve složce hry (SSE z BE)
   useEffect(() => {
@@ -371,21 +376,14 @@ export default function StoryEditor() {
     () => (sceneModal?.mode === 'edit' ? scenes.find(s => s.id === sceneModal.id) ?? null : null),
     [sceneModal, scenes]
   )
-  const displayLocations = useMemo<DisplayLocation[]>(
-    () => locations.map(l => ({
-      ...l,
-      imageUrl: assetUrl(gameName, l.image, assetVersion),
-      path: locationPath(l, locations),
-      childCount: locations.filter(c => c.parentLocation === l.title).length,
-    })),
-    [locations, gameName, assetVersion]
+  const graphEntityImage = useCallback((entity: GraphEntity) => assetUrl(gameName, entity.image, assetVersion), [gameName, assetVersion])
+  const editingGraphEntity = useMemo(
+    () => (graphModal?.mode === 'edit' ? graph.entities.find(e => e.id === graphModal.id) ?? null : null),
+    [graphModal, graph]
   )
-  const editingLocation = useMemo(
-    () => (locationModal?.mode === 'edit' ? locations.find(l => l.id === locationModal.id) ?? null : null),
-    [locationModal, locations]
-  )
-  const locationChildren = useMemo(() => (editingLocation ? locations.filter(l => l.parentLocation === editingLocation.title) : []), [locations, editingLocation])
-  const locationScenes = useMemo(() => (editingLocation ? scenes.filter(s => s.location === editingLocation.title) : []), [scenes, editingLocation])
+  const storylines = useMemo(() => graph.entities.filter(e => e.kind === 'storyline'), [graph])
+  /** Aktuální linka kampaně, jen pokud existuje a není uzavřená (výchozí linka nové scény) */
+  const activeStorylineId = storylines.some(s => s.id === preferences.currentStorylineId && s.status !== 'closed') ? preferences.currentStorylineId : null
   /**
    * Interaktivní pohled: obrázek celý vlevo, scéna ve sloupci vpravo, horní lišty skryté. Hraná scéna ukazuje pozadí,
    * próza obrázek z textu (podle scrollování, nebo na který autor klikl).
@@ -649,6 +647,7 @@ export default function StoryEditor() {
       saved = await api.updateCharacter(gameName, saved.id, { ...base, image: ref })
     }
     setCharacters(prev => [...prev, saved])
+    void refreshGraphSilently()
     return toCharacterOption(saved)
   }
 
@@ -1065,6 +1064,7 @@ export default function StoryEditor() {
       characters: values.characters,
       aiCharacters: values.aiCharacters,
       location: values.location,
+      storylineId: values.storylineId,
       order: values.order,
       mode: values.mode,
       adult: values.adult,
@@ -1105,47 +1105,38 @@ export default function StoryEditor() {
   }
 
   /** Z detailu entity přeskočit na jinou entitu (zavře aktuální dialog) */
-  const closeEntityModals = () => { setLocationModal(null); setSceneModal(null) }
-  const openLocation = (location: StoryLocation) => { closeEntityModals(); setLocationModal({ mode: 'edit', id: location.id }) }
+  const closeEntityModals = () => { setGraphModal(null); setSceneModal(null) }
+  const openGraphEntity = (entity: GraphEntity) => { closeEntityModals(); setGraphModal({ mode: 'edit', id: entity.id }) }
   const openScene = (scene: SceneMeta) => { closeEntityModals(); setSceneModal({ mode: 'edit', id: scene.id }) }
 
-  // ---------- místa ----------
+  // ---------- graf entit (docs/ARCHITECTURE_ENTITY_GRAPH.md §7) ----------
 
-  const upsertLocation = (saved: StoryLocation) =>
-    setLocations(prev => (prev.some(l => l.id === saved.id) ? prev.map(l => (l.id === saved.id ? saved : l)) : [...prev, saved]))
-
-  /** Po přejmenování místa promítnout nový název do vazeb (BE to udělal v úložišti) */
-  const renameLocationLocally = (oldTitle: string, newTitle: string) => {
-    setLocations(prev => prev.map(l => (l.parentLocation === oldTitle ? { ...l, parentLocation: newTitle } : l)))
-    setScenes(prev => prev.map(s => (s.location === oldTitle ? { ...s, location: newTitle } : s)))
+  /**
+   * Po změně grafu: znovu načíst graf a s ním i to, co se v editoru odvozuje z entit (místa, scény – jejich místo
+   * a linka, postavy – jména a sloučení). Dočasné postavy (bez souboru) zůstávají.
+   */
+  const refreshGraph = async () => {
+    const [detail, loadedGraph] = await Promise.all([api.getGame(gameName), api.getGraph(gameName)])
+    setGraph(loadedGraph)
+    setLocations(detail.locations)
+    setScenes(detail.scenes)
+    setCharacters(prev => [...detail.setup.characters, ...prev.filter(c => isEphemeral(c) && !detail.setup.characters.some(d => d.name === c.name))])
+    // Smazaná linka už není aktuální (BE ji vynuloval i v uložených předvolbách)
+    setPreferences(prev => (prev.currentStorylineId && !loadedGraph.entities.some(e => e.id === prev.currentStorylineId) ? { ...prev, currentStorylineId: null } : prev))
+    moduleRuntime.emit('graph.changed', {})
   }
 
-  const handleLocationSubmit = async (values: LocationFormValues) => {
-    const editing = editingLocation
-    const base: LocationInput = {
-      title: values.title,
-      parentLocation: values.parentLocation,
-      state: values.state,
-    }
-    // Nejdřív místo (kontrola duplicitního názvu a cyklu v hierarchii), teprve pak obrázek pojmenovaný podle ní
-    let saved = editing
-      ? await api.updateLocation(gameName, editing.id, { ...base, image: values.image === null ? null : undefined })
-      : await api.createLocation(gameName, base)
-    if (values.image) {
-      const ref = await api.storeImage(gameName, 'location', values.image, saved.title)
-      saved = await api.updateLocation(gameName, saved.id, { ...base, image: ref })
-    }
-    upsertLocation(saved)
-    if (editing && editing.title !== saved.title) renameLocationLocally(editing.title, saved.title)
-  }
+  /** Jen graf – po změnách postav mimo graf (jméno, portrét, smazání); chyba se jen zaloguje */
+  const refreshGraphSilently = () => api.getGraph(gameName).then(g => { setGraph(g); moduleRuntime.emit('graph.changed', {}) }).catch(error => console.error('Načtení grafu selhalo:', error))
 
-  const deleteLocation = async (locationId: string) => {
-    const location = locations.find(l => l.id === locationId)
-    await api.deleteLocation(gameName, locationId)
-    setLocations(prev => prev
-      .filter(l => l.id !== locationId)
-      .map(l => (location && l.parentLocation === location.title ? { ...l, parentLocation: null } : l)))
-    if (location) setScenes(prev => prev.map(s => (s.location === location.title ? { ...s, location: null } : s)))
+  /** Aktuální dějová linka kampaně – předvolba, uloží se autosavem nastavení */
+  const setCurrentStoryline = (id: string | null) => setPreferences(prev => ({ ...prev, currentStorylineId: id }))
+
+  /** Nové místo z dialogu scény; vrací jeho název (scéna se na místo odkazuje názvem) */
+  const createLocationFromSceneModal = async (name: string): Promise<string> => {
+    await api.createGraphEntity(gameName, { kind: 'location', name })
+    await refreshGraph()
+    return name
   }
 
   // ---------- moduly (docs/ARCHITECTURE_MODULES.md §8) ----------
@@ -1304,9 +1295,8 @@ export default function StoryEditor() {
         onOpenSession={() => setShowSessionModal(true)}
         sessionRunning={sessionTimer.running}
         sessionPaused={!sessionTimer.running && sessionTimer.elapsed > 0}
-        onToggleLocations={() => setSidePanel(p => (p === 'locations' ? null : 'locations'))}
-        locationsOpen={sidePanel === 'locations'}
-        locationCount={locations.length}
+        onToggleGraph={() => setSidePanel(p => (p ? null : 'storyline'))}
+        graphOpen={sidePanel !== null}
         onClearStory={handleClearStory}
         onImportTranscript={currentSceneId ? () => setShowImportModal(true) : undefined}
         onShowBackground={() => {
@@ -1333,6 +1323,10 @@ export default function StoryEditor() {
         onFillSummaries={fillMissingSummaries}
         summaryProgress={bulkSummary}
         onImagePrompt={() => setShowImagePrompt(true)}
+        storylines={storylines}
+        currentStorylineId={activeStorylineId}
+        onCurrentStorylineChange={setCurrentStoryline}
+        onAddEntity={() => setSceneEntityOpen(true)}
       />
       )}
 
@@ -1496,18 +1490,28 @@ export default function StoryEditor() {
           )}
         </div>
 
-        {/* Postranní panel kampaně (záložka Místa) */}
+        {/* Postranní panel kampaně – prohlížeč grafu entit */}
         {sidePanel && !interactiveView && (
           <SidePanel
             tab={sidePanel}
             onTabChange={setSidePanel}
-            counts={{ locations: locations.length }}
+            counts={{
+              storyline: storylines.length,
+              character: graph.entities.filter(e => e.kind === 'character').length,
+              location: graph.entities.filter(e => e.kind === 'location').length,
+              other: graph.entities.filter(e => e.kind === 'other').length,
+            }}
             onClose={() => setSidePanel(null)}
           >
-            <LocationsPanel
-              locations={displayLocations}
-              onCreate={() => setLocationModal({ mode: 'create' })}
-              onEdit={(l) => setLocationModal({ mode: 'edit', id: l.id })}
+            <GraphPanel
+              key={sidePanel}
+              kind={sidePanel}
+              graph={graph}
+              scenes={scenes}
+              currentStorylineId={activeStorylineId}
+              imageUrl={graphEntityImage}
+              onOpen={openGraphEntity}
+              onCreate={(kind) => setGraphModal({ mode: 'create', kind })}
             />
           </SidePanel>
         )}
@@ -1637,8 +1641,8 @@ export default function StoryEditor() {
           onLibraryChanged={handleProseLibraryChanged}
           character={editingCharacter}
           image={editingCharacter ? assetUrl(gameName, editingCharacter.image, assetVersion) : null}
-          onSubmit={handleCharacterSubmit}
-          onDelete={editingCharacter ? () => deleteCharacter(editingCharacter.id) : undefined}
+          onSubmit={async (values) => { await handleCharacterSubmit(values); void refreshGraphSilently() }}
+          onDelete={editingCharacter ? async () => { await deleteCharacter(editingCharacter.id); void refreshGraphSilently() } : undefined}
           onClose={() => setCharacterModal(null)}
           moduleSlot={{ form: characterFormHost.form, entityId: editingCharacter && !isEphemeral(editingCharacter) ? editingCharacter.id : null }}
         />
@@ -1655,23 +1659,33 @@ export default function StoryEditor() {
           onClose={() => setCharacterPickerOpen(false)}
         />
       )}
-      {/* Vytvoření / úprava místa */}
-      {locationModal && (
-        <LocationModal
-          key={locationModal.mode === 'edit' ? locationModal.id : 'new'}
-          location={editingLocation}
-          image={editingLocation ? assetUrl(gameName, editingLocation.image, assetVersion) : null}
-          defaultParent={locationModal.mode === 'create' ? locationModal.parent ?? null : null}
-          otherLocations={locations.filter(l => l.id !== editingLocation?.id)}
-          childLocations={locationChildren}
-          relatedScenes={locationScenes}
-          onSubmit={handleLocationSubmit}
-          onDelete={editingLocation ? () => deleteLocation(editingLocation.id) : undefined}
-          onCreateChild={editingLocation ? () => setLocationModal({ mode: 'create', parent: editingLocation.title }) : undefined}
-          onOpenLocation={openLocation}
+      {/* Detail / založení entity grafu */}
+      {graphModal && (graphModal.mode === 'create' || editingGraphEntity) && (
+        <GraphEntityModal
+          key={graphModal.mode === 'edit' ? graphModal.id : `new-${graphModal.kind}-${graphModal.parentId ?? ''}`}
+          game={gameName}
+          graph={graph}
+          scenes={scenes}
+          entity={editingGraphEntity}
+          createKind={graphModal.mode === 'create' ? graphModal.kind : editingGraphEntity!.kind}
+          createParentId={graphModal.mode === 'create' ? graphModal.parentId ?? null : null}
+          imageUrl={graphEntityImage}
+          currentStorylineId={activeStorylineId}
+          onSetCurrentStoryline={setCurrentStoryline}
+          onChanged={refreshGraph}
+          onCreated={(id) => setGraphModal({ mode: 'edit', id })}
+          onOpenEntity={openGraphEntity}
           onOpenScene={openScene}
-          onClose={() => setLocationModal(null)}
+          onCreateChild={(parent) => setGraphModal({ mode: 'create', kind: parent.kind, parentId: parent.id })}
+          onEditCharacter={(id) => { setGraphModal(null); setCharacterModal({ mode: 'edit', id }) }}
+          moduleForm={graphFormHost}
+          onModuleErrors={(errors) => setModuleNotice({ message: `Data modulů se nepodařilo uložit: ${errors.join('; ')}`, kind: 'error' })}
+          onClose={() => setGraphModal(null)}
         />
+      )}
+      {/* Entita do scény (🧩 v pásu scény) */}
+      {sceneEntityOpen && currentScene && (
+        <SceneEntityModal game={gameName} graph={graph} scene={currentScene} onChanged={refreshGraph} onClose={() => setSceneEntityOpen(false)} />
       )}
       {/* Přehled shrnutí všech scén (📚 v pásu scén); úprava scény se otevře nad ním */}
       {showSceneSummaries && (
@@ -1713,6 +1727,9 @@ export default function StoryEditor() {
           defaultLocation={scenes.length > 0 ? scenes[scenes.length - 1].location : null}
           allCharacters={sceneCharacterOptions}
           allLocations={locations}
+          onCreateLocation={createLocationFromSceneModal}
+          storylines={storylines}
+          defaultStorylineId={activeStorylineId}
           allNotes={notes}
           defaultNotes={scenes.length > 0 ? scenes[scenes.length - 1].notes : []}
           required={scenes.length === 0}

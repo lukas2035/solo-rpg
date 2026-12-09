@@ -50,10 +50,9 @@ interface CharacterBarProps {
   sessionRunning?: boolean
   /** Stopky stojí, ale je naměřený čas (pauza) */
   sessionPaused?: boolean
-  onToggleLocations?: () => void
-  locationsOpen?: boolean
-  /** Počet míst (odznak na tlačítku) */
-  locationCount?: number
+  /** Otevře / zavře prohlížeč grafu (dějové linky, postavy, místa, ostatní) */
+  onToggleGraph?: () => void
+  graphOpen?: boolean
   onClearStory?: () => Promise<boolean>
   /** Ikona 📥 → dialog pro vložení odehraného přepisu do aktuální scény */
   onImportTranscript?: () => void
@@ -95,9 +94,8 @@ export default function CharacterBar({
   onOpenSession,
   sessionRunning = false,
   sessionPaused = false,
-  onToggleLocations,
-  locationsOpen = false,
-  locationCount = 0,
+  onToggleGraph,
+  graphOpen = false,
   onClearStory,
   onImportTranscript,
   onOpenBackground,
@@ -465,18 +463,13 @@ export default function CharacterBar({
           )}
           <button
             type="button"
-            onClick={() => onToggleLocations?.()}
-            title={locationsOpen ? 'Skrýt místa' : 'Zobrazit místa'}
+            onClick={() => onToggleGraph?.()}
+            title={graphOpen ? 'Skrýt graf kampaně' : 'Graf kampaně – dějové linky, postavy, místa a ostatní'}
             className={`relative w-8 h-8 rounded-md border bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all ${
-              locationsOpen ? 'border-[var(--accent)] bg-[var(--accent)]/20' : 'border-[var(--accent)]/60'
+              graphOpen ? 'border-[var(--accent)] bg-[var(--accent)]/20' : 'border-[var(--accent)]/60'
             }`}
           >
-            📍
-            {locationCount > 0 && (
-              <span className="absolute top-0 right-0 min-w-[1rem] h-4 px-1 rounded-full bg-[var(--accent)] text-white text-[10px] font-bold flex items-center justify-center leading-none pointer-events-none">
-                {locationCount}
-              </span>
-            )}
+            🧵
           </button>
           {onToggleNotesInPlace && (
             <button
