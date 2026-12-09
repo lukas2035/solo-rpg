@@ -78,6 +78,8 @@ export function validateRegistry(modules: readonly ServerModule[]): void {
  */
 export class ModuleHost {
   private readonly hosted = new Map<string, HostedModule>()
+  /** Fronta `onSceneSummarized` per kampaň – hooky dalšího uložení počkají na předchozí (pořadí děje) */
+  private readonly summaryQueue = new Map<string, Promise<void>>()
 
   constructor(
     modules: readonly ServerModule[],
@@ -232,6 +234,33 @@ export class ModuleHost {
         this.deps.log.warn(`[moduly] ${module.manifest.id}.onSceneDeleting selhal: ${error instanceof Error ? error.message : String(error)}`)
       }
     }
+  }
+
+  /**
+   * Po uložení scény: změnilo‑li se shrnutí a není prázdné, `lifecycle.onSceneSummarized` zapnutých modulů.
+   * Volající na výsledek nečeká – hooky běží na pozadí, v kampani za sebou v pořadí uložení, chyby se jen zalogují;
+   * promise (dokončení těchto hooků) je kvůli testům.
+   */
+  sceneSaved(game: string, sceneId: string, previousSummary: string | undefined, summary: string): Promise<void> {
+    if (!summary.trim() || summary === previousSummary) return Promise.resolve()
+    const notify = async () => {
+      for (const { module } of this.hosted.values()) {
+        const hook = module.lifecycle?.onSceneSummarized
+        if (!hook) continue
+        try {
+          if (!(await this.isEnabled(game, module.manifest.id))) continue
+          await hook.call(module.lifecycle, game, sceneId)
+        } catch (error) {
+          this.deps.log.warn(`[moduly] ${module.manifest.id}.onSceneSummarized selhal: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+    }
+    const queued = (this.summaryQueue.get(game) ?? Promise.resolve()).then(notify)
+    this.summaryQueue.set(game, queued)
+    void queued.then(() => {
+      if (this.summaryQueue.get(game) === queued) this.summaryQueue.delete(game)
+    })
+    return queued
   }
 
   /** Zda má modul v kampani co smazat (data, události, uložené nastavení) – pro „Smazat data modulu“ */

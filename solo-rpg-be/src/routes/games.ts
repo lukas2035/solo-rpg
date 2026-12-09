@@ -35,6 +35,7 @@ import type { Config } from '../config.js'
 import { AiError } from '../ai/types.js'
 import type { ModuleHost } from '../moduleHost/host.js'
 import { registerModuleRoutes } from '../moduleHost/routes.js'
+import { registerGraphRoutes } from './graph.js'
 import { summarizeScene } from '../ai/sceneSummary.js'
 import { generateImagePrompt } from '../ai/imagePrompt.js'
 import { runProseAi } from '../ai/proseAi.js'
@@ -62,7 +63,8 @@ export function sendError(reply: FastifyReply, error: unknown): FastifyReply {
   if (error instanceof z.ZodError) return reply.code(400).send({ error: z.prettifyError(error) })
   if (error instanceof ValidationError) return reply.code(400).send({ error: error.message })
   if (error instanceof NotFoundError) return reply.code(404).send({ error: error.message })
-  if (error instanceof ConflictError) return reply.code(409).send({ error: error.message })
+  // `existingId` = kolize jména v grafu: klient nabídne otevřít existující entitu
+  if (error instanceof ConflictError) return reply.code(409).send(error.existingId ? { error: error.message, existingId: error.existingId } : { error: error.message })
   if (error instanceof DialogBusyError) return reply.code(409).send({ error: error.message })
   if (error instanceof AiError) {
     // Chyby providera / nastavení (5xx) zalogovat, aby byl důvod vidět i bez FE
@@ -342,7 +344,11 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
   app.patch('/api/games/:game/scenes/:scene', async (request) => {
     const { game, scene } = SceneParams.parse(request.params)
     const input = SceneInputSchema.parse(request.body)
-    return vault.storage.updateScene(game, scene, input)
+    const previous = input.summary !== undefined ? (await vault.storage.listScenes(game)).find(s => s.id === scene)?.summary : undefined
+    const updated = await vault.storage.updateScene(game, scene, input)
+    // Nové shrnutí → moduly; na hooky se nečeká
+    if (input.summary !== undefined) void modules.sceneSaved(game, updated.id, previous, updated.summary)
+    return updated
   })
 
   app.get('/api/games/:game/scenes/:scene', async (request, reply) => {
@@ -544,5 +550,6 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
     return reply.code(204).send()
   })
 
+  registerGraphRoutes(app, () => vault.storage)
   await registerModuleRoutes(app, modules)
 }

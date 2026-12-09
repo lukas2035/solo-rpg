@@ -110,6 +110,7 @@ export function createModuleGeneration(manifest: ModuleManifest, deps: Generatio
                 },
                 log,
               )
+        if (context.secret) secret = true
         trace.context = { builderId: context.builderId, sections: context.sections, sources: context.sources, warnings: context.warnings, tokens: context.tokens }
 
         const memory = options.memory === false ? [] : await repo.listMemory(gameId, scene.id)

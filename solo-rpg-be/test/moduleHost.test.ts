@@ -408,6 +408,44 @@ describe('routy modulů', () => {
   })
 })
 
+describe('onSceneSummarized', () => {
+  it('jen při změně neprázdného shrnutí, jen zapnutému modulu; výjimka hooku se jen zaloguje', async () => {
+    const calls: string[] = []
+    const hooked = (id: string, fail = false): ServerModule => ({
+      manifest: { id, name: id, description: '', icon: '' },
+      lifecycle: {
+        async onSceneSummarized(_game, sceneId) {
+          // První scéna je pomalá – další uložení musí počkat (pořadí děje)
+          if (sceneId === 'scn_slow') await new Promise(resolve => setTimeout(resolve, 50))
+          calls.push(`${id} ${sceneId}`)
+          if (fail) throw new Error('hook spadl')
+        },
+      },
+    })
+    const summaryHost = new ModuleHost([hooked('s-fail', true), hooked('s-on'), hooked('s-off')], { storage, repo, generation, config, log })
+    await summaryHost.setup()
+    await summaryHost.update(G, 's-fail', { enabled: true })
+    await summaryHost.update(G, 's-on', { enabled: true })
+
+    await summaryHost.sceneSaved(G, 'scn_1', 'staré', 'staré')
+    await summaryHost.sceneSaved(G, 'scn_1', 'staré', '  ')
+    expect(calls).toEqual([])
+
+    warnings.length = 0
+    await expect(summaryHost.sceneSaved(G, 'scn_1', 'staré', 'nové')).resolves.toBeUndefined()
+    expect(calls).toEqual(['s-fail scn_1', 's-on scn_1'])
+    expect(warnings.some(w => w.includes('s-fail.onSceneSummarized'))).toBe(true)
+    await summaryHost.sceneSaved(G, 'scn_2', undefined, 'první shrnutí')
+    expect(calls.slice(2)).toEqual(['s-fail scn_2', 's-on scn_2'])
+
+    calls.length = 0
+    const slow = summaryHost.sceneSaved(G, 'scn_slow', undefined, 'a')
+    const fast = summaryHost.sceneSaved(G, 'scn_fast', undefined, 'b')
+    await Promise.all([slow, fast])
+    expect(calls).toEqual(['s-fail scn_slow', 's-on scn_slow', 's-fail scn_fast', 's-on scn_fast'])
+  })
+})
+
 describe('AI pro moduly', () => {
   const withAis = (): GameAiConfig => ({
     ...defaultGameAiConfig(),

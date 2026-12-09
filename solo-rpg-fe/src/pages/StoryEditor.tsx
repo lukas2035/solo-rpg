@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { campaignNarratorName } from '@solo-rpg/shared'
 import type { Character, CharacterInput, GameSettings, GameSetup, ImageRef, LocationInput, Narrator, Note, ProseAiRequest, ProseBackground, ProseDoc, ProseFont, ProseFontPreset, ProsePromptEntry, SceneInput, SceneMeta, StoryEntry as ApiStoryEntry, StoryLocation } from '@solo-rpg/shared'
 import { DEFAULT_CAMPAIGN_PREFERENCES, DEFAULT_PROSE_BACKGROUND, locationPath, previousSceneWithSummary } from '@solo-rpg/shared'
-import type { CampaignPreferences } from '@solo-rpg/shared'
+import type { CampaignPreferences, GraphSnapshot } from '@solo-rpg/shared'
 import CharacterBar from '../components/CharacterBar'
 import StoryPanel from '../components/StoryPanel'
 import InputArea from '../components/InputArea'
@@ -89,6 +89,8 @@ type SceneModalState = { mode: 'create' } | { mode: 'edit'; id: string }
 type LocationModalState = { mode: 'create'; parent?: string | null } | { mode: 'edit'; id: string }
 
 const SETUP_AUTOSAVE_MS = 600
+/** Prázdný graf, než se načte */
+const EMPTY_GRAPH: GraphSnapshot = { entities: [], links: [] }
 
 /** Mluvčí dopsaný ručně ve scéně, který zatím nemá soubor postavy (není uložen, dokud ho uživatel nevytvoří) */
 const isEphemeral = (character: Character) => character.id.startsWith('tmp-')
@@ -126,6 +128,8 @@ export default function StoryEditor() {
   const [proseFonts, setProseFonts] = useState<ProseFontPreset[]>([])
   /** Předvolby kampaně (šířka textu v interaktivním pohledu, automatické přepínání pozadí, výchozí 🔞…) – součást nastavení hry */
   const [preferences, setPreferences] = useState<CampaignPreferences>(DEFAULT_CAMPAIGN_PREFERENCES)
+  /** Graf entit (bez tajemství) – zatím jen pro moduly (`CampaignSnapshot.graph`) */
+  const [graph, setGraph] = useState<GraphSnapshot>(EMPTY_GRAPH)
   const [showCampaignSettings, setShowCampaignSettings] = useState(false)
   /** Jednotný název vypravěče kampaně (DM, Storyteller…) – součást nastavení hry; prázdné = výchozí „Vypravěč“ */
   const [campaignNarrator, setCampaignNarrator] = useState('')
@@ -456,7 +460,7 @@ export default function StoryEditor() {
     setupLoadedRef.current = false
     ;(async () => {
       try {
-        const detail = await api.getGame(gameName)
+        const [detail, loadedGraph] = await Promise.all([api.getGame(gameName), api.getGraph(gameName)])
         if (cancelled) return
         const scene = detail.scenes[detail.scenes.length - 1] ?? null
         const stored = scene ? await api.getSceneEntries(gameName, scene.id) : []
@@ -468,6 +472,7 @@ export default function StoryEditor() {
         setScenes(detail.scenes)
         setLocations(detail.locations)
         setNotes(detail.notes)
+        setGraph(loadedGraph)
         setCurrentSceneId(scene?.id ?? null)
         // Hra bez scén → nejdřív vytvořit první scénu
         if (!scene) setSceneModal({ mode: 'create' })
@@ -946,7 +951,7 @@ export default function StoryEditor() {
   /** Znovu načte celou hru z vaultu (nastavení, postavy, scény i záznamy aktuální scény) – po změnách v Obsidianu */
   const reloadFromVault = async (): Promise<boolean> => {
     try {
-      const detail = await api.getGame(gameName)
+      const [detail, loadedGraph] = await Promise.all([api.getGame(gameName), api.getGraph(gameName)])
       const scene = detail.scenes.find(s => s.id === currentSceneId) ?? detail.scenes[detail.scenes.length - 1] ?? null
       const stored = scene ? await api.getSceneEntries(gameName, scene.id) : []
       const resolved = resolveEntries(stored, detail.setup.characters)
@@ -955,6 +960,7 @@ export default function StoryEditor() {
       setScenes(detail.scenes)
       setLocations(detail.locations)
       setNotes(detail.notes)
+      setGraph(loadedGraph)
       setCurrentSceneId(scene?.id ?? null)
       applySetup({ ...detail.setup, characters: resolved.characters })
       setVaultChanges(null)
@@ -962,6 +968,7 @@ export default function StoryEditor() {
       api.bumpAssetVersion()
       if (!scene) setSceneModal({ mode: 'create' })
       moduleRuntime.emit('campaign.reloaded', {})
+      moduleRuntime.emit('graph.changed', {})
       return true
     } catch (error) {
       console.error('Načtení z vaultu selhalo:', error)
@@ -1156,7 +1163,9 @@ export default function StoryEditor() {
     currentScene,
     currentEntries: toApiEntries(storyEntries),
     currentProse: isProse && proseDoc?.sceneId === currentSceneId ? proseDoc.doc : null,
-  }), [gameName, currentSettings, characters, setupNarrator, modules, scenes, locations, currentScene, storyEntries, isProse, proseDoc, currentSceneId])
+    graph,
+    currentStorylineId: preferences.currentStorylineId,
+  }), [gameName, currentSettings, characters, setupNarrator, modules, scenes, locations, currentScene, storyEntries, isProse, proseDoc, currentSceneId, graph, preferences.currentStorylineId])
 
   useEffect(() => { moduleRuntime.emit('scene.changed', { sceneId: currentSceneId }) }, [moduleRuntime, currentSceneId])
 

@@ -2,12 +2,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import type { GraphOrigin } from '@solo-rpg/shared'
+import Fastify, { type FastifyInstance } from 'fastify'
+import type { GraphChange, GraphOrigin, GraphSnapshot, GraphWriteResult } from '@solo-rpg/shared'
 import { openDatabase, type Database } from '../src/storage/db.js'
 import { FsAssetStore } from '../src/storage/AssetStore.js'
 import { PostgresProvider } from '../src/storage/PostgresProvider.js'
 import { parseFields } from '../src/storage/kinds.js'
 import { ConflictError, ValidationError } from '../src/vault/StorageProvider.js'
+import { registerGraphRoutes } from '../src/routes/graph.js'
+import { sendError } from '../src/routes/games.js'
 
 /** Graf entit v jádru (docs/TASK_GRAPH_2_CORE.md, fáze 1) nad skutečným Postgresem */
 const DATABASE_URL = process.env.DATABASE_URL ?? 'postgres://solo:solo@localhost:5432/solo_rpg'
@@ -15,6 +18,7 @@ const DATABASE_URL = process.env.DATABASE_URL ?? 'postgres://solo:solo@localhost
 let database: Database
 let tmp: string
 let storage: PostgresProvider
+let app: FastifyInstance
 const G = `Test graf ${Date.now()}`
 const player: GraphOrigin = { by: 'player' }
 
@@ -23,9 +27,14 @@ beforeAll(async () => {
   tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'solo-rpg-graph-'))
   storage = new PostgresProvider(database.db, new FsAssetStore(path.join(tmp, 'assets')))
   await storage.createGame(G)
+  app = Fastify({ logger: false })
+  app.setErrorHandler((error, _request, reply) => sendError(reply, error))
+  registerGraphRoutes(app, () => storage)
+  await app.ready()
 })
 
 afterAll(async () => {
+  await app?.close()
   for (const g of await storage.listGames()) if (g.name.startsWith('Test graf ')) await storage.deleteGame(g.name)
   await database.close()
   await fs.rm(tmp, { recursive: true, force: true })
@@ -319,5 +328,66 @@ describe('migrace fields', () => {
       secretSceneId: null,
     })
     expect(parseFields('location', { _legacy: { type: 'building' } }, 2)).toEqual({ _legacy: { type: 'building' }, secret: '', stateSceneId: null, secretSceneId: null })
+  })
+})
+
+describe('routy grafu', () => {
+  const url = (rest: string) => `/api/games/${encodeURIComponent(G)}/graph${rest}`
+
+  it('CRUD entit a vazeb, sloučení, hromadná linka, historie a vrácení přes HTTP', async () => {
+    const created = await app.inject({ method: 'POST', url: url('/entities'), payload: { kind: 'other', name: 'Routa firma', state: 'funguje' } })
+    expect(created.statusCode).toBe(201)
+    const firm = (created.json() as GraphWriteResult).entityId!
+    const conflict = await app.inject({ method: 'POST', url: url('/entities'), payload: { kind: 'other', name: 'routa firma' } })
+    expect(conflict.statusCode).toBe(409)
+    expect(conflict.json()).toMatchObject({ existingId: firm })
+    expect((await app.inject({ method: 'POST', url: url('/entities'), payload: { kind: 'scene', name: 'x' } })).statusCode).toBe(400)
+
+    const person = ((await app.inject({ method: 'POST', url: url('/entities'), payload: { kind: 'character', name: 'Routa Osoba' } })).json() as GraphWriteResult).entityId!
+    expect((await app.inject({ method: 'PATCH', url: url(`/entities/${firm}`), payload: { state: 'zkrachovala' } })).json()).toMatchObject({ applied: [{ field: 'state', by: 'player' }] })
+    expect((await app.inject({ method: 'PUT', url: url(`/links/${person}/${firm}`), payload: { note: 'pracuje tam' } })).statusCode).toBe(200)
+    const graph = (await app.inject({ url: url('') })).json() as GraphSnapshot
+    expect(graph.links.some(l => l.fromId === person && l.toId === firm && l.note === 'pracuje tam')).toBe(true)
+    expect((await app.inject({ method: 'DELETE', url: url(`/links/${firm}/${person}`) })).statusCode).toBe(200)
+
+    const line = ((await app.inject({ method: 'POST', url: url('/entities'), payload: { kind: 'storyline', name: 'Routa linka' } })).json() as GraphWriteResult).entityId!
+    const scene = await storage.createScene(G, { title: 'Routa scéna', storylineId: null })
+    await app.inject({ method: 'PUT', url: url('/scenes/storyline'), payload: { sceneIds: [scene.id], storylineId: line } })
+    expect((await storage.listScenes(G)).find(s => s.id === scene.id)?.storylineId).toBe(line)
+
+    const changes = (await app.inject({ url: url(`/changes?entityId=${firm}&limit=10`) })).json() as GraphChange[]
+    // Historie entity obsahuje i změny jejích vazeb
+    expect(changes.map(c => c.op)).toEqual(['link.remove', 'link.set', 'entity.update', 'entity.create'])
+    const stateChange = changes[2]
+    expect(stateChange).toMatchObject({ field: 'state', before: 'funguje', after: 'zkrachovala' })
+    await app.inject({ method: 'POST', url: url(`/changes/${stateChange.id}/revert`) })
+    expect((await storage.getGraph(G)).entities.find(e => e.id === firm)?.state).toBe('funguje')
+    await app.inject({ method: 'POST', url: url(`/changes/${stateChange.id}/restore`), payload: { side: 'after' } })
+    expect((await storage.getGraph(G)).entities.find(e => e.id === firm)?.state).toBe('zkrachovala')
+    expect((await app.inject({ url: url('/changes?beforeId=abc') })).statusCode).toBe(400)
+
+    const dup = ((await app.inject({ method: 'POST', url: url('/entities'), payload: { kind: 'other', name: 'Routa firma 2' } })).json() as GraphWriteResult).entityId!
+    expect((await app.inject({ method: 'POST', url: url(`/entities/${firm}/merge`), payload: { removeId: dup } })).statusCode).toBe(200)
+    expect((await app.inject({ method: 'DELETE', url: url(`/entities/${firm}`) })).statusCode).toBe(200)
+    expect((await storage.getGraph(G)).entities.some(e => e.id === firm || e.id === dup)).toBe(false)
+    expect((await app.inject({ method: 'DELETE', url: url('/entities/oth_neni') })).statusCode).toBe(404)
+  })
+
+  it('vrácení běhu AI přes HTTP', async () => {
+    const scene = await storage.createScene(G, { title: 'Routa běh', storylineId: null })
+    await storage.createGraphEntity(G, { kind: 'other', name: 'Routa z AI' }, { by: 'ai', runId: 'run-route', sceneId: scene.id })
+    const result = (await app.inject({ method: 'POST', url: url('/runs/run-route/revert') })).json() as GraphWriteResult
+    expect(result.applied.map(c => c.op)).toEqual(['entity.delete'])
+  })
+
+  it('tajemství jde ke klientovi jen přes odkrytí', async () => {
+    const id = (await storage.createGraphEntity(G, { kind: 'location', name: 'Routa tajné místo', secret: 'pod podlahou je krypta' }, player)).entityId!
+    await storage.updateGraphEntity(G, id, { secret: 'krypta je prázdná' }, player)
+    const graphBody = (await app.inject({ url: url('') })).body
+    expect(graphBody).not.toContain('krypta')
+    const history = (await app.inject({ url: url(`/changes?entityId=${id}`) })).body
+    expect(history).not.toContain('krypta')
+    expect((await app.inject({ url: url(`/changes?entityId=${id}&reveal=1`) })).body).toContain('krypta je prázdná')
+    expect((await app.inject({ url: url(`/entities/${id}/secret`) })).json()).toEqual({ secret: 'krypta je prázdná' })
   })
 })

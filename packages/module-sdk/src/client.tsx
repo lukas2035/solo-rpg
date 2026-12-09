@@ -2,6 +2,7 @@
 import type {
   EntityKind,
   GameSetup,
+  GraphSnapshot,
   ImageRef,
   ProseDoc,
   SceneMeta,
@@ -142,6 +143,10 @@ export interface CampaignSnapshot {
    * uložení (editor ukládá s krátkým zpožděním); textové bloky s id vrátí `proseTextBlocks` z `@solo-rpg/shared`.
    */
   currentProse: ProseDoc | null
+  /** Graf entit kampaně bez textů tajemství (docs/ARCHITECTURE_ENTITY_GRAPH.md) */
+  graph: GraphSnapshot
+  /** Aktuální dějová linka kampaně (`setup.preferences.currentStorylineId`) */
+  currentStorylineId: string | null
 }
 
 export interface CampaignActions {
@@ -185,6 +190,8 @@ export interface CampaignEvents {
   'scene.saved': { sceneId: string }
   /** Kampaň se znovu načetla z BE */
   'campaign.reloaded': Record<string, never>
+  /** Graf entit se změnil – po změně provedené klientem nebo po novém načtení (`graph` ve snímku je už nový) */
+  'graph.changed': Record<string, never>
   /**
    * Do hrané scény přibyly repliky nebo se změnil jejich text – ohlásí se až po uložení. `by`: kdo text napsal
    * (`player` = hráč psaním nebo úpravou, `ai` = generátor modulu nebo korektor, `import` = import

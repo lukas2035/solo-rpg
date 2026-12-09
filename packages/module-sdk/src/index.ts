@@ -20,6 +20,7 @@ export {
   type GenerationTrace,
   type SceneMemoryItem,
 } from '@solo-rpg/shared'
+export { graphNeighborhood, type GraphNeighborhood, type GraphNeighborhoodEntry, type GraphNeighborhoodOptions } from './graph.js'
 
 /** Popis modulu (§4.1) */
 export interface ModuleManifest<Settings = unknown> {

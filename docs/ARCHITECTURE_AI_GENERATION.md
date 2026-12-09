@@ -308,6 +308,8 @@ export interface BuiltContext {
   sources: ContextSource[]
   /** Na co hráče upozornit („3 související scény nemají shrnutí“) */
   warnings?: string[]
+  /** Kontext obsahuje tajemství (co hráč nemá vidět) – jádro pak označí běh jako tajný (§6.3) */
+  secret?: boolean
 }
 
 export interface ContextSection {
@@ -469,8 +471,8 @@ výchozí 200). Maže se celý řádek. **Důsledek pro moduly:** běh je pracov
 do skryté paměti scény (§7), do scény samotné, nebo do `ctx.data` modulu.
 
 ### 6.3 Tajné běhy
-Běh je `secret`, když to generátor řekl (`request.secret`) **nebo** když byla přiložena neprázdná skrytá paměť
-(pak stopa tajemství obsahuje). Prohlížeč stopy u tajného běhu nejdřív ukáže varování („Tento běh obsahuje informace,
+Běh je `secret`, když to generátor řekl (`request.secret`), když byla přiložena neprázdná skrytá paměť **nebo**
+když sestavovač kontextu vrátil `BuiltContext.secret: true` (pak stopa tajemství obsahuje). Prohlížeč stopy u tajného běhu nejdřív ukáže varování („Tento běh obsahuje informace,
 které jako hráč nemáš znát. Zobrazit?“) a teprve po potvrzení načte obsah.
 
 ### 6.4 API jádra

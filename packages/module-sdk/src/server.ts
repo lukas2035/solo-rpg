@@ -31,6 +31,12 @@ export interface ServerModule {
      * s ní. Modul tu uklidí, co jádro samo nesmaže (vlastní soubory). Chyba se jen zaloguje, scéna se smaže.
      */
     onSceneDeleting?(game: string, sceneId: string): Promise<void>
+    /**
+     * Po uložení scény, jejíž shrnutí se změnilo a není prázdné – jen u zapnutého modulu. Jádro na hook nečeká
+     * (uložení scény nezdržuje) a jeho chybu jen zaloguje. Hromadné shrnutí ukládá scény popořadě, takže hooky
+     * přicházejí v pořadí děje.
+     */
+    onSceneSummarized?(game: string, sceneId: string): Promise<void>
   }
 }
 
@@ -152,6 +158,8 @@ export interface BuiltContext {
   sources: ContextSource[]
   /** Na co hráče upozornit („3 související scény nemají shrnutí“) */
   warnings?: string[]
+  /** Kontext obsahuje tajemství (co hráč nemá vidět) – jádro pak označí běh generování jako tajný */
+  secret?: boolean
 }
 
 /** Běh generování (§4.2) – jeden běh = jedno volání AI */

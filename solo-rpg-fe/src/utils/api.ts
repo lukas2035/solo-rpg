@@ -56,6 +56,12 @@ import type {
   GenerationRun,
   GenerationRunSummary,
   SceneMemoryItem,
+  GraphChange,
+  GraphChangesQuery,
+  GraphEntityCreateInput,
+  GraphEntityUpdateInput,
+  GraphSnapshot,
+  GraphWriteResult,
 } from '@solo-rpg/shared'
 import { isRemoteImage } from '@solo-rpg/shared'
 import { useSyncExternalStore } from 'react'
@@ -388,6 +394,37 @@ export const updateLocation = (game: string, locationId: string, input: Location
   request<StoryLocation>('PUT', `${gamePath(game)}/locations/${encodeURIComponent(locationId)}`, input)
 export const deleteLocation = (game: string, locationId: string) =>
   request<void>('DELETE', `${gamePath(game)}/locations/${encodeURIComponent(locationId)}`)
+
+// ---------- graf entit (docs/TASK_GRAPH_2_CORE.md §7.2) ----------
+
+const graphPath = (game: string) => `${gamePath(game)}/graph`
+export const getGraph = (game: string) => request<GraphSnapshot>('GET', graphPath(game))
+export const createGraphEntity = (game: string, input: GraphEntityCreateInput) => request<GraphWriteResult>('POST', `${graphPath(game)}/entities`, input)
+export const updateGraphEntity = (game: string, id: string, input: GraphEntityUpdateInput) =>
+  request<GraphWriteResult>('PATCH', `${graphPath(game)}/entities/${encodeURIComponent(id)}`, input)
+export const deleteGraphEntity = (game: string, id: string) => request<GraphWriteResult>('DELETE', `${graphPath(game)}/entities/${encodeURIComponent(id)}`)
+/** Odkrytí tajemství entity – jediná cesta, kterou jeho text přijde do prohlížeče */
+export const getGraphSecret = (game: string, id: string) =>
+  request<{ secret: string }>('GET', `${graphPath(game)}/entities/${encodeURIComponent(id)}/secret`).then(r => r.secret)
+export const mergeGraphEntities = (game: string, keepId: string, removeId: string) =>
+  request<GraphWriteResult>('POST', `${graphPath(game)}/entities/${encodeURIComponent(keepId)}/merge`, { removeId })
+export const setGraphLink = (game: string, aId: string, bId: string, note: string) =>
+  request<GraphWriteResult>('PUT', `${graphPath(game)}/links/${encodeURIComponent(aId)}/${encodeURIComponent(bId)}`, { note })
+export const removeGraphLink = (game: string, aId: string, bId: string) =>
+  request<GraphWriteResult>('DELETE', `${graphPath(game)}/links/${encodeURIComponent(aId)}/${encodeURIComponent(bId)}`)
+export const setScenesStoryline = (game: string, sceneIds: string[], storylineId: string | null) =>
+  request<GraphWriteResult>('PUT', `${graphPath(game)}/scenes/storyline`, { sceneIds, storylineId })
+export const listGraphChanges = (game: string, query: GraphChangesQuery = {}, reveal = false) => {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) if (value !== undefined) params.set(key, String(value))
+  if (reveal) params.set('reveal', '1')
+  const qs = params.toString()
+  return request<GraphChange[]>('GET', `${graphPath(game)}/changes${qs ? `?${qs}` : ''}`)
+}
+export const revertGraphChange = (game: string, changeId: number) => request<GraphWriteResult>('POST', `${graphPath(game)}/changes/${changeId}/revert`)
+export const restoreGraphChange = (game: string, changeId: number, side: 'before' | 'after') =>
+  request<GraphWriteResult>('POST', `${graphPath(game)}/changes/${changeId}/restore`, { side })
+export const revertGraphRun = (game: string, runId: string) => request<GraphWriteResult>('POST', `${graphPath(game)}/runs/${encodeURIComponent(runId)}/revert`)
 
 // ---------- poznámkové listy ----------
 

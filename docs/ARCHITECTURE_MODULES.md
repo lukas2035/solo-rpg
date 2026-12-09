@@ -242,6 +242,7 @@ type GameModulesState = Record<string, { enabled: boolean; settings: unknown }>
 | Zapnout | `enabled = true`; zavolá se `lifecycle.onEnabled` (pokud je). UI modulu se objeví bez reloadu. |
 | Vypnout | `enabled = false`; `lifecycle.onDisabled`. **Data a nastavení zůstávají.** Sloty, panely, hooky a routy modulu přestanou existovat (routy vrací 409). |
 | Změnit nastavení | Uloží se zvalidované nastavení; když se opravdu změnilo, zavolá se `lifecycle.onSettingsChanged(game, previous, next)` – i u vypnutého modulu (např. přepočet dat modulu podle nového režimu). |
+| Shrnutí scény se změnilo | `lifecycle.onSceneSummarized(game, sceneId)` – jen u zapnutého modulu, na pozadí (§6.3). |
 | Znovu zapnout | Modul naváže na svá uložená data. |
 | „Smazat data modulu“ (samostatné tlačítko s potvrzením, jen u vypnutého modulu) | Smaže řádky `module_data` modulu, jeho `events` (`module.<id>.%`) a `settings`. |
 | Smazání entity / kampaně | Data modulu přilepená k entitě / kampani zmizí kaskádou (FK). |
@@ -354,6 +355,8 @@ export interface ServerModule {
      * zaloguje a scéna se smaže; kdyby smazání scény selhalo, úklid už proběhl (soubory jsou pryč, odkazy zůstanou).
      */
     onSceneDeleting?(game: string, sceneId: string): Promise<void>
+    /** Po uložení scény se změněným neprázdným shrnutím – jen u zapnutého modulu, na pozadí (§6.3) */
+    onSceneSummarized?(game: string, sceneId: string): Promise<void>
   }
 }
 export const defineServerModule = (module: ServerModule) => module
@@ -395,6 +398,18 @@ export interface ModuleServerContext {
   žádný import. Důvod: modul je potřebuje typově a nesmí importovat z `solo-rpg-be`.
 - **Pravidlo zápisu:** modul smí přes `storage` měnit data jádra tak, jak by to udělal hráč v UI (vytvořit postavu,
   připsat repliku, upravit scénu). Vlastní stav si ukládá **jen** do `ctx.data` / `ctx.events`.
+- **Graf entit** (`docs/ARCHITECTURE_ENTITY_GRAPH.md`, `docs/TASK_GRAPH_2_CORE.md` §7.1): `storage.getGraph` (bez
+  textů tajemství), `getGraphSecrets` (jen server), `createGraphEntity` / `updateGraphEntity` / `deleteGraphEntity` /
+  `mergeGraphEntities`, `setGraphLink` / `removeGraphLink`, `setScenesStoryline`, `setSceneLocation`,
+  `listGraphChanges`, `revertGraphChange`, `revertGraphRun`, `restoreGraphChange`. Každý zápis bere
+  `origin: GraphOrigin` (`by`, `sceneId`, `runId`, `moduleId`), zapíše se do historie (`graph.change`) a vrací
+  provedené a přeskočené změny. Jádro samo vynucuje ochranu před návratem děje (změna od AI ze starší scény než
+  dosavadní hodnota se přeskočí) a pravidla pro AI: nemaže, neslučuje, neodebírá vazby, nemění poznámky a nepřepisuje
+  větu vazby od hráče; stav a tajemství mění jen s `origin.sceneId`.
+  `GameDetail` (a tedy `ContextRequest.detail`) graf neobsahuje – modul si ho čte přes `storage.getGraph`.
+- **Okolí v grafu:** `graphNeighborhood(snapshot, rootIds, { depth, hubThreshold, noExpandIds })` z
+  `@solo-rpg/module-sdk` (čistá funkce) – entity po krocích přes vazby, přes hodně propojené uzly a `noExpandIds`
+  se nerozbaluje (výchozí body se rozbalují vždy, kromě `noExpandIds`).
 - **Routy:** host je registruje jako Fastify plugin s prefixem a `preHandler`em, který ověří existenci kampaně a
   `enabled` (jinak `409 { error: 'Modul „…“ není v této kampani zapnutý.' }`). Chyby jdou stávajícím `sendError`.
   Parametr `:game` je dostupný v `request.params`.
@@ -402,8 +417,17 @@ export interface ModuleServerContext {
 ### 6.3 Hooky
 Serverové hooky modulu jsou dnes jen `lifecycle` (§6.1, §4.3). Hooky vestavěného AI vypravěče (`NarratorHooks`:
 `beforeGenerate`, `onSuggestionAccepted`, …) byly odstraněny spolu s vypravěčem a modulem `experimental-narrator`
-(úklid, `docs/TASK_GRAPH_1_CLEANUP.md`). Další hooky (např. „scéna byla shrnuta“) se přidají obecně postupem z §8.6,
-až je nějaký modul bude potřebovat, a zapíšou se sem.
+(úklid, `docs/TASK_GRAPH_1_CLEANUP.md`). Další hooky se přidávají obecně postupem z §8.6 a zapisují se sem.
+
+| Hook | Kdy | Komu | Chyba |
+|---|---|---|---|
+| `onEnabled` / `onDisabled` | po zapnutí / vypnutí modulu v kampani | tomu modulu | jen zaloguje |
+| `onSettingsChanged` | po uložení změněného nastavení | tomu modulu (i vypnutému) | jen zaloguje |
+| `onSceneDeleting` | těsně před smazáním scény (`DELETE /scenes/:scene`) | všem modulům (i vypnutým), čeká se | jen zaloguje, scéna se smaže |
+| `onSceneSummarized` | po uložení scény (`PATCH /scenes/:scene`), když se text shrnutí změnil a není prázdný | zapnutým modulům, **nečeká se** (běží na pozadí za sebou) | jen zaloguje, uložení scény se nezdrží |
+
+Hromadné shrnutí scén (FE, `fillMissingSummaries`) ukládá scény popořadě, takže `onSceneSummarized` přichází
+v pořadí děje.
 
 ---
 
@@ -464,6 +488,10 @@ export interface CampaignSnapshot {
   currentEntries: StoryEntry[]
   /** Uložený dokument prózy aktuální scény (null = hraná scéna / bez textu / načítá se); bloky s id: `proseTextBlocks(doc)` */
   currentProse: ProseDoc | null
+  /** Graf entit bez textů tajemství (docs/ARCHITECTURE_ENTITY_GRAPH.md); tajemství jen přes server */
+  graph: GraphSnapshot
+  /** Aktuální dějová linka kampaně */
+  currentStorylineId: string | null
 }
 
 export interface CampaignActions {
@@ -551,7 +579,7 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
 | `scene.proseDock` | `StoryEditor` – pod stránkou prózy scény | `{ sceneId }` | panel modulu ukotvený k próze (obdoba `scene.dock`); okraje si panel dává sám |
 | `scene.proseBlockBadges` | `ProseEditor` – u každého textového bloku prózy s id a textem (§8.4 Id bloků prózy), v pravém okraji stránky u začátku bloku, mimo editovatelný text; vidět pořád | `{ sceneId, blockId }` | malá trvalá značka stavu bloku (▶️ namluveno u `entry-voice`) – drobná, okraj stránky je úzký |
 | `scene.form` | `SceneModal` – formulář scény | `{ sceneId \| null }` + `form` | pole modulu u scény (dnes ho žádný modul nepoužívá) |
-| `entity.form` | formuláře entit – dnes `CharacterModal` otevřený z editoru (ne rychlé založení postavy z výběru) | `{ kind, entityId \| null }` + `form` | rozšíření parametrů entity (D&D: úroveň, XP) |
+| `entity.form` | formuláře entit – dnes `CharacterModal` otevřený z editoru (ne rychlé založení postavy z výběru); s fází 3 grafu i detail entity grafu (`kind`: `character`, `storyline`, `location`, `other`) | `{ kind, entityId \| null }` + `form` | rozšíření parametrů entity (D&D: úroveň, XP) |
 | `sidePanel.tab` *(zatím nevloženo)* | `SidePanel` – vedle záložky Místa | – | vlastní záložka modulu |
 
 - Tlačítka: SDK dodá `ToolbarButton` (ikona, title, aktivní stav, tečka „něco čeká“) ve stylu stávajících tlačítek, aby
@@ -588,7 +616,8 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
   - `FloatingWindow` se přesune do SDK `ui/`, `StoryEditor` ji dál používá pro poznámky a portréty. Modální dialogy
     si modul vykreslí sám (`NestedDialog` ze SDK) ze svého `Provider`u, slotu nebo panelu.
 - **Události editoru** (`useCampaignEvent`): `scene.changed` (přepnutí scény), `scene.saved` (uložen formulář scény),
-  `campaign.reloaded`, `scene.entriesWritten { sceneId, entryIds, change: 'added' | 'edited', by: 'player' | 'ai' |
+  `campaign.reloaded`, `graph.changed` (graf entit se změnil – po změně z klienta nebo po novém načtení;
+  `useCampaign().graph` je už nový), `scene.entriesWritten { sceneId, entryIds, change: 'added' | 'edited', by: 'player' | 'ai' |
   'import' }` (do hrané scény přibyly repliky nebo se změnil jejich text, ohlásí se po uložení; `ai` =
   `insertIntoScene` / `updateSceneEntry` z modulu, korekce 🩹; změny pozadí se nehlásí –
   odebírá ho např. automatické namlouvání `entry-voice`).

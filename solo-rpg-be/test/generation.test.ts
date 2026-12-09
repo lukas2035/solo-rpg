@@ -272,6 +272,17 @@ describe('běh generování', () => {
     expect(summary).toMatchObject({ status: 'error', error: 'builder spadl' })
   })
 
+  it('builder se secret: true označí běh jako tajný', async () => {
+    mockAi()
+    await saveAi({ contextBuilder: 'ctx-a' })
+    await host.update(G, 'ctx-a', { enabled: true })
+    const open = await run()
+    expect((await runOf(open.runId)).secret).toBe(false)
+    buildA.mockResolvedValueOnce({ sections: [{ id: 'secrets', title: 'Co ví jen vypravěč', markdown: 'Hlídač je ghúl.' }], sources: [], secret: true } as never)
+    const hidden = await run()
+    expect((await runOf(hidden.runId)).secret).toBe(true)
+  })
+
   it('skrytá paměť: přiloží se jen ve své scéně, memory:false ji vynechá, běh s ní je secret', async () => {
     mockAi()
     const item = await genCtx.memory.add(G, sceneA.id, { generatorId: 'story', title: 'Co je ve skladu', markdown: 'Sklad je prázdný.', data: { roll: 17 } })

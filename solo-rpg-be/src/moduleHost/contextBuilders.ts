@@ -46,5 +46,5 @@ export async function buildGenerationContext(
   if (tokens > request.budgetTokens) {
     log.warn(`[generování] builder ${module.manifest.id} vrátil ~${tokens} tokenů kontextu, rozpočet je ${request.budgetTokens}.`)
   }
-  return { sections: built.sections, sources: built.sources, warnings: built.warnings ?? [], builderId: module.manifest.id, tokens }
+  return { sections: built.sections, sources: built.sources, warnings: built.warnings ?? [], secret: built.secret === true, builderId: module.manifest.id, tokens }
 }
