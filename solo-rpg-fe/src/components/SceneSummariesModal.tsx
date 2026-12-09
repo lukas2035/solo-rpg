@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
-import type { SceneMeta } from '@solo-rpg/shared'
+import type { GraphEntity, SceneMeta } from '@solo-rpg/shared'
 import { inputClass } from '../utils/forms'
 import { needsSummary, sceneBadges } from '../utils/scenes'
 
@@ -14,6 +14,10 @@ interface SceneSummariesModalProps {
   onOpenScene?: (sceneId: string) => void
   /** Otevře úpravu scény (shrnutí se píše / generuje tam) */
   onEditScene?: (sceneId: string) => void
+  /** Dějové linky kampaně – u scény se ukazuje její linka */
+  storylines?: GraphEntity[]
+  /** Hromadné přiřazení linky zaškrtnutým scénám; bez něj se zaškrtávání neukazuje */
+  onAssignStoryline?: (sceneIds: string[], storylineId: string | null) => Promise<void>
   /** Nad přehledem je otevřený jiný dialog (úprava scény) – Esc patří jemu */
   suspended?: boolean
   onClose: () => void
@@ -46,8 +50,17 @@ const sceneLabel = (scene: SceneMeta) => `${String(scene.order).padStart(2, '0')
  * Kvůli výkonu (markdown desítek scén) se nevykresluje vše najednou, ale jen úsek kolem zvolené scény, který se při
  * scrollování k jeho okraji rozšiřuje nahoru i dolů – viz `SCENE_SUMMARIES_CHUNK`.
  */
-export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScene, onEditScene, suspended = false, onClose }: SceneSummariesModalProps) {
-  const sorted = [...scenes].sort((a, b) => a.order - b.order)
+export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScene, onEditScene, storylines = [], onAssignStoryline, suspended = false, onClose }: SceneSummariesModalProps) {
+  /** Filtr „jen scény bez linky“ */
+  const [onlyUnassigned, setOnlyUnassigned] = useState(false)
+  const allSorted = [...scenes].sort((a, b) => a.order - b.order)
+  const sorted = onlyUnassigned ? allSorted.filter(s => !s.storylineId) : allSorted
+  /** Zaškrtnuté scény (hromadné přiřazení linky) a poslední kliknutá – pro rozsah se Shift */
+  const [checked, setChecked] = useState<string[]>([])
+  const [anchorId, setAnchorId] = useState<string | null>(null)
+  const [targetStoryline, setTargetStoryline] = useState('')
+  const [assigning, setAssigning] = useState(false)
+  const [assignError, setAssignError] = useState<string | null>(null)
   const [topSceneId, setTopSceneId] = useState<string | null>(currentSceneId ?? sorted[0]?.id ?? null)
   const listRef = useRef<HTMLDivElement | null>(null)
   const sectionRefs = useRef(new Map<string, HTMLElement>())
@@ -101,7 +114,7 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
     }
     extendIfAtEdge()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [start, end])
+  }, [start, end, onlyUnassigned])
 
   /** Výběr scény nahoře: vykreslí scénu s okolím a posune se na ni */
   const jumpToScene = (sceneId: string) => {
@@ -136,7 +149,47 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
     extendIfAtEdge()
   }
 
-  const withSummary = sorted.filter(s => s.summary.trim()).length
+  const withSummary = allSorted.filter(s => s.summary.trim()).length
+  const storylineById = new Map(storylines.map(s => [s.id, s]))
+  const unassignedCount = allSorted.filter(s => !s.storylineId).length
+  const checkedIds = checked.filter(id => scenes.some(s => s.id === id))
+
+  /** Zaškrtnutí scény; se Shift celý úsek od poslední kliknuté (v pořadí seznamu) */
+  const toggleChecked = (sceneId: string, shift: boolean) => {
+    const on = !checked.includes(sceneId)
+    let ids = [sceneId]
+    const from = anchorId ? sorted.findIndex(s => s.id === anchorId) : -1
+    const to = sorted.findIndex(s => s.id === sceneId)
+    if (shift && from >= 0 && to >= 0) ids = sorted.slice(Math.min(from, to), Math.max(from, to) + 1).map(s => s.id)
+    setChecked(prev => (on ? [...prev, ...ids.filter(id => !prev.includes(id))] : prev.filter(id => !ids.includes(id))))
+    setAnchorId(sceneId)
+  }
+
+  /** Přepnutí filtru „bez linky“: seznam se vykreslí znovu od scény u horního okraje (nebo od začátku) */
+  const toggleUnassigned = () => {
+    const next = !onlyUnassigned
+    const list = next ? allSorted.filter(s => !s.storylineId) : allSorted
+    const index = Math.max(0, list.findIndex(s => s.id === topSceneId))
+    setOnlyUnassigned(next)
+    setTopSceneId(list[index]?.id ?? null)
+    pendingScrollRef.current = list[index]?.id ?? null
+    setRange(rangeAround(index, list.length))
+  }
+
+  const assign = async () => {
+    if (!onAssignStoryline || checkedIds.length === 0 || assigning) return
+    setAssigning(true)
+    setAssignError(null)
+    try {
+      await onAssignStoryline(checkedIds, targetStoryline || null)
+      setChecked([])
+      setAnchorId(null)
+    } catch (err) {
+      setAssignError(err instanceof Error ? err.message : 'Přiřazení linky selhalo.')
+    } finally {
+      setAssigning(false)
+    }
+  }
   const actionClass = 'px-2 py-0.5 rounded-md border border-[var(--accent)]/40 text-xs text-[var(--accent)] hover:border-[var(--accent)] hover:bg-black/40 transition-colors whitespace-nowrap'
 
   return (
@@ -162,7 +215,7 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
               </option>
             ))}
           </select>
-          <span className="opacity-60 whitespace-nowrap">{withSummary} z {sorted.length} se shrnutím</span>
+          <span className="opacity-60 whitespace-nowrap">{withSummary} z {allSorted.length} se shrnutím</span>
           <button
             type="button"
             onClick={onClose}
@@ -173,9 +226,34 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
           </button>
         </div>
 
+        {onAssignStoryline && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <label className="flex items-center gap-1.5 cursor-pointer select-none" title="Ukázat jen scény, které nepatří do žádné dějové linky">
+              <input type="checkbox" checked={onlyUnassigned} onChange={toggleUnassigned} className="accent-[var(--accent)]" />
+              jen bez linky ({unassignedCount})
+            </label>
+            <span className="ml-auto opacity-70" title="Scény zaškrtáváš u jejich názvu; se Shift označíš celý úsek">
+              {checkedIds.length > 0 ? `Vybráno ${checkedIds.length}` : 'Zaškrtni scény (Shift = úsek)'}
+            </span>
+            <select value={targetStoryline} onChange={(e) => setTargetStoryline(e.target.value)} title="Linka, kterou zaškrtnuté scény dostanou" className={`${inputClass} w-auto max-w-[16rem] py-1 text-xs`}>
+              <option value="">— žádná linka —</option>
+              {[...storylines].sort((a, b) => a.name.localeCompare(b.name, 'cs')).map(s => (
+                <option key={s.id} value={s.id}>🧵 {s.name}{s.status === 'closed' ? ' (uzavřená)' : ''}</option>
+              ))}
+            </select>
+            <button type="button" onClick={() => void assign()} disabled={checkedIds.length === 0 || assigning} className="px-3 py-1 rounded-md bg-[var(--accent)] text-white font-semibold hover:opacity-80 transition-opacity disabled:opacity-40 whitespace-nowrap">
+              {assigning ? 'Ukládám…' : 'Přiřadit linku'}
+            </button>
+            {checkedIds.length > 0 && (
+              <button type="button" onClick={() => { setChecked([]); setAnchorId(null) }} className={actionClass}>Zrušit výběr</button>
+            )}
+            {assignError && <span className="w-full text-red-300">{assignError}</span>}
+          </div>
+        )}
+
         {/* `relative` – offsetTop sekcí se počítá vůči tomuto posuvnému seznamu; scroll při přidání scén nahoru dorovnává komponenta sama */}
         <div ref={listRef} onScroll={handleScroll} className="relative flex-1 min-h-0 overflow-y-auto pr-2 [overflow-anchor:none]">
-          {sorted.length === 0 && <p className="opacity-60">Hra zatím nemá žádné scény.</p>}
+          {sorted.length === 0 && <p className="opacity-60">{onlyUnassigned ? 'Všechny scény už mají dějovou linku.' : 'Hra zatím nemá žádné scény.'}</p>}
           {visible.map((scene, index) => (
             <section
               key={scene.id}
@@ -184,9 +262,24 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
               className={`pb-6 ${start + index === sorted.length - 1 ? 'min-h-full' : ''}`}
             >
               <header className="sticky top-0 z-10 flex items-center gap-2 py-2 bg-[#111] border-b border-[var(--accent)]/40">
+                {onAssignStoryline && (
+                  <input
+                    type="checkbox"
+                    checked={checked.includes(scene.id)}
+                    onChange={() => undefined}
+                    onClick={(e) => toggleChecked(scene.id, e.shiftKey)}
+                    title="Označit scénu pro přiřazení linky (Shift = celý úsek od poslední označené)"
+                    className="accent-[var(--accent)] flex-shrink-0"
+                  />
+                )}
                 <h3 className={`flex-1 min-w-0 truncate text-base font-bold ${scene.id === currentSceneId ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`} title={scene.title}>
                   {sceneLabel(scene)}
                 </h3>
+                {scene.storylineId && (
+                  <span className="text-xs opacity-80 whitespace-nowrap max-w-[14rem] truncate" title="Dějová linka scény">
+                    🧵 {storylineById.get(scene.storylineId)?.name ?? 'smazaná linka'}
+                  </span>
+                )}
                 {scene.id === currentSceneId && <span className="text-xs text-[var(--accent)] whitespace-nowrap">● aktuální</span>}
                 {scene.mode === 'prose' && <span className="text-xs opacity-60 whitespace-nowrap">✍️ próza</span>}
                 {scene.summaryStale && scene.summary.trim() && (

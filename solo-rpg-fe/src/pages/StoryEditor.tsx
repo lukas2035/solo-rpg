@@ -37,6 +37,8 @@ import ProseBackgroundModal, { type ProseBackgroundDraft } from '../components/P
 import SceneBar from '../components/SceneBar'
 import { needsSummary } from '../utils/scenes'
 import GraphPanel from '../components/graph/GraphPanel'
+import GraphHistoryModal from '../components/graph/GraphHistoryModal'
+import { storylineCharacterNames } from '../utils/graph'
 import GraphEntityModal from '../components/graph/GraphEntityModal'
 import SceneEntityModal from '../components/graph/SceneEntityModal'
 import SidePanel, { type SidePanelTab } from '../components/SidePanel'
@@ -146,6 +148,8 @@ export default function StoryEditor() {
   const [characterModal, setCharacterModal] = useState<CharacterModalState | null>(null)
   const [characterPickerOpen, setCharacterPickerOpen] = useState(false)
   const [showSceneSummaries, setShowSceneSummaries] = useState(false)
+  /** Historie změn grafu za kampaň (🕘 v prohlížeči grafu) */
+  const [graphHistoryOpen, setGraphHistoryOpen] = useState(false)
   // Dialog 🎨 pro prompt obrázku; zadání se pamatuje mezi otevřeními
   const [showImagePrompt, setShowImagePrompt] = useState(false)
   const [imagePromptRequest, setImagePromptRequest] = useState('')
@@ -1115,6 +1119,12 @@ export default function StoryEditor() {
    * Po změně grafu: znovu načíst graf a s ním i to, co se v editoru odvozuje z entit (místa, scény – jejich místo
    * a linka, postavy – jména a sloučení). Dočasné postavy (bez souboru) zůstávají.
    */
+  /** Hromadné přiřazení linky scénám (přehled scén) */
+  const assignScenesStoryline = async (sceneIds: string[], storylineId: string | null) => {
+    await api.setScenesStoryline(gameName, sceneIds, storylineId)
+    await refreshGraph()
+  }
+
   const refreshGraph = async () => {
     const [detail, loadedGraph] = await Promise.all([api.getGame(gameName), api.getGraph(gameName)])
     setGraph(loadedGraph)
@@ -1512,6 +1522,7 @@ export default function StoryEditor() {
               imageUrl={graphEntityImage}
               onOpen={openGraphEntity}
               onCreate={(kind) => setGraphModal({ mode: 'create', kind })}
+              onHistory={() => setGraphHistoryOpen(true)}
             />
           </SidePanel>
         )}
@@ -1654,10 +1665,14 @@ export default function StoryEditor() {
           title={`Postavy ve scéně „${currentScene.title}“`}
           allCharacters={sceneCharacterOptions}
           selected={currentScene.characters}
+          priorityNames={storylineCharacterNames(graph, currentScene.storylineId)}
           onConfirm={handleCharacterPickerConfirm}
           onCreateCharacter={createCharacterFromSceneModal}
           onClose={() => setCharacterPickerOpen(false)}
         />
+      )}
+      {graphHistoryOpen && (
+        <GraphHistoryModal game={gameName} graph={graph} scenes={scenes} onChanged={refreshGraph} onClose={() => setGraphHistoryOpen(false)} />
       )}
       {/* Detail / založení entity grafu */}
       {graphModal && (graphModal.mode === 'create' || editingGraphEntity) && (
@@ -1694,6 +1709,8 @@ export default function StoryEditor() {
           currentSceneId={currentSceneId}
           onOpenScene={handleSelectScene}
           onEditScene={(id) => setSceneModal({ mode: 'edit', id })}
+          storylines={storylines}
+          onAssignStoryline={assignScenesStoryline}
           suspended={sceneModal !== null}
           onClose={() => setShowSceneSummaries(false)}
         />
@@ -1730,6 +1747,7 @@ export default function StoryEditor() {
           onCreateLocation={createLocationFromSceneModal}
           storylines={storylines}
           defaultStorylineId={activeStorylineId}
+          storylineCharacters={(id) => storylineCharacterNames(graph, id)}
           allNotes={notes}
           defaultNotes={scenes.length > 0 ? scenes[scenes.length - 1].notes : []}
           required={scenes.length === 0}

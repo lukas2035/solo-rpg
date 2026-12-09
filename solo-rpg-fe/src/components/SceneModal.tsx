@@ -77,6 +77,8 @@ interface SceneModalProps {
   storylines?: GraphEntity[]
   /** Linka nové scény (aktuální linka kampaně) */
   defaultStorylineId?: string | null
+  /** Postavy dané linky (a nadřazených) – výběr postav je nabídne přednostně */
+  storylineCharacters?: (storylineId: string | null) => string[]
   /** Poznámkové listy hry (výběr připnutých) */
   allNotes?: Note[]
   /** Předvybrané připnuté listy pro novou scénu (typicky listy poslední scény) */
@@ -99,7 +101,7 @@ interface SceneModalProps {
 }
 
 /** Dialog pro vytvoření a úpravu scény (název, pozice, obrázek = pozadí scény, markdown popis, shrnutí děje, přítomné postavy) */
-export default function SceneModal({ game, onLibraryChanged, scene, scenes, image, defaultMode = 'play', defaultAdult = false, defaultTitle = '', defaultCharacters = [], defaultAiCharacters = [], defaultLocation = null, allCharacters, allLocations = [], onCreateLocation, storylines = [], defaultStorylineId = null, allNotes = [], defaultNotes = [], required = false, onSubmit, onCreateCharacter, onSummarize, onDelete, onClose, moduleForm }: SceneModalProps) {
+export default function SceneModal({ game, onLibraryChanged, scene, scenes, image, defaultMode = 'play', defaultAdult = false, defaultTitle = '', defaultCharacters = [], defaultAiCharacters = [], defaultLocation = null, allCharacters, allLocations = [], onCreateLocation, storylines = [], defaultStorylineId = null, storylineCharacters, allNotes = [], defaultNotes = [], required = false, onSubmit, onCreateCharacter, onSummarize, onDelete, onClose, moduleForm }: SceneModalProps) {
   const isEdit = scene !== null
   const sorted = [...scenes].sort((a, b) => a.order - b.order)
   // Pozice podle indexu v seřazeném seznamu (soubory ve vaultu mohou mít mezery v číslování)
@@ -433,6 +435,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
           aiSelected={aiSelected}
           onAiChange={setAiSelected}
           onCreateCharacter={onCreateCharacter}
+          priorityNames={storylineCharacters?.(storylineId) ?? []}
         />
 
         {allNotes.length > 0 && (

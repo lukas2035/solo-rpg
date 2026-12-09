@@ -31,15 +31,20 @@ interface CharacterPickerModalProps {
   onConfirm: (names: string[]) => void | Promise<void>
   /** Vytvoří novou postavu hry; ta se rovnou zaškrtne */
   onCreateCharacter?: (values: CharacterFormValues) => Promise<CharacterOption>
+  /** Celá jména postav dějové linky scény (a nadřazených) – ve výchozím stavu jsou v seznamu první */
+  priorityNames?: string[]
   onClose: () => void
 }
 
 /** Dialog výběru postav: všechny postavy hry, hledání podle jména / příjmení / nicku, řazení a vytvoření nové postavy */
-export default function CharacterPickerModal({ game, title = 'Vybrat postavy', allCharacters, selected, onConfirm, onCreateCharacter, onClose }: CharacterPickerModalProps) {
+export default function CharacterPickerModal({ game, title = 'Vybrat postavy', allCharacters, selected, onConfirm, onCreateCharacter, priorityNames = [], onClose }: CharacterPickerModalProps) {
   const [draft, setDraft] = useState<string[]>(selected)
   const [query, setQuery] = useState('')
   const [sortKey, setSortKey] = useState<SortKey>('nickname')
   const [reversed, setReversed] = useState(false)
+  /** Postavy dějové linky scény nahoře */
+  const [storylineFirst, setStorylineFirst] = useState(true)
+  const hasPriority = priorityNames.some(n => allCharacters.some(c => c.name === n))
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -61,8 +66,10 @@ export default function CharacterPickerModal({ game, title = 'Vybrat postavy', a
         compareText(a.nickname, b.nickname) ||
         compareText(a.name, b.name))
     }
-    return reversed ? sorted.reverse() : sorted
-  }, [allCharacters, query, sortKey, reversed])
+    if (reversed) sorted.reverse()
+    if (!storylineFirst || priorityNames.length === 0) return sorted
+    return [...sorted.filter(c => priorityNames.includes(c.name)), ...sorted.filter(c => !priorityNames.includes(c.name))]
+  }, [allCharacters, query, sortKey, reversed, storylineFirst, priorityNames])
 
   const toggle = (name: string) => setDraft(prev => (prev.includes(name) ? prev.filter(n => n !== name) : [...prev, name]))
 
@@ -155,6 +162,17 @@ export default function CharacterPickerModal({ game, title = 'Vybrat postavy', a
               >
                 {reversed ? '↑' : '↓'}
               </button>
+              {hasPriority && (
+                <button
+                  type="button"
+                  onClick={() => setStorylineFirst(v => !v)}
+                  aria-pressed={storylineFirst}
+                  title={storylineFirst ? 'Postavy dějové linky scény jsou nahoře – klikni pro běžné řazení' : 'Dát postavy dějové linky scény nahoru'}
+                  className={`px-2 rounded-lg border text-sm whitespace-nowrap transition-colors ${storylineFirst ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]' : 'border-[var(--accent)]/40 opacity-70'}`}
+                >
+                  🧵 Linka nahoře
+                </button>
+              )}
             </div>
           </div>
 
@@ -179,10 +197,11 @@ export default function CharacterPickerModal({ game, title = 'Vybrat postavy', a
                       <span className="w-12 h-12 rounded-md overflow-hidden bg-gray-800 flex-shrink-0 flex items-center justify-center text-base">
                         {c.image ? <img src={c.image} alt="" loading="lazy" className="w-full h-full object-cover object-top" /> : c.nickname.slice(0, 1)}
                       </span>
-                      <span className="flex flex-col min-w-0">
+                      <span className="flex flex-col min-w-0 flex-1">
                         <span className="font-semibold truncate">{c.nickname}</span>
                         {c.name !== c.nickname && <span className="text-xs opacity-60 truncate">{c.name}</span>}
                       </span>
+                      {priorityNames.includes(c.name) && <span className="text-xs flex-shrink-0" title="Patří k dějové lince scény">🧵</span>}
                     </label>
                   )
                 })}

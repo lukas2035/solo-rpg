@@ -24,13 +24,15 @@ interface CharacterPickerProps {
   onAiChange?: (names: string[]) => void
   /** Kolik postav nabídnout: vybrané se zobrazí vždy všechny, zbytek do tohoto počtu doplní naposledy použité */
   suggestionLimit?: number
+  /** Celá jména postav dějové linky scény (a nadřazených) – nabídnou se před ostatními */
+  priorityNames?: string[]
 }
 
 /**
  * Stručný výběr postav: zobrazí všechny vybrané postavy a do `suggestionLimit` doplní tipy – postavy naposledy přidané
  * do scény. Ostatní postavy hry se vybírají v dialogu (hledání, řazení), nová postava vzniká tlačítkem vpravo.
  */
-export default function CharacterPicker({ game, label, allCharacters, selected, onChange, onCreateCharacter, aiSelected, onAiChange, suggestionLimit = 6 }: CharacterPickerProps) {
+export default function CharacterPicker({ game, label, allCharacters, selected, onChange, onCreateCharacter, aiSelected, onAiChange, suggestionLimit = 6, priorityNames = [] }: CharacterPickerProps) {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   // Jména už jednou zobrazená zůstávají na svém místě i po odškrtnutí (dlaždice neskáčou a nemizí pod rukou)
@@ -39,6 +41,11 @@ export default function CharacterPicker({ game, label, allCharacters, selected, 
   const exists = (name: string) => allCharacters.some(c => c.name === name)
   const names = [...seen.filter(exists)]
   for (const name of selected) if (exists(name) && !names.includes(name)) names.push(name)
+  // Tipy: nejdřív postavy dějové linky scény, pak naposledy použité
+  for (const name of priorityNames) {
+    if (names.length >= suggestionLimit) break
+    if (exists(name) && !names.includes(name)) names.push(name)
+  }
   for (const c of byRecentlyAdded(allCharacters)) {
     if (names.length >= suggestionLimit) break
     if (!names.includes(c.name)) names.push(c.name)
@@ -108,6 +115,7 @@ export default function CharacterPicker({ game, label, allCharacters, selected, 
                     <span className="font-semibold truncate">{c.nickname}</span>
                     {c.name !== c.nickname && <span className="text-xs opacity-60 truncate">{c.name}</span>}
                   </span>
+                  {priorityNames.includes(c.name) && <span className="text-xs flex-shrink-0" title="Patří k dějové lince scény">🧵</span>}
                   {checked && onAiChange && (
                     <button
                       type="button"
@@ -136,6 +144,7 @@ export default function CharacterPicker({ game, label, allCharacters, selected, 
           game={game}
           allCharacters={allCharacters}
           selected={selected}
+          priorityNames={priorityNames}
           onConfirm={onChange}
           onCreateCharacter={onCreateCharacter}
           onClose={() => setDialogOpen(false)}

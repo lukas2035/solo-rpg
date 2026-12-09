@@ -89,6 +89,24 @@ export function linksOf(graph: GraphSnapshot, entityId: string): { link: GraphLi
     .sort((a, b) => byName(a.other, b.other))
 }
 
+/**
+ * Jména postav připojených vazbou k lince a jejím nadřazeným linkám (nejdřív linka sama, pak nadřazené) – výběr
+ * postav do scény je nabízí přednostně.
+ */
+export function storylineCharacterNames(graph: GraphSnapshot, storylineId: string | null | undefined): string[] {
+  if (!storylineId) return []
+  const byId = new Map(graph.entities.map(e => [e.id, e]))
+  const storyline = byId.get(storylineId)
+  if (!storyline) return []
+  const names: string[] = []
+  for (const line of [storyline, ...ancestors(storyline, byId).reverse()]) {
+    for (const { other } of linksOf(graph, line.id)) {
+      if (other.kind === 'character' && !names.includes(other.name)) names.push(other.name)
+    }
+  }
+  return names
+}
+
 /** Scény entity: u linky její scény, u místa scény na něm, u postavy scény s ní */
 export function scenesOf(entity: GraphEntity, scenes: SceneMeta[]): SceneMeta[] {
   switch (entity.kind) {
