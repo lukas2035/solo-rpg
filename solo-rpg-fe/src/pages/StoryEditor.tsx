@@ -1759,13 +1759,14 @@ export default function StoryEditor() {
     lore,
     currentScene,
     currentEntries: toApiEntries(storyEntries),
+    currentProse: isProse && proseDoc?.sceneId === currentSceneId ? proseDoc.doc : null,
     aiSuggestion,
     aiBusy,
-  }), [gameName, currentSettings, characters, narrators, modules, scenes, threads, quests, factions, locations, lore, currentScene, storyEntries, aiSuggestion, aiBusy])
+  }), [gameName, currentSettings, characters, narrators, modules, scenes, threads, quests, factions, locations, lore, currentScene, storyEntries, isProse, proseDoc, currentSceneId, aiSuggestion, aiBusy])
 
   useEffect(() => { moduleRuntime.emit('scene.changed', { sceneId: currentSceneId }) }, [moduleRuntime, currentSceneId])
 
-  const moduleActions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify' | 'insertIntoScene' | 'updateSceneEntry'> = {
+  const moduleActions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify' | 'insertIntoScene' | 'updateSceneEntry' | 'saveProse' | 'clearProseBlockIds'> = {
     reload: async () => {
       if (!(await reloadFromVault())) throw new Error('Kampaň se nepodařilo znovu načíst.')
     },
@@ -1773,6 +1774,8 @@ export default function StoryEditor() {
     notify: (message, kind = 'info') => setModuleNotice({ message, kind }),
     insertIntoScene: content => insertIntoScene(content),
     updateSceneEntry: (entryId, change) => updateSceneEntry(entryId, change),
+    saveProse: async () => { if (isProse) await proseEditorRef.current?.save() },
+    clearProseBlockIds: async () => { if (isProse) await proseEditorRef.current?.clearBlockIds() },
   }
 
   /** Vložení textu od generátoru modulu do aktuální scény (docs/ARCHITECTURE_AI_GENERATION.md §8.2) */
@@ -2036,6 +2039,7 @@ export default function StoryEditor() {
           {showNotesInPlace ? (
             <NotesView variant="inplace" {...notesViewProps} />
           ) : isProse && currentScene ? (
+            <>
             <ProseEditor
               ref={proseEditorRef}
               game={gameName}
@@ -2064,8 +2068,14 @@ export default function StoryEditor() {
               onImageIconsChange={icons => setPreferences(prev => ({ ...prev, interactiveProseImageIcons: icons }))}
               soundsEnabled
               imageIconLayout
+              moduleBlocks
+              toolbarEnd={<ModuleSlot name="scene.proseToolbar" sceneId={currentScene.id} />}
+              blockBadges={blockId => <ModuleSlot name="scene.proseBlockBadges" sceneId={currentScene.id} blockId={blockId} />}
               className={interactiveView ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : undefined}
             />
+            {/* Panely modulů ukotvené k próze */}
+            <ModuleSlot name="scene.proseDock" sceneId={currentScene.id} />
+            </>
           ) : (
           <>
           <StoryPanel

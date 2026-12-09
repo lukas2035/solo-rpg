@@ -5,6 +5,7 @@ import {
   type CampaignSnapshot,
   type EntryPicker,
   type ModuleHostBridge,
+  type ProseBlockPicker,
 } from '@solo-rpg/module-sdk/client'
 import type { GameModulesState } from '@solo-rpg/shared'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -18,13 +19,28 @@ import PanelWindows from './PanelWindows'
 import { enabledClientModules, enabledManifests, moduleSettings } from './registry'
 import type { ModuleRuntime } from './runtime'
 
+/** Zvýraznění (replik nebo bloků prózy) podle modulů; `focus` = naposledy zvýrazněné */
+interface HighlightState {
+  byModule: Readonly<Record<string, string>>
+  focus: string | null
+}
+const NO_HIGHLIGHT_STATE: HighlightState = { byModule: {}, focus: null }
+
+function updateHighlight(prev: HighlightState, moduleId: string, id: string | null): HighlightState {
+  if ((prev.byModule[moduleId] ?? null) === id) return prev
+  const byModule = { ...prev.byModule }
+  if (id) byModule[moduleId] = id
+  else delete byModule[moduleId]
+  return { byModule, focus: id ?? (prev.focus && Object.values(byModule).includes(prev.focus) ? prev.focus : null) }
+}
+
 interface ModuleHostProviderProps {
   gameName: string
   /** Stav modulů kampaně (`setup.modules`) */
   modules: GameModulesState
   onModulesChange: (modules: GameModulesState) => void
   snapshot: CampaignSnapshot
-  actions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify' | 'insertIntoScene' | 'updateSceneEntry'>
+  actions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify' | 'insertIntoScene' | 'updateSceneEntry' | 'saveProse' | 'clearProseBlockIds'>
   runtime: ModuleRuntime
   children: ReactNode
 }
@@ -45,7 +61,11 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
   /** Zapnutý režim výběru replik (`useEntryPicker`) a modul, kterému patří */
   const [picker, setPicker] = useState<{ moduleId: string; picker: EntryPicker } | null>(null)
   /** Zvýrazněné repliky (`useEntryHighlight`) podle modulů; `focus` = naposledy zvýrazněná (na ni se scéna posune) */
-  const [highlight, setHighlight] = useState<{ byModule: Readonly<Record<string, string>>; focus: string | null }>({ byModule: {}, focus: null })
+  const [highlight, setHighlight] = useState<HighlightState>(NO_HIGHLIGHT_STATE)
+  /** Moduly, které chtějí id textových bloků prózy (`useProseBlockIds`) */
+  const [blockIdModules, setBlockIdModules] = useState<ReadonlySet<string>>(() => new Set())
+  const [blockPicker, setBlockPicker] = useState<{ moduleId: string; picker: ProseBlockPicker } | null>(null)
+  const [blockHighlight, setBlockHighlight] = useState<HighlightState>(NO_HIGHLIGHT_STATE)
   const currentSceneId = snapshot.currentScene?.id ?? null
   // Přepnutí scény (nebo kampaně) zavře dialog generátoru – generoval by do jiné scény, než pro kterou byl otevřen
   if (generator && generator.sceneId !== currentSceneId) {
@@ -87,6 +107,8 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
       notify: (message, kind) => latest.current.actions.notify(message, kind),
       insertIntoScene: content => latest.current.actions.insertIntoScene(content),
       updateSceneEntry: (entryId, change) => latest.current.actions.updateSceneEntry(entryId, change),
+      saveProse: () => latest.current.actions.saveProse(),
+      clearProseBlockIds: () => latest.current.actions.clearProseBlockIds(),
       showGenerationRun: runId => setRunModal({ game: gameName, runId }),
     },
     openPanel(moduleId, panelId) {
@@ -115,16 +137,25 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
     addEmptySubmitAction: (moduleId, action) => runtime.addEmptySubmitAction(moduleId, action),
     setEntryPicker: (moduleId, next) =>
       setPicker(prev => (next ? { moduleId, picker: next } : prev?.moduleId === moduleId ? null : prev)),
-    setEntryHighlight: (moduleId, entryId) =>
-      setHighlight(prev => {
-        if ((prev.byModule[moduleId] ?? null) === entryId) return prev
-        const byModule = { ...prev.byModule }
-        if (entryId) byModule[moduleId] = entryId
-        else delete byModule[moduleId]
-        return { byModule, focus: entryId ?? (prev.focus && Object.values(byModule).includes(prev.focus) ? prev.focus : null) }
+    setEntryHighlight: (moduleId, entryId) => setHighlight(prev => updateHighlight(prev, moduleId, entryId)),
+    setProseBlockIds: (moduleId, on) =>
+      setBlockIdModules(prev => {
+        if (prev.has(moduleId) === on) return prev
+        const next = new Set(prev)
+        if (on) next.add(moduleId)
+        else next.delete(moduleId)
+        return next
       }),
+    setProseBlockPicker: (moduleId, next) =>
+      setBlockPicker(prev => (next ? { moduleId, picker: next } : prev?.moduleId === moduleId ? null : prev)),
+    setProseBlockHighlight: (moduleId, blockId) => setBlockHighlight(prev => updateHighlight(prev, moduleId, blockId)),
   }), [gameName, runtime, updateLayout, assetVersion])
   const entryHighlight = useMemo(() => ({ ids: new Set(Object.values(highlight.byModule)), focus: highlight.focus }), [highlight])
+  const proseBlocks = useMemo(() => ({
+    ids: blockIdModules.size > 0,
+    picker: blockPicker?.picker ?? null,
+    highlight: { ids: new Set(Object.values(blockHighlight.byModule)), focus: blockHighlight.focus },
+  }), [blockIdModules, blockPicker, blockHighlight])
 
   const closeGenerator = useCallback(() => {
     setGenerator(null)
@@ -155,7 +186,8 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
     generationVersion,
     entryPicker: picker?.picker ?? null,
     entryHighlight,
-  }), [gameName, modules, enabled, manifests, slots, panels, panelsOpen, modalOpen, updateLayout, currentSceneId, generationVersion, picker, entryHighlight])
+    proseBlocks,
+  }), [gameName, modules, enabled, manifests, slots, panels, panelsOpen, modalOpen, updateLayout, currentSceneId, generationVersion, picker, entryHighlight, proseBlocks])
 
   const reportError = useCallback((message: string) => latest.current.actions.notify(message, 'error'), [])
 

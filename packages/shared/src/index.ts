@@ -529,6 +529,52 @@ export function updateProseSounds(doc: ProseDoc, update: (audio: ProseAudioAttrs
   return changed === 0 ? { doc, changed: 0 } : { doc: { ...doc, content }, changed }
 }
 
+/**
+ * Stabilní id textového bloku prózy (atribut odstavce a nadpisu, i v seznamu nebo citaci; v tabulkách ne). Dokument
+ * ho má jen ve scénách, kde si id vyžádal modul (`useProseBlockIds`) – jinak se v dokumentu nevyskytuje. Id přežije
+ * psaní i úpravy textu bloku, rozdělený blok dostane pro novou část nové id.
+ */
+export const PROSE_BLOCK_ID_ATTR = 'blockId'
+/** Uzly prózy, které nesou id bloku */
+export const PROSE_BLOCK_ID_NODES: readonly string[] = ['paragraph', 'heading']
+
+/** Textový blok prózy s id (`proseTextBlocks`) */
+export interface ProseTextBlock {
+  id: string
+  /** Prostý text bloku bez formátování; zalomení řádku = `\n` */
+  text: string
+}
+
+/** Id bloku z uzlu; null = uzel id nemá */
+export function proseBlockId(node: ProseNode): string | null {
+  const id = node.attrs?.[PROSE_BLOCK_ID_ATTR]
+  return typeof id === 'string' && id ? id : null
+}
+
+/** Prostý text uzlu prózy (text a zalomení řádků, bez obrázků a zvuků) */
+function proseNodeText(node: ProseNode): string {
+  if (node.type === 'text') return node.text ?? ''
+  if (node.type === 'hardBreak') return '\n'
+  return (node.content ?? []).map(proseNodeText).join('')
+}
+
+/** Textové bloky dokumentu s id v pořadí dokumentu; bloky bez textu (jen mezery) se vynechají, tabulky se neprocházejí */
+export function proseTextBlocks(doc: ProseDoc | null): ProseTextBlock[] {
+  const out: ProseTextBlock[] = []
+  const walk = (node: ProseNode) => {
+    if (node.type === 'table') return
+    if (PROSE_BLOCK_ID_NODES.includes(node.type)) {
+      const id = proseBlockId(node)
+      const text = proseNodeText(node)
+      if (id && text.trim()) out.push({ id, text })
+      return
+    }
+    node.content?.forEach(walk)
+  }
+  doc?.content?.forEach(walk)
+  return out
+}
+
 /** Režim AI v editoru prózy: `continue` = napsat pokračování na konec, `rewrite` = přepracovat označený úsek (nebo celý text) */
 export const ProseAiModeSchema = z.enum(['continue', 'rewrite'])
 export type ProseAiMode = z.infer<typeof ProseAiModeSchema>

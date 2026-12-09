@@ -1,5 +1,5 @@
 import type { ModuleManifest } from '@solo-rpg/module-sdk'
-import type { ClientModule, EntryPicker, ModulePanel, SlotId } from '@solo-rpg/module-sdk/client'
+import type { ClientModule, EntryPicker, ModulePanel, ProseBlockPicker, SlotId } from '@solo-rpg/module-sdk/client'
 import type { GameModulesState } from '@solo-rpg/shared'
 import { createContext, useContext } from 'react'
 
@@ -96,13 +96,31 @@ export interface ModuleHostInternal {
   entryPicker: EntryPicker | null
   /** Repliky zvýrazněné moduly (`useEntryHighlight`); `focus` = naposledy zvýrazněná */
   entryHighlight: EntryHighlight
+  /** Bloky prózy aktuální scény: žádost modulů o id, výběr a zvýraznění */
+  proseBlocks: ProseBlocksHost
 }
 
+/** Zvýrazněné repliky nebo bloky prózy; `focus` = naposledy zvýrazněná (na ni se scéna posune) */
 export interface EntryHighlight {
   ids: ReadonlySet<string>
   focus: string | null
 }
 const NO_HIGHLIGHT: EntryHighlight = { ids: new Set(), focus: null }
+
+export interface ProseBlocksHost {
+  /** Aspoň jeden modul chce id textových bloků (`useProseBlockIds`) */
+  ids: boolean
+  /** Režim výběru bloků (`useProseBlockPicker`); null = běžné psaní */
+  picker: ProseBlockPicker | null
+  /** Bloky zvýrazněné moduly (`useProseBlockHighlight`) */
+  highlight: EntryHighlight
+}
+const NO_PROSE_BLOCKS: ProseBlocksHost = { ids: false, picker: null, highlight: NO_HIGHLIGHT }
+
+/** Bloky prózy z modulů (mimo editor kampaně nic) */
+export function useProseBlocksInternal(): ProseBlocksHost {
+  return useContext(ModuleHostInternalContext)?.proseBlocks ?? NO_PROSE_BLOCKS
+}
 
 /** Režim výběru replik modulu (null = žádný / mimo editor kampaně) */
 export function useEntryPickerInternal(): EntryPicker | null {

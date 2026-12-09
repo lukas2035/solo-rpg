@@ -511,6 +511,8 @@ export interface CampaignSnapshot {
   currentScene: SceneMeta | null
   /** Repliky aktuální hrané scény */
   currentEntries: StoryEntry[]
+  /** Uložený dokument prózy aktuální scény (null = hraná scéna / bez textu / načítá se); bloky s id: `proseTextBlocks(doc)` */
+  currentProse: ProseDoc | null
   /** Rozpracovaný návrh AI vypravěče aktuální scény a zda AI právě píše */
   aiSuggestion: AiSuggestion | null
   aiBusy: boolean
@@ -527,6 +529,10 @@ export interface CampaignActions {
   insertIntoScene(content: SceneInsert): Promise<{ entryIds: string[] }>
   /** Nahradí text repliky aktuální hrané scény textem od AI (docs/ARCHITECTURE_AI_GENERATION.md §8.2) */
   updateSceneEntry(entryId: string, change: { text: string }): Promise<void>
+  /** Uloží rozpracovanou prózu aktuální scény hned (editor jinak ukládá se zpožděním); mimo prózu nic */
+  saveProse(): Promise<void>
+  /** Odstraní z prózy aktuální scény id textových bloků a uloží ji (modul má nejdřív přestat id vyžadovat) */
+  clearProseBlockIds(): Promise<void>
   /** Otevře prohlížeč stopy běhu generování (docs/ARCHITECTURE_AI_GENERATION.md §8.3) */
   showGenerationRun(runId: string): void
   /** Otevře okno modulů na daném panelu (nebo vynese odtržený panel do popředí) */
@@ -574,6 +580,9 @@ Hooky pro komponenty modulu (implementaci dodá host přes context; SDK definuje
 | `useFormSubmit(form, fn)` | registrace uložení sekce modulu ve formulářovém slotu (§8.3) |
 | `useEntryPicker(picker \| null)` | režim výběru replik hrané scény – klik vybírá místo editace (§8.4) |
 | `useEntryHighlight(entryId \| null)` | zvýraznění repliky hrané scény (rámeček, posun scény na ni), klik a editace beze změny (§8.4) |
+| `useProseBlockIds(on)` | žádost o stabilní id textových bloků prózy aktuální scény (§8.4) |
+| `useProseBlockPicker(picker \| null)` | režim výběru bloků prózy – klik vybírá blok, text nejde upravovat (§8.4) |
+| `useProseBlockHighlight(blockId \| null)` | zvýraznění bloku prózy (rámeček, posun stránky na něj) (§8.4) |
 
 **Vykreslování (implementace hostu):** komponenty modulu ve slotech a panelech se vykreslují portálem pod jedním
 kořenem modulu (`ModuleRoot` v `solo-rpg-fe/src/moduleHost/`) – uvnitř jeho `Provider`u a error boundary. Slot
@@ -593,6 +602,9 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
 | `scene.dock` | `StoryEditor` – nad vstupem hrané scény, kde je dnes `DirectorPanel` | `{ sceneId }` | panel modulu ukotvený ke scéně |
 | `scene.entryActions` | `StoryPanel` – u každé repliky hrané scény, vpravo nahoře na textu vedle 🤖 AI; vidět jen u repliky rozkliknuté k editaci, aby tlačítka nerušila čtení (ne u pokynů pro AI, změn pozadí a čekajícího návrhu); klik na akci editaci neukončí | `{ sceneId, entryId }` | akce modulu nad jednou replikou (🔁 Přegenerovat u `narrator-turn`, 🔊 Namluvit u `entry-voice`) |
 | `scene.entryBadges` | `StoryPanel` – u každé repliky hrané scény, vpravo nahoře na textu (za akcemi a 🤖 AI); vidět pořád (ne u pokynů pro AI, změn pozadí a čekajícího návrhu); klik na značku repliku nerozklikne ani neukončí editaci | `{ sceneId, entryId }` | malá trvalá značka stavu repliky (▶️ namluveno u `entry-voice`) – drobná, ať neruší čtení |
+| `scene.proseToolbar` | `ProseEditor` – lišta editoru prózy scény, vpravo před stavem uložení (jen próza scén, ne poznámkový list) | `{ sceneId }` | akce a přepínače modulu nad prózou (🔊 Namlouvání u `entry-voice`); tlačítka stylem `inputBarButtonClass` |
+| `scene.proseDock` | `StoryEditor` – pod stránkou prózy scény | `{ sceneId }` | panel modulu ukotvený k próze (obdoba `scene.dock`); okraje si panel dává sám |
+| `scene.proseBlockBadges` | `ProseEditor` – u každého textového bloku prózy s id a textem (§8.4 Id bloků prózy), v pravém okraji stránky u začátku bloku, mimo editovatelný text; vidět pořád | `{ sceneId, blockId }` | malá trvalá značka stavu bloku (▶️ namluveno u `entry-voice`) – drobná, okraj stránky je úzký |
 | `scene.aiSettings` | `AiSceneModal` – dialog 🤖 nastavení AI scény | `{ sceneId }` + `form` | přepínače modulu pro AI ve scéně |
 | `scene.form` | `SceneModal` – formulář scény | `{ sceneId \| null }` + `form` | pole modulu u scény (výběr kontextových scén) |
 | `entity.form` | formuláře entit – dnes `CharacterModal` otevřený z editoru (ne rychlé založení postavy z výběru) | `{ kind, entityId \| null }` + `form` | rozšíření parametrů entity (D&D: úroveň, XP) |
@@ -658,6 +670,19 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
   posune do viditelné části scény, není‑li celá vidět; během editace repliky se scéna neposouvá. Na klik ani editaci
   nemá vliv (na rozdíl od režimu výběru). Každý modul má nejvýš jednu zvýrazněnou repliku; scéna se posune na
   naposledy zvýrazněnou. Použití: právě přehrávaná replika u `entry-voice`.
+
+- **Id bloků prózy:** próza je jeden dokument TipTapu a její odstavce id nemají. Modul, který potřebuje data navázaná
+  na odstavec (nahrávka u `entry-voice`), si přes `useProseBlockIds(true)` vyžádá stabilní id: editor prózy aktuální
+  scény dá každému odstavci a nadpisu (i v seznamu a citaci, v tabulce ne) atribut `blockId` (`PROSE_BLOCK_ID_ATTR`
+  v `@solo-rpg/shared`) a uloží ho do dokumentu. Id přežije psaní a úpravy, rozdělený blok dostane pro novou část nové
+  id (Enter na začátku bloku nechá id textu), vložený obsah id nenese a korekce 🩹 i přepracování AI vrátí blokům
+  v nahrazeném úseku jejich id v pořadí. Bez žádosti se nová id nerozdávají – scény, kde je žádný modul nechce, je
+  nemají (rozhodl Lukáš: id jen u scén, kde je modul zapne). Odstranit je jde akcí `clearProseBlockIds()`. Bloky s id
+  a textem čte modul z `currentProse` přes `proseTextBlocks(doc)` (prostý text, stejná funkce i na serveru přes
+  `storage.getSceneDocument`).
+- **Výběr a zvýraznění bloků prózy:** `useProseBlockPicker(picker)` a `useProseBlockHighlight(blockId | null)` –
+  obdoba výběru a zvýraznění replik pro prózu (stejné stavy a orámování). Ve výběru text prózy nejde upravovat a klik
+  na blok s id zavolá `onPick`; zvýrazněný blok se posune do viditelné části, jen když hráč zrovna nepíše (editor nemá fokus).
 
 ### 8.5 Dialog „Moduly“
 Správa modulů má **vlastní tlačítko 🧩 v pásu kampaně** (`CharacterBar`, vedle ⚙️ a 🧠) a vlastní dialog

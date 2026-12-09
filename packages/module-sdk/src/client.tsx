@@ -6,6 +6,7 @@ import type {
   GameSetup,
   ImageRef,
   LoreEntry,
+  ProseDoc,
   Quest,
   SceneMeta,
   StoryEntry,
@@ -33,6 +34,12 @@ export type SlotId =
   | 'scene.entryActions'
   /** `StoryPanel` – malé značky u repliky hrané scény, vidět pořád (vpravo nahoře). Props: `{ sceneId, entryId }` */
   | 'scene.entryBadges'
+  /** `ProseEditor` – lišta editoru prózy scény, vpravo před stavem uložení; akce nad prózou. Props: `{ sceneId }` */
+  | 'scene.proseToolbar'
+  /** `StoryEditor` – pod stránkou prózy scény; panel ukotvený ke scéně. Props: `{ sceneId }` */
+  | 'scene.proseDock'
+  /** `ProseEditor` – malé značky u textového bloku prózy s id, vpravo v okraji stránky. Props: `{ sceneId, blockId }` */
+  | 'scene.proseBlockBadges'
   /** `AiSceneModal` – dialog nastavení AI scény; přepínače modulu. Props: `{ sceneId }` + `form` */
   | 'scene.aiSettings'
   /** `SceneModal` – formulář scény; pole modulu u scény. Props: `{ sceneId | null }` + `form` */
@@ -57,6 +64,10 @@ interface SlotPropsBySlot {
   'scene.entryActions': { sceneId: string; entryId: string }
   /** Jako `scene.entryActions`; klik na značku repliku nerozklikne */
   'scene.entryBadges': { sceneId: string; entryId: string }
+  'scene.proseToolbar': { sceneId: string }
+  'scene.proseDock': { sceneId: string }
+  /** `blockId` = id textového bloku prózy (`useProseBlockIds`, `proseTextBlocks`); jen u bloků s textem */
+  'scene.proseBlockBadges': { sceneId: string; blockId: string }
   'scene.aiSettings': { sceneId: string; form: ModuleForm }
   /** `sceneId` je null u nové scény (id dostane až v `form.onSubmit`) */
   'scene.form': { sceneId: string | null; form: ModuleForm }
@@ -138,6 +149,11 @@ export interface CampaignSnapshot {
   currentScene: SceneMeta | null
   /** Repliky aktuální hrané scény */
   currentEntries: StoryEntry[]
+  /**
+   * Uložený dokument prózy aktuální scény (null = hraná scéna, próza bez textu nebo se ještě načítá). Mění se po
+   * uložení (editor ukládá s krátkým zpožděním); textové bloky s id vrátí `proseTextBlocks` z `@solo-rpg/shared`.
+   */
+  currentProse: ProseDoc | null
   /** Rozpracovaný návrh AI vypravěče aktuální scény a zda AI právě píše */
   aiSuggestion: AiSuggestion | null
   aiBusy: boolean
@@ -161,6 +177,16 @@ export interface CampaignActions {
    * kdyby ho hráč upravil; replika dostane příznak AI. Není‑li replika v aktuální hrané scéně, promise se zamítne.
    */
   updateSceneEntry(entryId: string, change: { text: string }): Promise<void>
+  /**
+   * Uloží rozpracované změny prózy aktuální scény hned (editor jinak ukládá se zpožděním) – např. před požadavkem
+   * na BE, který čte dokument z úložiště. Mimo prózu nic neudělá.
+   */
+  saveProse(): Promise<void>
+  /**
+   * Odstraní z dokumentu prózy aktuální scény id textových bloků (`useProseBlockIds`) a dokument uloží. Modul má
+   * nejdřív přestat id vyžadovat, jinak je editor při další úpravě rozdá znovu. Mimo prózu nic neudělá.
+   */
+  clearProseBlockIds(): Promise<void>
   /** Otevře prohlížeč stopy běhu generování (§8.3) */
   showGenerationRun(runId: string): void
   /** Otevře okno modulů na panelu tohoto modulu (nebo vynese odtržený panel do popředí) */
@@ -197,8 +223,9 @@ export interface NarratorRequest {
 /** `false` = generování se nespustí */
 export type NarratorGuard = (request: NarratorRequest) => boolean | Promise<boolean>
 
-/** Stav repliky v režimu výběru: vybraná / jde vybrat / vybrat nejde (ztlumená) */
-export type EntryPickState = 'selected' | 'selectable' | 'disabled'
+/** Stav repliky nebo bloku prózy v režimu výběru: vybraná / jde vybrat / vybrat nejde (ztlumená) */
+export type PickState = 'selected' | 'selectable' | 'disabled'
+export type EntryPickState = PickState
 
 /**
  * Režim výběru replik hrané scény (`useEntryPicker`, §8.4): dokud je zapnutý, klik na repliku příběhu ji neotevře
@@ -212,6 +239,18 @@ export interface EntryPicker {
   disabledHint?: string
 }
 
+/**
+ * Režim výběru textových bloků prózy (`useProseBlockPicker`, §8.4): dokud je zapnutý, text prózy nejde upravovat
+ * a klik na blok s id zavolá `onPick`; jádro bloky orámuje podle `state`. Bloky bez id (tabulky…) se nevybírají.
+ */
+export interface ProseBlockPicker {
+  state(blockId: string): PickState
+  /** Klik na blok ve stavu `selected` nebo `selectable` */
+  onPick(blockId: string): void
+  /** Tooltip bloku, který vybrat nejde */
+  disabledHint?: string
+}
+
 /** Akce pro odeslání prázdného políčka hrané scény (`useEmptySubmitAction`); chybu (i zamítnutou promise) ohlásí jádro */
 export type EmptySubmitAction = (request: { sceneId: string }) => void | Promise<void>
 
@@ -222,7 +261,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 export interface ModuleHostBridge {
   gameName: string
-  actions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify' | 'insertIntoScene' | 'updateSceneEntry' | 'showGenerationRun'>
+  actions: Pick<CampaignActions, 'reload' | 'generateNarrator' | 'notify' | 'insertIntoScene' | 'updateSceneEntry' | 'saveProse' | 'clearProseBlockIds' | 'showGenerationRun'>
   openPanel(moduleId: string, panelId: string): void
   closePanel(moduleId: string, panelId: string): void
   saveSettings(moduleId: string, settings: unknown): Promise<void>
@@ -238,6 +277,12 @@ export interface ModuleHostBridge {
   setEntryPicker(moduleId: string, picker: EntryPicker | null): void
   /** Zvýrazní repliku hrané scény za modul (null = nic); každý modul má nejvýš jednu */
   setEntryHighlight(moduleId: string, entryId: string | null): void
+  /** Modul vyžaduje (nebo už ne) id textových bloků v próze aktuální scény; editor je rozdává, dokud je chce aspoň jeden */
+  setProseBlockIds(moduleId: string, on: boolean): void
+  /** Zapne (null = vypne) režim výběru bloků prózy modulu; zapnutý může být jen jeden – poslední vyhrává */
+  setProseBlockPicker(moduleId: string, picker: ProseBlockPicker | null): void
+  /** Zvýrazní blok prózy za modul (null = nic); každý modul má nejvýš jeden */
+  setProseBlockHighlight(moduleId: string, blockId: string | null): void
 }
 
 export interface ModuleScope {
@@ -480,6 +525,46 @@ export function useEntryHighlight(entryId: string | null): void {
     bridge.setEntryHighlight(id, entryId)
     return () => bridge.setEntryHighlight(id, null)
   }, [bridge, id, entryId])
+}
+
+/**
+ * Id textových bloků prózy (§8.4): dokud komponenta předává `true`, editor prózy aktuální scény dá každému odstavci
+ * a nadpisu stabilní id (uloží se do dokumentu) a nové bloky ho dostanou hned. Bez žádosti žádného modulu nová id
+ * nevznikají; už uložená zůstávají, dokud je neodstraní `clearProseBlockIds`. Modul si sám určí, u kterých scén id chce.
+ */
+export function useProseBlockIds(on: boolean): void {
+  const bridge = useBridge()
+  const { id } = useScope()
+  useEffect(() => {
+    bridge.setProseBlockIds(id, on)
+    return () => bridge.setProseBlockIds(id, false)
+  }, [bridge, id, on])
+}
+
+/**
+ * Režim výběru bloků prózy (§8.4) – obdoba `useEntryPicker` pro prózu: klik na blok s id volá `picker.onPick`, text
+ * mezitím nejde upravovat. `null` nebo odpojení komponenty režim vypne. `picker` memoizuj (`useMemo`).
+ */
+export function useProseBlockPicker(picker: ProseBlockPicker | null): void {
+  const bridge = useBridge()
+  const { id } = useScope()
+  useEffect(() => {
+    bridge.setProseBlockPicker(id, picker)
+    return () => bridge.setProseBlockPicker(id, null)
+  }, [bridge, id, picker])
+}
+
+/**
+ * Zvýraznění bloku prózy (§8.4) – obdoba `useEntryHighlight`: jádro blok orámuje a při změně ho posune do viditelné
+ * části stránky (ne když hráč v textu píše). `null` nebo odpojení komponenty ho zruší.
+ */
+export function useProseBlockHighlight(blockId: string | null): void {
+  const bridge = useBridge()
+  const { id } = useScope()
+  useEffect(() => {
+    bridge.setProseBlockHighlight(id, blockId)
+    return () => bridge.setProseBlockHighlight(id, null)
+  }, [bridge, id, blockId])
 }
 
 /** Uloží data sekce modulu, až jádro uloží formulář (sloty `scene.form`, `scene.aiSettings`, `entity.form`) */

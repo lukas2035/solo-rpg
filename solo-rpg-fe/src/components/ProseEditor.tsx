@@ -23,6 +23,9 @@ import TableInsertModal, { type TableInsertSpec } from './TableInsertModal'
 import TableContextMenu from './TableContextMenu'
 import { restoreMissingImages } from '../utils/proseImages'
 import { ALTGR_CLEANUP_WINDOW_MS, stripDeadKey } from '../utils/deadKeys'
+import { assignProseBlockIds, clearProseBlockIds, proseBlockIdAt, proseBlockIdsIn, ProseBlocks, restoreProseBlockIds, setProseBlockMarks, withoutEmptyBlockIds, type BlockMarks } from '../utils/proseBlocks'
+import { useProseBlocksInternal, type ProseBlocksHost } from '../moduleHost/context'
+import type { PickState } from '@solo-rpg/module-sdk/client'
 
 /**
  * Textový editor pro scény v režimu „próza“ a pro poznámkové listy (WYSIWYG markdown přes TipTap/ProseMirror).
@@ -99,6 +102,15 @@ interface ProseEditorProps {
   soundsEnabled?: boolean
   /** Nabídnout u obrázků rozložení „ikonka“ (zatím jen próza scén); už nastavené ikonky se zobrazují vždy */
   imageIconLayout?: boolean
+  /**
+   * Napojit textové bloky na host modulů (jen próza scén): id bloků na žádost modulu (`useProseBlockIds`), výběr
+   * bloků (`useProseBlockPicker`) a jejich zvýraznění (`useProseBlockHighlight`)
+   */
+  moduleBlocks?: boolean
+  /** Značky u textových bloků s id (slot modulů `scene.proseBlockBadges`) – v pravém okraji stránky u začátku bloku */
+  blockBadges?: (blockId: string) => React.ReactNode
+  /** Vlastní obsah na konci lišty, před stavem uložení (slot modulů `scene.proseToolbar`) */
+  toolbarEnd?: React.ReactNode
   ref?: Ref<ProseEditorHandle>
 }
 
@@ -109,6 +121,10 @@ export interface ProseEditorHandle {
    * který se ještě načítá, vyhodí chybu.
    */
   insertMarkdown(markdown: string): void
+  /** Uloží rozpracované změny hned; nepodaří‑li se to, vyhodí chybu */
+  save(): Promise<void>
+  /** Odstraní z dokumentu id textových bloků a uloží ho */
+  clearBlockIds(): Promise<void>
 }
 
 /** Úsek dokumentu k přepracování AI: pozice v ProseMirroru + markdown úseku a textu kolem (kontext pro model) */
@@ -384,9 +400,10 @@ function replaceRangeWithMarkdown(ed: Editor, range: AiSelectionRange, markdown:
   ed.state.doc.nodesBetween(range.from, range.to, node => {
     if (node.type.name === 'image' && typeof node.attrs.src === 'string') layouts.set(node.attrs.src, node.attrs.layout as ProseImageLayout)
   })
+  const blockIds = proseBlockIdsIn(ed.state.doc, range.from, range.to)
   const sizeBefore = ed.state.doc.content.size
   ed.chain().focus().insertContentAt({ from: range.from, to: range.to }, markdown, { contentType: 'markdown' }).run()
-  if (layouts.size === 0) return
+  if (layouts.size === 0 && blockIds.length === 0) return
   const newTo = range.to + (ed.state.doc.content.size - sizeBefore)
   const tr = ed.state.tr
   ed.state.doc.nodesBetween(range.from, Math.min(newTo, ed.state.doc.content.size), (node, pos) => {
@@ -394,6 +411,8 @@ function replaceRangeWithMarkdown(ed: Editor, range: AiSelectionRange, markdown:
     const layout = layouts.get(node.attrs.src)
     if (layout && layout !== node.attrs.layout) tr.setNodeMarkup(pos, undefined, { ...node.attrs, layout })
   })
+  // Přepracované bloky si nechají svá id (data modulů navázaná na blok zůstanou u něj)
+  restoreProseBlockIds(tr, range.from, newTo, blockIds)
   if (tr.docChanged) ed.view.dispatch(tr)
 }
 
@@ -417,8 +436,28 @@ const HIGHLIGHT_COLORS: { value: string; title: string }[] = [
 ]
 const HIGHLIGHT_COLOR_KEY = 'prose.highlightColor'
 
-export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, onCorrect, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick, onVisibleImageChange, imageIcons = false, onImageIconsChange, shownImage = null, soundsEnabled = false, imageIconLayout = false, ref }: ProseEditorProps) {
+/** Bloky prózy bez napojení na moduly */
+const NO_MODULE_BLOCKS: ProseBlocksHost = { ids: false, picker: null, highlight: { ids: new Set(), focus: null } }
+/** Orámování bloku v režimu výběru bloků modulu */
+const BLOCK_PICK_CLASSES: Record<PickState, string> = {
+  selected: 'cursor-pointer rounded-sm outline outline-2 outline-offset-4 outline-[var(--accent)] bg-[var(--accent)]/15',
+  selectable: 'cursor-pointer rounded-sm outline outline-1 outline-dashed outline-offset-4 outline-[var(--accent)]/50 hover:outline-[var(--accent)]',
+  disabled: 'cursor-not-allowed opacity-50',
+}
+/** Blok zvýrazněný modulem mimo režim výběru */
+const BLOCK_HIGHLIGHT_CLASS = 'rounded-sm outline outline-2 outline-offset-4 outline-[var(--accent)] bg-[var(--accent)]/15'
+
+export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, onCorrect, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick, onVisibleImageChange, imageIcons = false, onImageIconsChange, shownImage = null, soundsEnabled = false, imageIconLayout = false, moduleBlocks = false, blockBadges, toolbarEnd, ref }: ProseEditorProps) {
   const version = useAssetVersion()
+  const hostBlocks = useProseBlocksInternal()
+  const blocks = moduleBlocks ? hostBlocks : NO_MODULE_BLOCKS
+  // Pro callbacky TipTapu (registrují se jednou)
+  const blockIdsRef = useRef(blocks.ids)
+  const blockPickerRef = useRef(blocks.picker)
+  useEffect(() => {
+    blockIdsRef.current = blocks.ids
+    blockPickerRef.current = blocks.picker
+  })
   const [status, setStatus] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved')
   const [uploading, setUploading] = useState(0)
   // Dialogy vzhledu a knihovny; `library: 'insert'` = výběr obrázku k vložení do textu, `'browse'` = správa knihovny
@@ -444,6 +483,8 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
   const [fullscreenImage, setFullscreenImage] = useState<{ url: string; name: string } | null>(null)
   const timerRef = useRef<number | null>(null)
   const dirtyRef = useRef(false)
+  /** Právě běžící uložení (aby `save()` počkalo i na uložení spuštěné dřív) */
+  const savingRef = useRef<Promise<void> | null>(null)
   // Aktuální hodnoty pro callbacky z TipTapu (ty se registrují jednou)
   const latest = useRef({ sceneId, onSave, onUploadImage, speakers, onImageClick, onVisibleImageChange })
   const editorRef = useRef<Editor | null>(null)
@@ -483,17 +524,25 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
 
   const flush = useCallback(async (ed: Editor, id: string) => {
     if (timerRef.current) { window.clearTimeout(timerRef.current); timerRef.current = null }
-    if (!dirtyRef.current) return
+    if (!dirtyRef.current) {
+      await savingRef.current
+      return
+    }
     dirtyRef.current = false
     setStatus('saving')
-    try {
-      await latest.current.onSave(id, ed.getJSON() as ProseDoc)
-      setStatus(prev => (dirtyRef.current ? 'dirty' : prev === 'saving' ? 'saved' : prev))
-    } catch (err) {
-      console.error('Uložení prózy selhalo:', err)
-      dirtyRef.current = true
-      setStatus('error')
-    }
+    const saving = (async () => {
+      try {
+        await latest.current.onSave(id, withoutEmptyBlockIds(ed.getJSON() as ProseDoc))
+        setStatus(prev => (dirtyRef.current ? 'dirty' : prev === 'saving' ? 'saved' : prev))
+      } catch (err) {
+        console.error('Uložení prózy selhalo:', err)
+        dirtyRef.current = true
+        setStatus('error')
+      }
+    })()
+    savingRef.current = saving
+    await saving
+    if (savingRef.current === saving) savingRef.current = null
   }, [])
 
   const insertImages = useCallback(async (ed: Editor, images: (File | string)[], pos?: number) => {
@@ -528,12 +577,26 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
       Placeholder.configure({ placeholder: placeholder ?? 'Začni psát… „# “ pro nadpis, „- “ pro seznam, „> “ pro citaci' }),
       // Parsování markdownu z AI při vkládání (insertContentAt s contentType: 'markdown')
       Markdown,
+      // Id textových bloků (nová rozdává jen na žádost modulu) a jejich značení při výběru / zvýraznění
+      ProseBlocks.configure({ enabled: () => blockIdsRef.current }),
     ],
     content: doc ?? EMPTY_DOC,
     editable: doc !== undefined,
     editorProps: {
       // Odsazení stránky je součástí editovatelného prvku (.prose-sheet), aby výběr myší šel začít i skončit v okrajích
       attributes: { class: 'prose-content prose-sheet outline-none min-h-full' },
+      // Režim výběru bloků modulu: klik vybírá blok místo umístění kurzoru
+      handleDOMEvents: {
+        mousedown: (view, event) => {
+          const picker = blockPickerRef.current
+          if (!picker || event.button !== 0) return false
+          event.preventDefault()
+          const hit = view.posAtCoords({ left: event.clientX, top: event.clientY })
+          const id = hit ? proseBlockIdAt(view, hit.pos) : null
+          if (id && picker.state(id) !== 'disabled') picker.onPick(id)
+          return true
+        },
+      },
       // Alt+číslo, Ctrl+číslo nebo AltGr+číslo → odstavec „Jméno: “ (mluvčí jako v hraném režimu; 0 = vypravěč).
       // AltGr+číslo je na české klávesnici mrtvá klávesa (ˇ ^ ˘ …), jejíž stav drží OS – následující znak se proto
       // očistí v handleTextInput
@@ -707,10 +770,67 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
       ed.chain().insertContentAt(pos, text, { contentType: 'markdown' }).run()
       window.setTimeout(() => ed.commands.scrollIntoView(), 0)
     },
-  }), [])
+    async save() {
+      const ed = editorRef.current
+      if (!ed || !loadedFor.current) return
+      await flush(ed, loadedFor.current)
+      if (dirtyRef.current) throw new Error('Text scény se nepodařilo uložit.')
+    },
+    async clearBlockIds() {
+      const ed = editorRef.current
+      if (!ed || !loadedFor.current) return
+      clearProseBlockIds(ed)
+      await flush(ed, loadedFor.current)
+      if (dirtyRef.current) throw new Error('Text scény se nepodařilo uložit.')
+    },
+  }), [flush])
 
   // Interaktivní pohled s automatickým přepínáním: při scrollování / změně obsahu hlásit obrázek, ke kterému čtenář doscrolloval
   const pageRef = useRef<HTMLDivElement | null>(null)
+  const [pageElement, setPageElement] = useState<HTMLDivElement | null>(null)
+  const loading = doc === undefined
+
+  // Modul chce id bloků: rozdat je blokům načteného dokumentu (uloží se jako běžná úprava)
+  useEffect(() => {
+    if (editor && blocks.ids && !loading && loadedFor.current === sceneId) assignProseBlockIds(editor)
+  }, [editor, blocks.ids, loading, sceneId, doc])
+
+  // Režim výběru bloků: text nejde upravovat (klik vybírá blok, viz handleDOMEvents)
+  const picking = !!blocks.picker
+  useEffect(() => {
+    if (editor && !loading) editor.setEditable(!picking, false)
+  }, [editor, picking, loading, sceneId])
+
+  // Značení bloků: výběr modulu, jinak zvýraznění
+  const marksShownRef = useRef(false)
+  useEffect(() => {
+    if (!editor || loading) return
+    const marks = new Map<string, { className: string; title?: string }>() satisfies BlockMarks
+    const { picker, highlight } = blocks
+    if (picker) {
+      for (const id of proseBlockIdsIn(editor.state.doc, 0, editor.state.doc.content.size)) {
+        const state = picker.state(id)
+        marks.set(id, { className: BLOCK_PICK_CLASSES[state], title: state === 'disabled' ? picker.disabledHint : undefined })
+      }
+    } else {
+      for (const id of highlight.ids) marks.set(id, { className: BLOCK_HIGHLIGHT_CLASS })
+    }
+    if (marks.size === 0 && !marksShownRef.current) return
+    marksShownRef.current = marks.size > 0
+    setProseBlockMarks(editor, marks)
+  }, [editor, blocks, loading, sceneId, doc])
+
+  // Zvýrazněný blok posunout do viditelné části stránky – ne když hráč v textu píše
+  const highlightFocus = blocks.highlight.focus
+  useEffect(() => {
+    const page = pageRef.current
+    if (!editor || !page || !highlightFocus || editor.isFocused) return
+    const node = page.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(highlightFocus)}"]`)
+    if (!node) return
+    const view = page.getBoundingClientRect()
+    const box = node.getBoundingClientRect()
+    if (box.top < view.top || box.bottom > view.bottom) node.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [editor, highlightFocus])
   const autoImage = interactive && !!onVisibleImageChange
   useEffect(() => {
     const page = pageRef.current
@@ -859,7 +979,15 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
     for (const change of correctionReplacements(state).reverse()) {
       const range = state.blocks.slice(change.from, change.to + 1)
       if (range.length === 0 || !range.every(unchanged)) continue
-      chain.insertContentAt({ from: range[0].from, to: range[range.length - 1].to }, change.text, { contentType: 'markdown' })
+      const from = range[0].from
+      const to = range[range.length - 1].to
+      // Opravené bloky si nechají svá id (data modulů navázaná na blok zůstanou u něj)
+      const blockIds = proseBlockIdsIn(ed.state.doc, from, to)
+      let sizeBefore = 0
+      chain
+        .command(({ tr }) => { sizeBefore = tr.doc.content.size; return true })
+        .insertContentAt({ from, to }, change.text, { contentType: 'markdown' })
+        .command(({ tr }) => { restoreProseBlockIds(tr, from, to + tr.doc.content.size - sizeBefore, blockIds); return true })
       changed = true
     }
     if (changed) chain.run()
@@ -1103,24 +1231,27 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
             ▪️
           </button>
         )}
-        <span className={`ml-auto text-xs ${status === 'error' ? 'text-red-300' : 'opacity-60'}`}>{statusLabel}</span>
+        <span className="ml-auto" />
+        {toolbarEnd}
+        <span className={`text-xs ${status === 'error' ? 'text-red-300' : 'opacity-60'}`}>{statusLabel}</span>
       </div>
 
       {/* Stránka */}
       <div
-        ref={pageRef}
+        ref={el => { pageRef.current = el; setPageElement(el) }}
         data-interactive={interactive || undefined}
         className="prose-page flex-1 min-h-0 overflow-y-auto"
         style={{ ...proseBackgroundStyle(background, backgroundUrl), ...proseFontStyle(font) }}
         onClick={e => { if (e.target === e.currentTarget) editor?.commands.focus('end') }}
         onContextMenu={handleContextMenu}
       >
-        <div className="min-h-full cursor-text" onClick={e => { if (e.target === e.currentTarget) editor?.commands.focus('end') }}>
+        <div className="relative min-h-full cursor-text" onClick={e => { if (e.target === e.currentTarget) editor?.commands.focus('end') }}>
           <ProseImageContext.Provider value={imageContext}>
             <ProseAudioContext.Provider value={audioContext}>
               <EditorContent editor={editor} className="min-h-full" />
             </ProseAudioContext.Provider>
           </ProseImageContext.Provider>
+          {blockBadges && editor && pageElement && <BlockBadgeLayer editor={editor} page={pageElement} render={blockBadges} />}
         </div>
       </div>
 
@@ -1204,5 +1335,65 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
         <PortraitModal image={fullscreenImage.url} character={fullscreenImage.name} onClose={() => setFullscreenImage(null)} />
       )}
     </div>
+  )
+}
+
+/** Poloha značek bloku: svisle u začátku bloku, vodorovně za pravým okrajem textu (v odsazení stránky) */
+interface BadgePosition {
+  id: string
+  top: number
+  left: number
+}
+
+/**
+ * Vrstva značek u textových bloků s id (mimo editovatelný text, aby klik na značku nehýbal kurzorem). Polohy se
+ * přepočítají po každé transakci editoru, změně velikosti stránky a načtení obrázku.
+ */
+function BlockBadgeLayer({ editor, page, render }: { editor: Editor; page: HTMLElement; render: (blockId: string) => React.ReactNode }) {
+  const [positions, setPositions] = useState<BadgePosition[]>([])
+  useEffect(() => {
+    let frame = 0
+    const update = () => {
+      frame = 0
+      const sheet = editor.view.dom as HTMLElement
+      const container = sheet.closest('.relative') as HTMLElement | null
+      if (!container) return
+      const base = container.getBoundingClientRect()
+      const sheetBox = sheet.getBoundingClientRect()
+      const left = sheetBox.right - (parseFloat(getComputedStyle(sheet).paddingRight) || 0) - base.left + 8
+      const ids = new Set(proseBlockIdsIn(editor.state.doc, 0, editor.state.doc.content.size))
+      const next: BadgePosition[] = []
+      for (const node of sheet.querySelectorAll<HTMLElement>('[data-block-id]')) {
+        const id = node.dataset.blockId
+        if (!id || !ids.has(id)) continue
+        next.push({ id, top: node.getBoundingClientRect().top - base.top, left })
+      }
+      setPositions(prev => (
+        prev.length === next.length && prev.every((p, i) => p.id === next[i].id && p.top === next[i].top && p.left === next[i].left) ? prev : next
+      ))
+    }
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(update) }
+    schedule()
+    editor.on('transaction', schedule)
+    page.addEventListener('load', schedule, true)
+    const observer = new ResizeObserver(schedule)
+    observer.observe(page)
+    observer.observe(editor.view.dom)
+    return () => {
+      editor.off('transaction', schedule)
+      page.removeEventListener('load', schedule, true)
+      observer.disconnect()
+      if (frame) cancelAnimationFrame(frame)
+    }
+  }, [editor, page])
+
+  return (
+    <>
+      {positions.map(p => (
+        <div key={p.id} className="absolute z-10 flex items-center gap-1 cursor-default" style={{ top: p.top, left: p.left }} onClick={e => e.stopPropagation()}>
+          {render(p.id)}
+        </div>
+      ))}
+    </>
   )
 }
