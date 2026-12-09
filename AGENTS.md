@@ -12,9 +12,14 @@ Správce sólového hraní RPG (kampaně, scény, postavy, AI vypravěč), běž
 1. `docs/ARCHITECTURE_V2.md` – platná architektura jádra, cíle a plán.
 2. `docs/ARCHITECTURE_MODULES.md` – architektura modulů (závazná pro cokoli, co se modulů týká).
 3. `docs/ARCHITECTURE_AI_GENERATION.md` – architektura AI generování (generátory, sestavovač kontextu, skrytá paměť
-   scény); **aktuální zadání** je `docs/TASK_AI_GENERATION_PHASE1.md`.
-   Starší zadání: `docs/TASK_MODULES_PHASE1.md` (framework modulů), `docs/TASK_MODULE_DND.md` (modul D&D 5.5).
-4. `COPILOT_HANDOFF.md` – podrobný popis stavu a historie; je dlouhý, hledej v něm cíleně.
+   scény).
+4. `docs/ARCHITECTURE_ENTITY_GRAPH.md` – graf entit, dějové linky a kontext z nich (odsouhlasený návrh).
+   **Aktuální zadání**, v tomto pořadí: `docs/TASK_GRAPH_1_CLEANUP.md` → `docs/TASK_GRAPH_2_CORE.md` →
+   `docs/TASK_GRAPH_3_MODULES.md`. Dokud není hotový úklid (zadání 1), popisují starší dokumenty i věci, které se
+   ruší (vestavěný AI vypravěč, nitě, frakce, questy, lore) – při rozporu platí zadání.
+   Starší zadání: `docs/TASK_AI_GENERATION_PHASE1.md` (AI generování), `docs/TASK_MODULES_PHASE1.md` (framework
+   modulů), `docs/TASK_MODULE_DND.md` (modul D&D 5.5).
+5. `COPILOT_HANDOFF.md` – podrobný popis stavu a historie; je dlouhý, hledej v něm cíleně.
 
 Složka `reference/` obsahuje Lukášovy podklady (exporty knih pravidel apod.). Necommituje se; smíš z ní číst, ale
 obsah knih nekopíruj do repozitáře.
