@@ -17,7 +17,7 @@ import { GenerationRepository } from '../../../solo-rpg-be/src/storage/Generatio
 import { newPrefixedId } from '../../../solo-rpg-be/src/storage/ids.js'
 import { ModuleRepository } from '../../../solo-rpg-be/src/storage/ModuleRepository.js'
 import { PostgresProvider } from '../../../solo-rpg-be/src/storage/PostgresProvider.js'
-import { MODULE_ID, NO_NARRATOR_MESSAGE, type RegenerateResponse, type TurnResponse, type TurnState } from '../shared/index.js'
+import { MODULE_ID, type RegenerateResponse, type TurnResponse, type TurnState } from '../shared/index.js'
 import narratorTurn from '../server/index.js'
 
 const log = { warn() {}, info() {}, error() {}, debug() {}, trace() {}, fatal() {}, child: () => log } as unknown as FastifyBaseLogger
@@ -109,20 +109,21 @@ beforeEach(async () => {
   await host.update(G, MODULE_ID, { enabled: true })
   const klara = await storage.createCharacter(G, { firstName: 'Klára', lastName: 'Nová', nickname: 'Klára', notes: 'Mladá kněžka.' })
   const josef = await storage.createCharacter(G, { firstName: 'Josef', lastName: 'Hrobník', nickname: 'Hrobník' })
-  await storage.createNarrator(G, { name: 'Morrigan', aiPrompt: 'Mluv temně a úsporně.' })
+  // Jediný vypravěč kampaně vzniká s ní; jméno se mění v nastavení kampaně
+  const { setup } = (await storage.getGame(G))!
+  await storage.saveSetup(G, { ...setup, narratorName: 'Morrigan' })
   await storage.createLocation(G, { title: 'Hřbitov', type: 'landmark', description: 'Starý hřbitov za vsí.', secrets: 'Pod kaplí je krypta.' })
   play = await storage.createScene(G, {
     title: 'Noc na hřbitově',
     mode: 'play',
     location: 'Hřbitov',
-    narrator: 'Morrigan',
     aiPrompt: 'Hororová scéna, pomalé tempo.',
     description: 'Postavy hledají ztracený hrob.',
     characters: [klara.name, josef.name],
     aiCharacters: [josef.name],
   })
-  silent = await storage.createScene(G, { title: 'Bez vypravěče', mode: 'play', narrator: null, characters: [klara.name] })
-  prose = await storage.createScene(G, { title: 'Ráno', mode: 'prose', narrator: 'Morrigan' })
+  silent = await storage.createScene(G, { title: 'Jen Klára', mode: 'play', characters: [klara.name] })
+  prose = await storage.createScene(G, { title: 'Ráno', mode: 'prose' })
   build.mockClear()
 })
 
@@ -138,14 +139,6 @@ afterAll(async () => {
 })
 
 describe('tah vypravěče', () => {
-  it('scéna bez vypravěče: srozumitelná chyba, AI se nevolá', async () => {
-    const fetch = mockAi(REPLY)
-    const res = await post(silent, 'turn')
-    expect(res.statusCode).toBe(400)
-    expect(res.json<{ error: string }>().error).toBe(NO_NARRATOR_MESSAGE)
-    expect(fetch).not.toHaveBeenCalled()
-  })
-
   it('jen v hrané scéně', async () => {
     mockAi(REPLY)
     expect((await post(prose, 'turn')).statusCode).toBe(400)
@@ -186,7 +179,6 @@ describe('tah vypravěče', () => {
     expect(user).toContain(SECRET)
     expect(user).toContain('Podívám se za roh.')
     expect(user).not.toContain('## Pokyny vypravěče')
-    expect(user).not.toContain('Mluv temně a úsporně.')
     expect(user).toContain('## Postavy hrané AI (za ty mluvíš a jednáš ty)\n- **Hrobník (Josef Hrobník)**')
     expect(user).not.toContain('Pod kaplí je krypta.')
   })
@@ -243,7 +235,7 @@ describe('repliky napsané tahem a přegenerování', () => {
   it('written: neznámý běh, běh jiné scény nebo prázdný seznam → 400', async () => {
     mockAi(REPLY)
     expect((await post(play, 'written', { runId: 'run_neni', entryIds: ['x'] })).statusCode).toBe(400)
-    const other = await storage.createScene(G, { title: 'Jinde', mode: 'play', narrator: 'Morrigan', characters: ['Klára Nová'] })
+    const other = await storage.createScene(G, { title: 'Jinde', mode: 'play', characters: ['Klára Nová'] })
     const { runId } = await turn(other)
     expect((await post(play, 'written', { runId, entryIds: ['x'] })).statusCode).toBe(400)
     expect((await post(other, 'written', { runId, entryIds: [] })).statusCode).toBe(400)
@@ -291,7 +283,7 @@ describe('repliky napsané tahem a přegenerování', () => {
     const res = await post(play, 'regenerate', { entryId: 't0' })
     expect(res.json<RegenerateResponse>().text).toBe('Ze tmy vystoupí stín.')
     const task = (await userMessage(res.json<RegenerateResponse>().runId)).split('## Úkol')[1]
-    expect(task).toContain('mluvčího `Vypravěč`')
+    expect(task).toContain('mluvčího `Morrigan`')
     expect(task).toContain('Napiš ji jinak.')
   })
 
@@ -314,7 +306,7 @@ describe('repliky napsané tahem a přegenerování', () => {
 
 describe('postavy hrané AI', () => {
   it('označí postavy scény jako hrané AI; dosavadní zůstanou', async () => {
-    const scene = await storage.createScene(G, { title: 'Bez AI postav', mode: 'play', narrator: 'Morrigan', characters: ['Klára Nová', 'Josef Hrobník'], aiCharacters: [] })
+    const scene = await storage.createScene(G, { title: 'Bez AI postav', mode: 'play', characters: ['Klára Nová', 'Josef Hrobník'], aiCharacters: [] })
     const res = await post(scene, 'ai-characters', { characters: ['Klára Nová'] })
     expect(res.statusCode).toBe(200)
     expect(res.json()).toEqual({ aiCharacters: ['Klára Nová'] })
@@ -323,7 +315,7 @@ describe('postavy hrané AI', () => {
     expect(new Set(again.json<{ aiCharacters: string[] }>().aiCharacters)).toEqual(new Set(['Klára Nová', 'Josef Hrobník']))
     const saved = (await storage.listScenes(G)).find(s => s.id === scene.id)!
     expect(new Set(saved.aiCharacters)).toEqual(new Set(['Klára Nová', 'Josef Hrobník']))
-    expect(saved).toMatchObject({ title: 'Bez AI postav', narrator: 'Morrigan', characters: ['Klára Nová', 'Josef Hrobník'] })
+    expect(saved).toMatchObject({ title: 'Bez AI postav', characters: ['Klára Nová', 'Josef Hrobník'] })
   })
 
   it('postava mimo scénu nebo prázdný výběr: 400, scéna beze změny', async () => {

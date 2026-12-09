@@ -7,6 +7,7 @@ import { DEFAULT_CAMPAIGN_PREFERENCES, defaultGameAiConfig } from '@solo-rpg/sha
 import { openDatabase, type Database } from '../src/storage/db.js'
 import { FsAssetStore } from '../src/storage/AssetStore.js'
 import { PostgresProvider } from '../src/storage/PostgresProvider.js'
+import { parseFields } from '../src/storage/kinds.js'
 import { ConflictError, NotFoundError, ValidationError } from '../src/vault/StorageProvider.js'
 import { ObsidianExporter } from '../src/storage/ObsidianExporter.js'
 import { VaultImporter } from '../src/storage/VaultImporter.js'
@@ -396,35 +397,50 @@ describe('vypravěči a setup', () => {
     await database.db.execute(sql`UPDATE games SET ai_config = NULL WHERE name = ${G}`)
   })
 
-  it('vypravěč per scéna: neznámý = 404, dědí se do nové scény, smazání ho ze scén odebere; saveSetup řeší jen pozadí a pravidla', async () => {
-    const n = await storage.createNarrator(G, { name: 'Vypravěč' })
-    const scene = await storage.createScene(G, { title: 'S vypravěčem' })
-    expect(scene.narrator).toBeNull()
-    await expect(storage.updateScene(G, scene.id, { title: 'S vypravěčem', narrator: 'Nikdo' })).rejects.toBeInstanceOf(NotFoundError)
-    expect((await storage.updateScene(G, scene.id, { title: 'S vypravěčem', narrator: 'vypravěč' })).narrator).toBe('Vypravěč')
-    // PATCH bez `narrator` ho zachová, nová sousední scéna ho zdědí, explicitní null = bez vypravěče
-    expect((await storage.updateScene(G, scene.id, { title: 'S vypravěčem', description: 'x' })).narrator).toBe('Vypravěč')
-    const inherited = await storage.createScene(G, { title: 'Dědí vypravěče' })
-    expect(inherited.narrator).toBe('Vypravěč')
-    const without = await storage.createScene(G, { title: 'Bez vypravěče', narrator: null })
-    expect(without.narrator).toBeNull()
-    // Přejmenování vypravěče se promítne do scén
-    await storage.updateNarrator(G, n.id, { name: 'Vypravěčka' })
-    expect((await storage.listScenes(G)).find(s => s.id === inherited.id)!.narrator).toBe('Vypravěčka')
+  it('jediný vypravěč kampaně: vzniká s kampaní, jméno drží s nastavením, repliky patří vždy jemu', async () => {
+    const name = `${G} vypravěč`
+    const created = await storage.createGame(name)
+    expect(created.setup.narrator).toMatchObject({ name: 'Vypravěč', description: '', image: null })
+    const narratorId = created.setup.narrator.id
+    expect(narratorId).toMatch(/^nar_/)
 
+    // Replika vypravěče se uloží pod vypravěče kampaně bez ohledu na jméno, které poslal klient
+    const scene = await storage.createScene(name, { title: 'Úvod' })
+    await storage.saveSceneEntries(name, scene.id, [
+      { id: 'n1', characterName: null, narratorName: 'Kdokoli', text: 'Padá mlha.', timestamp: 1 },
+      { id: 'n2', characterName: null, narratorName: null, text: 'Ticho.', timestamp: 2 },
+    ])
+    expect((await storage.getSceneEntries(name, scene.id))!.map(e => e.narratorName)).toEqual(['Vypravěč', 'Vypravěč'])
+
+    // Změna názvu vypravěče kampaně přejmenuje entitu i dřívější repliky
     const preferences = { ...DEFAULT_CAMPAIGN_PREFERENCES, interactiveTextWidth: 512, autoBackground: false, newSceneAdult: true }
-    const setup = await storage.saveSetup(G, { backgroundImage: 'https://x/bg.png', rules: 'VtM', narratorName: ' Storyteller ', proseFonts: [], preferences })
+    const setup = await storage.saveSetup(name, { backgroundImage: 'https://x/bg.png', rules: 'VtM', narratorName: ' Storyteller ', proseFonts: [], preferences })
     expect(setup.narratorName).toBe('Storyteller')
-    expect((await storage.getGame(G))!.setup.narratorName).toBe('Storyteller')
-    expect((await storage.getGame(G))!.setup.preferences).toEqual(preferences)
+    expect(setup.narrator).toMatchObject({ id: narratorId, name: 'Storyteller' })
     expect(setup.backgroundImage).toBe('https://x/bg.png')
     expect(setup.rules).toBe('VtM')
-    await storage.saveSetup(G, { backgroundImage: null, rules: '', narratorName: '', proseFonts: [], preferences: DEFAULT_CAMPAIGN_PREFERENCES })
-    expect((await storage.getGame(G))!.setup.preferences).toEqual(DEFAULT_CAMPAIGN_PREFERENCES)
+    const detail = (await storage.getGame(name))!
+    expect(detail.setup.preferences).toEqual(preferences)
+    expect(detail.setup.narrator.name).toBe('Storyteller')
+    expect((await storage.getSceneEntries(name, scene.id))!.map(e => e.narratorName)).toEqual(['Storyteller', 'Storyteller'])
 
-    await storage.deleteNarrator(G, n.id)
-    expect((await storage.listScenes(G)).filter(s => s.narrator !== null)).toEqual([])
-    for (const s of [scene, inherited, without]) await storage.deleteScene(G, s.id)
+    // Úprava vypravěče mění jen popis a portrét
+    const updated = await storage.updateNarrator(name, { description: 'Tichý hlas', image: 'https://x/n.png' })
+    expect(updated).toEqual({ id: narratorId, name: 'Storyteller', description: 'Tichý hlas', image: 'https://x/n.png' })
+    expect(await storage.updateNarrator(name, {})).toEqual(updated)
+
+    // Prázdný název = výchozí „Vypravěč“
+    await storage.saveSetup(name, { backgroundImage: null, rules: '', narratorName: '', proseFonts: [], preferences: DEFAULT_CAMPAIGN_PREFERENCES })
+    expect((await storage.getGame(name))!.setup.narrator.name).toBe('Vypravěč')
+    await storage.deleteGame(name)
+  })
+
+  it('migrace vypravěče v1 → v2: doplňkový prompt AI se přesune do _legacy', async () => {
+    const id = (await storage.getGame(G))!.setup.narrator.id
+    await database.db.execute(sql`UPDATE entities SET fields = '{"description":"Popis","aiPrompt":"Mluv temně."}'::jsonb, schema_version = 1 WHERE id = ${id}`)
+    expect((await storage.getGame(G))!.setup.narrator.description).toBe('Popis')
+    expect(parseFields('narrator', { description: 'Popis', aiPrompt: 'Mluv temně.' }, 1)).toEqual({ description: 'Popis', _legacy: { aiPrompt: 'Mluv temně.' } })
+    expect(parseFields('narrator', { description: '', aiPrompt: ' ' }, 1)).toEqual({ description: '' })
   })
 })
 

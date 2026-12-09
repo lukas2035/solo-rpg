@@ -7,7 +7,7 @@ import { buildTurnMessages, parseRegenerated, parseTurn, previousNarratorNames, 
 const character = (name: string, nickname: string, notes = ''): Character => ({ name, nickname, notes }) as unknown as Character
 const klara = character('Klára Nová', 'Klára', 'Mladá kněžka.')
 const josef = character('Hrobník Josef', 'Hrobník', 'Shrbený stařec.')
-const narrator = { id: 'n1', name: 'Morrigan', description: '', aiPrompt: 'Mluv temně a úsporně.', image: null } as unknown as Narrator
+const narrator: Narrator = { id: 'n1', name: 'Morrigan', description: '', image: null }
 
 const material = (withContext: boolean, withMemory: boolean): GenerationMaterial =>
   ({

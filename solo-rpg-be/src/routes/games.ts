@@ -57,7 +57,6 @@ const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const GameParams = z.object({ game: z.string().min(1) })
 const SceneParams = GameParams.extend({ scene: z.string().min(1) })
 const CharacterParams = GameParams.extend({ character: z.string().min(1) })
-const NarratorParams = GameParams.extend({ narrator: z.string().min(1) })
 const ThreadParams = GameParams.extend({ thread: z.string().min(1) })
 const FactionParams = GameParams.extend({ faction: z.string().min(1) })
 const QuestParams = GameParams.extend({ quest: z.string().min(1) })
@@ -202,24 +201,12 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
     return reply.code(204).send()
   })
 
-  // ---------- vypravěči ----------
+  // ---------- vypravěč ----------
 
-  app.post('/api/games/:game/narrators', async (request, reply) => {
+  app.put('/api/games/:game/narrator', async (request) => {
     const { game } = GameParams.parse(request.params)
     const input = NarratorInputSchema.parse(request.body)
-    return reply.code(201).send(await vault.storage.createNarrator(game, input))
-  })
-
-  app.put('/api/games/:game/narrators/:narrator', async (request) => {
-    const { game, narrator } = NarratorParams.parse(request.params)
-    const input = NarratorInputSchema.parse(request.body)
-    return vault.storage.updateNarrator(game, narrator, input)
-  })
-
-  app.delete('/api/games/:game/narrators/:narrator', async (request, reply) => {
-    const { game, narrator } = NarratorParams.parse(request.params)
-    await vault.storage.deleteNarrator(game, narrator)
-    return reply.code(204).send()
+    return vault.storage.updateNarrator(game, input)
   })
 
   // ---------- obrázky ----------

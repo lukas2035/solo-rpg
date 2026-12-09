@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises'
 import { AiError, NotFoundError, ValidationError, type ModuleServerContext } from '@solo-rpg/module-sdk/server'
-import type { GameDetail, SceneMeta } from '@solo-rpg/shared'
+import { campaignNarratorName, type GameDetail, type SceneMeta } from '@solo-rpg/shared'
 import {
   GENERATOR_ID,
   OpeningOutputSchema,
@@ -55,7 +55,7 @@ export class OpeningService {
   private async sceneText(game: string, detail: GameDetail, scene: SceneMeta, short = false): Promise<SceneText | null> {
     if (scene.mode === 'prose') return sceneTextFromProse(await this.ctx.storage.getSceneDocument(game, scene.id), short ? PREVIOUS_PROSE_TAIL_CHARS : undefined)
     const entries = (await this.ctx.storage.getSceneEntries(game, scene.id)) ?? []
-    return sceneTextFromEntries(entries, detail.setup.characters, scene.narrator ?? 'Vypravěč', short ? PREVIOUS_TEXT_BUDGET_TOKENS : undefined)
+    return sceneTextFromEntries(entries, detail.setup.characters, campaignNarratorName(detail.setup.narratorName), short ? PREVIOUS_TEXT_BUDGET_TOKENS : undefined)
   }
 
   /** Předchozí scéna podle pořadí – shrnutí a krátký konec textu; null = scéna je první */

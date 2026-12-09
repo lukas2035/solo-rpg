@@ -32,9 +32,8 @@ export interface StorageProvider {
   updateCharacter(name: string, characterId: string, input: CharacterInput): Promise<Character>
   deleteCharacter(name: string, characterId: string): Promise<void>
 
-  createNarrator(name: string, input: NarratorInput): Promise<Narrator>
-  updateNarrator(name: string, narratorId: string, input: NarratorInput): Promise<Narrator>
-  deleteNarrator(name: string, narratorId: string): Promise<void>
+  /** Upraví jediného vypravěče kampaně (popis, portrét); jméno se mění přes `saveSetup` (`narratorName`) */
+  updateNarrator(name: string, input: NarratorInput): Promise<Narrator>
 
   saveAsset(name: string, asset: AssetInput): Promise<string>
 

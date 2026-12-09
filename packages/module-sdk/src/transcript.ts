@@ -38,8 +38,6 @@ interface ParsedLine {
 }
 
 export interface ParseSpeakerLinesOptions {
-  /** Ostatní vypravěči hry (mimo `narrator`) – jejich řádky se uloží pod jejich jménem, ne pod aktuálního vypravěče */
-  otherNarrators?: Narrator[]
   /**
    * Co s řádkem `Jméno: text`, kde jméno neodpovídá žádné postavě ani vypravěči:
    * - `narrator` (AI odpověď): připsat vypravěči, jméno zůstane v textu (`Jméno: text`)
@@ -56,8 +54,8 @@ export interface ParseSpeakerLinesOptions {
 
 /**
  * Převede text ve tvaru řádků `Jméno: text` (volitelně `**Jméno**:` / `**Jméno:**`) na záznamy scény. Známí mluvčí =
- * vypravěč (jméno, obecná označení i `narratorAliases` – název vypravěče kampaně a jména předchozích vypravěčů ze scény,
- * vždy se uloží pod aktuálního), další vypravěči hry (`otherNarrators`) a postavy scény (celé jméno i nickname). Text před prvním mluvčím
+ * vypravěč (jméno, obecná označení i `narratorAliases`, např. dřívější jména vypravěče ze scény – vše se uloží pod
+ * vypravěče kampaně) a postavy scény (celé jméno i nickname). Text před prvním mluvčím
  * a řádky bez mluvčího navazují na předchozí záznam (víceřádkový markdown). Neznámé jméno viz `unknownSpeaker`.
  */
 export function parseSpeakerLines(raw: string, characters: Character[], narrator: Narrator, narratorAliases: string[] = [], options: ParseSpeakerLinesOptions = {}): StoryEntry[] {
@@ -66,7 +64,6 @@ export function parseSpeakerLines(raw: string, characters: Character[], narrator
   const text = raw.replace(/^\s*```[a-z]*\s*\n?/i, '').replace(/\n?```\s*$/, '').trim()
   const parsed: ParsedLine[] = []
   const narratorKeys = new Set([narrator.name, ...narratorAliases, ...GENERIC_NARRATOR_NAMES].map(normalize))
-  const otherNarrators = (options.otherNarrators ?? []).filter(n => n.name !== narrator.name)
 
   const resolveSpeaker = (name: string): { characterName: string | null; narratorName: string | null } | null => {
     const key = normalize(name)
@@ -78,9 +75,7 @@ export function parseSpeakerLines(raw: string, characters: Character[], narrator
       options.onAmbiguous?.(name.trim())
       return null
     }
-    if (character) return { characterName: character.name, narratorName: null }
-    const other = otherNarrators.find(n => normalize(n.name) === key)
-    return other ? { characterName: null, narratorName: other.name } : null
+    return character ? { characterName: character.name, narratorName: null } : null
   }
 
   for (const rawLine of text.split(/\r?\n/)) {

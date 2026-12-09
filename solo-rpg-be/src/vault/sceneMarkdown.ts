@@ -12,9 +12,9 @@ import type { StoryEntry } from '@solo-rpg/shared'
  * pokračuje na dalších řádcích.
  *
  * Postavy jsou wikilinky na soubory v `characters/` (celé jméno) s aliasem = nickname,
- * vypravěči jsou wikilinky na soubory v `narrators/` s aliasem = název vypravěče kampaně
- * (`**[[Seduction|DM]]**:` – v Obsidianu se zobrazí jednotně „DM“). Záznam vypravěče bez souboru
- * (`**<název vypravěče kampaně>**:`, starý zápis `**DM**:` / `**Vypravěč**:`) se čte jako vypravěč bez jména.
+ * vypravěč je wikilink na svůj soubor v `narrators/` s aliasem = název vypravěče kampaně (`**[[Kronikář|Vypravěč]]**:`).
+ * Starší vault mohl mít víc vypravěčů a záznamy vypravěče bez souboru (`**<název vypravěče kampaně>**:`, starý zápis
+ * `**DM**:` / `**Vypravěč**:`) – při importu patří všechny záznamy vypravěče jedinému vypravěči kampaně.
  * Text za dvojtečkou na téže řádce = jednořádkový záznam, text od nové řádky = markdown.
  *
  * Další atributy markeru: `ai="1"` (text vygenerovala AI),

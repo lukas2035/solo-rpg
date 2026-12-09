@@ -6,7 +6,7 @@ import type { StoryEntry } from '@solo-rpg/shared'
 
 const normalize = (s: string) => s.trim().toLocaleLowerCase('cs')
 
-/** Jména jiných vypravěčů, kteří mají ve scéně záznamy (po přepnutí vypravěče uprostřed scény) – parser je bere jako aktuálního */
+/** Dřívější jména vypravěče se záznamy ve scéně (před přejmenováním) – parser je bere jako vypravěče kampaně */
 function previousNarratorNames(entries: StoryEntry[], narrator: Narrator): string[] {
   const current = normalize(narrator.name)
   const names = new Map<string, string>()
@@ -17,9 +17,6 @@ function previousNarratorNames(entries: StoryEntry[], narrator: Narrator): strin
   }
   return [...names.values()]
 }
-
-/** Zástupný vypravěč pro hry bez vypravěče – záznamy se uloží jako vypravěč bez souboru (`**Vypravěč**:`) */
-const FALLBACK_NARRATOR: Narrator = { id: 'narrator', name: 'Vypravěč', description: '', aiPrompt: '', image: null }
 
 /**
  * Párování jména z přepisu na postavu hry: celé jméno → jednoznačné; jinak hráčovo rozhodnutí z `resolutions`; jinak
@@ -50,7 +47,7 @@ function buildCharacterMatcher(characters: Character[], resolutions: Record<stri
 /**
  * Import odehraného přepisu (např. z Notionu) do scény: text ve tvaru `**Jméno**: replika` / `**Jméno:** replika`
  * (tučné písmo nepovinné) se rozdělí na záznamy podle mluvčích a připíše na konec scény.
- * - Jména se párují na postavy hry (celé jméno, přezdívka i křestní jméno, bez ohledu na velikost písmen) a vypravěče.
+ * - Jména se párují na postavy hry (celé jméno, přezdívka i křestní jméno, bez ohledu na velikost písmen) a vypravěče kampaně.
  * - Když jméno odpovídá více postavám (dvě Kláry), nic se neuloží a vrátí se `ambiguous` – FE nechá hráče vybrat
  *   a zavolá import znovu s `resolutions` (jméno v textu → celé jméno postavy).
  * - Řádky bez mluvčího navazují na předchozí záznam → víceřádkový markdown.
@@ -65,13 +62,12 @@ export async function importSceneTranscript(storage: StorageProvider, gameName: 
   const scene = detail.scenes.find(s => s.id === sceneId)
   if (!scene) throw new NotFoundError(`Scéna „${sceneId}“ neexistuje.`)
 
-  const narrator = detail.setup.narrators.find(n => n.name === scene.narrator) ?? FALLBACK_NARRATOR
+  const narrator = detail.setup.narrator
   const existing = (await storage.getSceneEntries(gameName, sceneId)) ?? []
 
   // Párovat na všechny postavy hry (přepis může zmiňovat i postavy, které ve scéně zatím nejsou)
   const ambiguousNames = new Map<string, SceneImportAmbiguity>()
   const parsed = parseSpeakerLines(text, detail.setup.characters, narrator, [campaignNarratorName(detail.setup.narratorName), ...previousNarratorNames(existing, narrator)], {
-    otherNarrators: detail.setup.narrators,
     unknownSpeaker: 'bold-character',
     matchCharacter: buildCharacterMatcher(detail.setup.characters, resolutions, ambiguousNames),
   })
@@ -80,10 +76,7 @@ export async function importSceneTranscript(storage: StorageProvider, gameName: 
   }
   if (parsed.length === 0) throw new ValidationError('V textu se nepodařilo najít žádné záznamy.')
 
-  // Scéna bez vypravěče → záznamy vypravěče bez jména (starý zápis), ne odkaz na neexistující soubor
-  const entries = narrator === FALLBACK_NARRATOR
-    ? parsed.map(e => (e.characterName === null && e.narratorName === FALLBACK_NARRATOR.name ? { ...e, narratorName: null } : e))
-    : parsed
+  const entries = parsed
 
   // Postavy, které v přepisu mluví a ve scéně chybí, do ní přidat (ať jsou vidět v pásu postav)
   const known = new Set(detail.setup.characters.map(c => c.name))

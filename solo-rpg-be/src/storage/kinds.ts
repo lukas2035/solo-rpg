@@ -49,7 +49,7 @@ export const CharacterFields = z.object({
   sceneAddedAt: z.number().nullable(),
   ...legacy,
 })
-export const NarratorFields = z.object({ description: z.string(), aiPrompt: z.string(), ...legacy })
+export const NarratorFields = z.object({ description: z.string(), ...legacy })
 export const SceneFields = z.object({
   description: z.string(),
   aiPrompt: z.string(),
@@ -166,7 +166,19 @@ export const KIND_VERSIONS: Record<EntityKind, { current: number; migrations: Re
       2: old => ({ ...(old as object), sceneAddedAt: null }),
     },
   },
-  narrator: { current: 1, migrations: {} },
+  // v2: bez doplňkového promptu pro AI (jediný vypravěč kampaně; prompt patřil zrušenému vestavěnému vypravěči) –
+  //     neprázdný text zůstane v `_legacy.aiPrompt`
+  narrator: {
+    current: 2,
+    migrations: {
+      1: old => {
+        const { aiPrompt, ...rest } = old as { aiPrompt?: unknown; _legacy?: unknown }
+        if (typeof aiPrompt !== 'string' || !aiPrompt.trim()) return rest
+        const legacyObj = rest._legacy && typeof rest._legacy === 'object' ? (rest._legacy as object) : {}
+        return { ...rest, _legacy: { ...legacyObj, aiPrompt } }
+      },
+    },
+  },
   // v2: příznak zastaralého shrnutí; starší scény bez shrnutí FE pozná podle entryCount, takže výchozí false
   // v3: stav Directoru (brief + událost) u scény
   // v4: režim AI (stávající scény zůstávají v pokročilém režimu) + přepínač pravidel per scéna (dřív `games.rules_in_ai`;

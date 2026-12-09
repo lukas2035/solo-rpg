@@ -21,7 +21,8 @@ export interface GameExportData {
    */
   rulesPrompt?: string
   characters: Character[]
-  narrators: Narrator[]
+  /** Jediný vypravěč kampaně */
+  narrator: Narrator
   scenes: SceneMeta[]
   /**
    * Id scén, které se mají exportovat. Když chybí, exportují se všechny. Při výběru se do souboru uvede,
@@ -140,7 +141,7 @@ export function sceneBodyMarkdown(
 }
 
 export function buildGameMarkdown(data: GameExportData): string {
-  const { gameName, settings, rulesPrompt, characters, narrators, scenes, selectedSceneIds, entriesByScene, proseByScene = {}, threads, factions, quests, locations, lore, notes = [], notesIncludeAll = false } = data
+  const { gameName, settings, rulesPrompt, characters, narrator, scenes, selectedSceneIds, entriesByScene, proseByScene = {}, threads, factions, quests, locations, lore, notes = [], notesIncludeAll = false } = data
   const out: string[] = []
   const narratorName = campaignNarratorName(settings.narratorName)
   const h = (level: number, title: string) => out.push(`${'#'.repeat(level)} ${toPlainMarkdown(title)}`)
@@ -183,13 +184,9 @@ export function buildGameMarkdown(data: GameExportData): string {
   // ---------- vypravěč ----------
   h(2, 'Vypravěč')
   out.push(
-    `Vypravěč kampaně se jmenuje **${toPlainMarkdown(narratorName)}** – pod tímto jménem vystupuje v přepisu všech scén.` +
-      (narrators.length ? ' V různých scénách vypráví některým z těchto stylů:' : '')
+    `Vypravěč kampaně se jmenuje **${toPlainMarkdown(narratorName)}** – pod tímto jménem vystupuje v přepisu všech scén.`
   )
-  for (const n of narrators) {
-    h(3, `Styl: ${n.name}`)
-    out.push(section([block(null, n.description), block('Styl a pravidla vypravěče', n.aiPrompt)]) || '_Bez popisu._')
-  }
+  if (narrator.description.trim()) out.push(toPlainMarkdown(narrator.description))
 
   // ---------- postavy ----------
   h(2, 'Postavy')

@@ -1,7 +1,7 @@
 import { useParams, useNavigate } from 'react-router-dom'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { campaignNarratorName, narratorDisplayName } from '@solo-rpg/shared'
-import type { Character, CharacterInput, Faction, FactionInput, FactionStance, GameSettings, GameSetup, ImageRef, LocationInput, LocationStatus, LoreEntry, LoreInput, LoreKnowledge, LoreTruth, Narrator, NarratorInput, Note, ProseAiRequest, ProseBackground, ProseDoc, ProseFont, ProseFontPreset, ProsePromptEntry, Quest, QuestInput, QuestProposal, QuestStatus, SceneInput, SceneMeta, StoryEntry as ApiStoryEntry, StoryLocation, StoryThread, ThreadInput, ThreadStatus } from '@solo-rpg/shared'
+import { campaignNarratorName } from '@solo-rpg/shared'
+import type { Character, CharacterInput, Faction, FactionInput, FactionStance, GameSettings, GameSetup, ImageRef, LocationInput, LocationStatus, LoreEntry, LoreInput, LoreKnowledge, LoreTruth, Narrator, Note, ProseAiRequest, ProseBackground, ProseDoc, ProseFont, ProseFontPreset, ProsePromptEntry, Quest, QuestInput, QuestProposal, QuestStatus, SceneInput, SceneMeta, StoryEntry as ApiStoryEntry, StoryLocation, StoryThread, ThreadInput, ThreadStatus } from '@solo-rpg/shared'
 import { DEFAULT_CAMPAIGN_PREFERENCES, DEFAULT_PROSE_BACKGROUND, OPEN_THREAD_STATUSES, locationPath, previousSceneWithSummary } from '@solo-rpg/shared'
 import type { CampaignPreferences } from '@solo-rpg/shared'
 import CharacterBar from '../components/CharacterBar'
@@ -14,8 +14,7 @@ import FloatingPortrait from '../components/FloatingPortrait'
 import FloatingWindow from '../components/FloatingWindow'
 import NotesView from '../components/NotesView'
 import NotesPinModal from '../components/NotesPinModal'
-import NarratorPickerModal from '../components/NarratorPickerModal'
-import NarratorModal, { type NarratorFormValues } from '../components/NarratorModal'
+import NarratorModal from '../components/NarratorModal'
 import AiSettingsModal from '../components/AiSettingsModal'
 import ProseImageLibraryModal from '../components/ProseImageLibraryModal'
 import ProseSoundLibraryModal from '../components/ProseSoundLibraryModal'
@@ -79,8 +78,6 @@ interface DisplayCharacter {
 interface StoryEntry {
   id: string
   character: Character | null
-  /** Vypravěč záznamu (jen když `character` je null); null = starý zápis bez odkazu na vypravěče */
-  narrator: Narrator | null
   text: string
   timestamp: number
   /** Text je víceřádkový markdown */
@@ -102,7 +99,6 @@ function notesFloatingDefaultBox() {
   return { x: window.innerWidth - width - 24, y: 150, width, height }
 }
 type SceneModalState = { mode: 'create' } | { mode: 'edit'; id: string }
-type NarratorModalState = { mode: 'create' } | { mode: 'edit'; id: string }
 type ThreadModalState = { mode: 'create' } | { mode: 'edit'; id: string }
 type FactionModalState = { mode: 'create' } | { mode: 'edit'; id: string }
 type QuestModalState = { mode: 'create' } | { mode: 'edit'; id: string }
@@ -122,7 +118,8 @@ export default function StoryEditor() {
   const gameName = decodeURIComponent(storyId ?? 'Bez názvu')
 
   const [characters, setCharacters] = useState<Character[]>([])
-  const [narrators, setNarrators] = useState<Narrator[]>([])
+  /** Jediný vypravěč kampaně (portrét); null = ještě nenačteno */
+  const [narrator, setNarrator] = useState<Narrator | null>(null)
   const [storyEntries, setStoryEntries] = useState<StoryEntry[]>([])
   const [scenes, setScenes] = useState<SceneMeta[]>([])
   const [currentSceneId, setCurrentSceneId] = useState<string | null>(null)
@@ -131,8 +128,7 @@ export default function StoryEditor() {
   /** ID postav otevřených v plovoucích oknech (poslední v poli je nahoře); `BACKGROUND_FLOAT_ID` = obrázek pozadí */
   const [floatingPortraitIds, setFloatingPortraitIds] = useState<string[]>([])
   const [backgroundImage, setBackgroundImage] = useState<ImageRef>(null)
-  const [showNarratorPicker, setShowNarratorPicker] = useState(false)
-  const [narratorModal, setNarratorModal] = useState<NarratorModalState | null>(null)
+  const [showNarratorModal, setShowNarratorModal] = useState(false)
   const [showRulesModal, setShowRulesModal] = useState(false)
   const [showAiProvidersModal, setShowAiProvidersModal] = useState(false)
   const [showExportModal, setShowExportModal] = useState(false)
@@ -305,7 +301,7 @@ export default function StoryEditor() {
     setCharacters(freshCharacters)
     // Hraná scéna: změny pozadí (záznamy `background`) mohly být přemapovány nebo smazány spolu s obrázkem
     if (currentSceneId && !isProse) {
-      const resolved = resolveEntries(await api.getSceneEntries(gameName, currentSceneId), freshCharacters, narrators)
+      const resolved = resolveEntries(await api.getSceneEntries(gameName, currentSceneId), freshCharacters)
       setCharacters(resolved.characters)
       setStoryEntries(resolved.entries)
     } else {
@@ -374,28 +370,18 @@ export default function StoryEditor() {
       .filter(c => inScene.has(c.name) || (isEphemeral(c) && speaking.has(c.id)))
       .map(c => ({ ...toDisplay(c), ai: aiSet.has(c.name) || undefined, inScene: inScene.has(c.name) }))
   }, [characters, currentScene, storyEntries, toDisplay])
+  /** Portrét vypravěče kampaně pro záznamy scény */
+  const narratorImage = narrator?.image ?? null
+  const narratorPortrait = useMemo(() => ({ image: assetUrl(gameName, narratorImage, assetVersion) }), [gameName, narratorImage, assetVersion])
   const displayEntries = useMemo(
     () => storyEntries
       .map(e => ({
         ...e,
         character: e.character ? toDisplay(e.character) : null,
-        narrator: e.narrator ? { id: e.narrator.id, name: e.narrator.name, label: narratorDisplayName(campaignNarrator, e.narrator.name), image: assetUrl(gameName, e.narrator.image, assetVersion) } : null,
+        narrator: e.character || e.kind ? null : narratorPortrait,
         backgroundImage: e.kind === 'background' ? assetUrl(gameName, e.text, assetVersion) : undefined,
       })),
-    [storyEntries, toDisplay, gameName, assetVersion, campaignNarrator]
-  )
-  const displayNarrators = useMemo(
-    () => narrators.map(n => ({ id: n.id, name: n.name, label: narratorDisplayName(campaignNarrator, n.name), description: n.description, image: assetUrl(gameName, n.image, assetVersion) })),
-    [narrators, gameName, assetVersion, campaignNarrator]
-  )
-  /** Vypravěč aktuální scény (per scéna, nová scéna ho dědí z předchozí); null = scéna vypravěče nemá */
-  const sceneNarratorName = currentScene?.narrator ?? null
-  const currentNarrator = useMemo(() => narrators.find(n => n.name === sceneNarratorName) ?? null, [narrators, sceneNarratorName])
-  /** Jméno vypravěče zobrazované ve scéně: název vypravěče kampaně + jméno konkrétního vypravěče */
-  const currentNarratorLabel = currentNarrator ? narratorDisplayName(campaignNarrator, currentNarrator.name) : null
-  const editingNarrator = useMemo(
-    () => (narratorModal?.mode === 'edit' ? narrators.find(n => n.id === narratorModal.id) ?? null : null),
-    [narratorModal, narrators]
+    [storyEntries, toDisplay, gameName, assetVersion, narratorPortrait]
   )
   const toCharacterOption = useCallback(
     (c: Character): CharacterOption => ({ name: c.name, firstName: c.firstName, lastName: c.lastName, nickname: c.nickname, image: assetUrl(gameName, c.image, assetVersion), sceneAddedAt: c.sceneAddedAt ?? null }),
@@ -540,12 +526,11 @@ export default function StoryEditor() {
     }
   }, [])
 
-  /** Položky scény z API → položky s odkazem na postavu / vypravěče (neznámí mluvčí dostanou dočasnou postavu bez souboru) */
-  const resolveEntries = useCallback((stored: ApiStoryEntry[], knownCharacters: Character[], knownNarrators: Narrator[]) => {
+  /** Položky scény z API → položky s odkazem na postavu (neznámí mluvčí dostanou dočasnou postavu bez souboru); bez postavy = vypravěč kampaně */
+  const resolveEntries = useCallback((stored: ApiStoryEntry[], knownCharacters: Character[]) => {
     const updated = [...knownCharacters]
     const entries: StoryEntry[] = stored.map(e => {
       let character: Character | null = null
-      let narrator: Narrator | null = null
       if (e.characterName !== null) {
         const speaker = e.characterName
         character = updated.find(c => c.name === speaker) ?? updated.find(c => c.nickname === speaker) ?? null
@@ -553,17 +538,15 @@ export default function StoryEditor() {
           character = { id: `tmp-${speaker}`, name: speaker, firstName: speaker, lastName: '', nickname: speaker, image: null, link: null, sceneAddedAt: null, notes: '' }
           updated.push(character)
         }
-      } else if (e.narratorName) {
-        narrator = knownNarrators.find(n => n.name === e.narratorName) ?? null
       }
-      return { id: e.id, character, narrator, text: e.text, timestamp: e.timestamp, markdown: e.markdown, kind: e.kind, ai: e.ai }
+      return { id: e.id, character, text: e.text, timestamp: e.timestamp, markdown: e.markdown, kind: e.kind, ai: e.ai }
     })
     return { entries, characters: updated }
   }, [])
 
   const applySetup = useCallback((setup: GameSetup) => {
     setBackgroundImage(setup.backgroundImage)
-    setNarrators(setup.narrators)
+    setNarrator(setup.narrator)
     setRules(setup.rules)
     setProseFonts(setup.proseFonts)
     setCampaignNarrator(setup.narratorName)
@@ -585,7 +568,7 @@ export default function StoryEditor() {
         const stored = scene ? await api.getSceneEntries(gameName, scene.id) : []
         if (cancelled) return
 
-        const resolved = resolveEntries(stored, detail.setup.characters, detail.setup.narrators)
+        const resolved = resolveEntries(stored, detail.setup.characters)
         setCharacters(resolved.characters)
         setStoryEntries(resolved.entries)
         setScenes(detail.scenes)
@@ -631,7 +614,7 @@ export default function StoryEditor() {
     entries.map(e => ({
       id: e.id,
       characterName: e.character ? e.character.name : null,
-      narratorName: e.character ? undefined : e.narrator?.name ?? null,
+      narratorName: e.character ? undefined : e.kind ? null : narratorLabel,
       text: e.text,
       timestamp: e.timestamp,
       markdown: e.markdown,
@@ -847,7 +830,7 @@ export default function StoryEditor() {
     const result = await api.importSceneTranscript(gameName, sceneId, text, resolutions)
     // Nejednoznačná jména → nic se neuložilo, dialog nechá hráče vybrat
     if (result.ambiguous.length || currentSceneIdRef.current !== sceneId) return result
-    const resolved = resolveEntries(result.entries, charactersRef.current, narrators)
+    const resolved = resolveEntries(result.entries, charactersRef.current)
     setCharacters(resolved.characters)
     setStoryEntries(prev => [...prev, ...resolved.entries])
     setScenes(prev => prev.map(s => (s.id === sceneId
@@ -863,13 +846,10 @@ export default function StoryEditor() {
     const selectedCharacter = selectedCharacterId
       ? characters.find(c => c.id === selectedCharacterId)
       : null
-    // Text vypravěče jen s existujícím vypravěčem (InputArea to hlídá, tady pojistka)
-    if (!selectedCharacter && !currentNarrator) return
 
     const newEntry: StoryEntry = {
       id: Date.now().toString(),
       character: selectedCharacter || null,
-      narrator: selectedCharacter ? null : currentNarrator,
       text,
       timestamp: Date.now(),
       markdown,
@@ -897,7 +877,7 @@ export default function StoryEditor() {
     if (!image) throw new Error('Obrázek se nepodařilo uložit.')
     const newEntries: StoryEntry[] = modal.mode === 'edit'
       ? storyEntries.map(entry => (entry.id === modal.id ? { ...entry, text: image } : entry))
-      : [...storyEntries, { id: Date.now().toString(), character: null, narrator: null, text: image, timestamp: Date.now(), kind: 'background' }]
+      : [...storyEntries, { id: Date.now().toString(), character: null, text: image, timestamp: Date.now(), kind: 'background' }]
     setStoryEntries(newEntries)
     await persistStory(newEntries)
   }
@@ -928,7 +908,7 @@ export default function StoryEditor() {
     }
     setSceneCorrection({ sceneId, busy: true, message: `Korektor opravuje ${targets.length} ${targets.length === 1 ? 'repliku' : targets.length < 5 ? 'repliky' : 'replik'}…` })
     try {
-      const result = await api.correctScene(gameName, sceneId, targets.map(e => ({ text: e.text, label: e.character?.name ?? e.narrator?.name ?? narratorLabel })))
+      const result = await api.correctScene(gameName, sceneId, targets.map(e => ({ text: e.text, label: e.character?.name ?? narratorLabel })))
       if (currentSceneIdRef.current !== sceneId) return
       const fixes = new Map<string, { original: string; corrected: string }>()
       targets.forEach((e, i) => {
@@ -960,14 +940,11 @@ export default function StoryEditor() {
     }
   }
 
-  /** Změna mluvčího záznamu (klik na jméno nad textem) – na postavu scény nebo vypravěče hry */
-  const handleEntrySpeakerChange = (entryId: string, speaker: { characterId: string } | { narratorId: string }) => {
+  /** Změna mluvčího záznamu (klik na jméno nad textem) – na postavu scény nebo vypravěče kampaně */
+  const handleEntrySpeakerChange = (entryId: string, speaker: { characterId: string } | { narrator: true }) => {
     const character = 'characterId' in speaker ? characters.find(c => c.id === speaker.characterId) ?? null : null
-    const narrator = 'narratorId' in speaker ? narrators.find(n => n.id === speaker.narratorId) ?? null : null
-    if (!character && !narrator) return
-    const newEntries = storyEntries.map(entry =>
-      entry.id === entryId ? { ...entry, character, narrator: character ? null : narrator } : entry
-    )
+    if ('characterId' in speaker && !character) return
+    const newEntries = storyEntries.map(entry => (entry.id === entryId ? { ...entry, character } : entry))
     setStoryEntries(newEntries)
     persistStory(newEntries)
   }
@@ -995,63 +972,10 @@ export default function StoryEditor() {
     [floatingPortraitIds, characters, toDisplay, displayBackground, currentScene]
   )
 
-  /** Submit dialogu vypravěče: vytvoří/aktualizuje soubor vypravěče a uloží portrét pod jeho jménem */
-  const handleNarratorSubmit = async (values: NarratorFormValues) => {
-    const editing = editingNarrator
-    const base: NarratorInput = { name: values.name, description: values.description, aiPrompt: values.aiPrompt }
-
-    // Nejdřív vypravěč (kontrola duplicitního jména), teprve pak portrét pod jeho jménem
-    let saved = editing
-      ? await api.updateNarrator(gameName, editing.id, { ...base, image: values.image === null ? null : undefined })
-      : await api.createNarrator(gameName, base)
-
-    if (values.image) {
-      const ref = await api.storeImage(gameName, 'narrator', values.image, saved.name)
-      saved = await api.updateNarrator(gameName, saved.id, { ...base, image: ref })
-    }
-
-    if (editing) {
-      setNarrators(prev => prev.map(n => (n.id === saved.id ? saved : n)))
-      setStoryEntries(prev => prev.map(e => (e.narrator?.id === saved.id ? { ...e, narrator: saved } : e)))
-      // BE přepsal jméno i ve scénách → promítnout do stavu
-      if (saved.name !== editing.name) {
-        setScenes(prev => prev.map(s => (s.narrator === editing.name ? { ...s, narrator: saved.name } : s)))
-      }
-    } else {
-      setNarrators(prev => [...prev, saved])
-      // První vypravěč hry se rovnou stane vypravěčem aktuální scény
-      if (currentScene && currentScene.narrator === null && narrators.length === 0) {
-        await setSceneNarrator(currentScene, saved.name)
-      }
-    }
-  }
-
-  const deleteNarrator = async (narratorId: string) => {
-    const narrator = narrators.find(n => n.id === narratorId)
-    if (!narrator) return
-    await api.deleteNarrator(gameName, narratorId)
-    setNarrators(prev => prev.filter(n => n.id !== narratorId))
-    // BE už vypravěče ze scén odebral
-    setScenes(prev => prev.map(s => (s.narrator === narrator.name ? { ...s, narrator: null } : s)))
-  }
-
-  /** Nastaví vypravěče scény (optimisticky, pak PATCH scény) */
-  const setSceneNarrator = async (scene: SceneMeta, name: string | null) => {
-    const previous = scene.narrator
-    setScenes(prev => prev.map(s => (s.id === scene.id ? { ...s, narrator: name } : s)))
-    try {
-      const saved = await api.updateScene(gameName, scene.id, { title: scene.title, narrator: name })
-      setScenes(prev => prev.map(s => (s.id === saved.id ? saved : s)))
-    } catch (error) {
-      setScenes(prev => prev.map(s => (s.id === scene.id ? { ...s, narrator: previous } : s)))
-      setLoadError(error instanceof Error ? error.message : 'Vypravěče scény se nepodařilo uložit.')
-    }
-  }
-
-  const handleSelectNarrator = (narratorId: string) => {
-    const narrator = narrators.find(n => n.id === narratorId)
-    if (narrator && currentScene) void setSceneNarrator(currentScene, narrator.name)
-    setShowNarratorPicker(false)
+  /** Uloží portrét vypravěče kampaně (null = odebrat) */
+  const handleNarratorPortrait = async (image: string | null) => {
+    const ref = image ? await api.storeImage(gameName, 'narrator', image, narratorLabel) : null
+    setNarrator(await api.updateNarrator(gameName, { image: ref }))
   }
 
   /** Po uložení scény uloží i sekce modulů ve formuláři (chyba nezastaví zavření dialogu, jen se ohlásí) a dá vědět modulům */
@@ -1136,7 +1060,7 @@ export default function StoryEditor() {
         settings: { rules: detail.setup.rules, narratorName: detail.setup.narratorName },
         rulesPrompt,
         characters: detail.setup.characters,
-        narrators: detail.setup.narrators,
+        narrator: detail.setup.narrator,
         scenes: detail.scenes,
         selectedSceneIds,
         entriesByScene,
@@ -1163,7 +1087,7 @@ export default function StoryEditor() {
       const detail = await api.getGame(gameName)
       const scene = detail.scenes.find(s => s.id === currentSceneId) ?? detail.scenes[detail.scenes.length - 1] ?? null
       const stored = scene ? await api.getSceneEntries(gameName, scene.id) : []
-      const resolved = resolveEntries(stored, detail.setup.characters, detail.setup.narrators)
+      const resolved = resolveEntries(stored, detail.setup.characters)
       setCharacters(resolved.characters)
       setStoryEntries(resolved.entries)
       setScenes(detail.scenes)
@@ -1220,7 +1144,7 @@ export default function StoryEditor() {
     if (sceneId === currentSceneId) return
     try {
       const stored = await api.getSceneEntries(gameName, sceneId)
-      const resolved = resolveEntries(stored, characters, narrators)
+      const resolved = resolveEntries(stored, characters)
       setCharacters(resolved.characters)
       setStoryEntries(resolved.entries)
       setCurrentSceneId(sceneId)
@@ -1599,9 +1523,14 @@ export default function StoryEditor() {
 
   // ---------- moduly (docs/ARCHITECTURE_MODULES.md §8) ----------
 
+  /** Vypravěč kampaně pro moduly – jméno podle aktuálního (i dosud neuloženého) nastavení */
+  const setupNarrator = useMemo<Narrator>(
+    () => ({ id: narrator?.id ?? '', description: narrator?.description ?? '', image: narrator?.image ?? null, name: narratorLabel }),
+    [narrator, narratorLabel]
+  )
   const campaignSnapshot = useMemo<CampaignSnapshot>(() => ({
     gameName,
-    setup: { ...currentSettings, characters, narrators, modules },
+    setup: { ...currentSettings, characters, narrator: setupNarrator, modules },
     scenes,
     threads,
     quests,
@@ -1611,7 +1540,7 @@ export default function StoryEditor() {
     currentScene,
     currentEntries: toApiEntries(storyEntries),
     currentProse: isProse && proseDoc?.sceneId === currentSceneId ? proseDoc.doc : null,
-  }), [gameName, currentSettings, characters, narrators, modules, scenes, threads, quests, factions, locations, lore, currentScene, storyEntries, isProse, proseDoc, currentSceneId])
+  }), [gameName, currentSettings, characters, setupNarrator, modules, scenes, threads, quests, factions, locations, lore, currentScene, storyEntries, isProse, proseDoc, currentSceneId])
 
   useEffect(() => { moduleRuntime.emit('scene.changed', { sceneId: currentSceneId }) }, [moduleRuntime, currentSceneId])
 
@@ -1646,13 +1575,10 @@ export default function StoryEditor() {
       if (item.character !== null) {
         character = scene.characters.includes(item.character) ? characters.find(c => c.name === item.character) ?? null : null
         if (!character) throw new Error(`Postava „${item.character}“ ve scéně není.`)
-      } else if (!currentNarrator) {
-        throw new Error('Scéna nemá vypravěče – text vypravěče do ní nejde vložit.')
       }
       return {
         id: (now + i).toString(),
         character,
-        narrator: character ? null : currentNarrator,
         text: item.text,
         timestamp: now,
         markdown: item.text.includes('\n') || undefined,
@@ -1743,7 +1669,7 @@ export default function StoryEditor() {
         onExportMarkdown={handleExportMarkdown}
         onExportGame={() => setShowExportModal(true)}
         onRenameGame={handleRenameGame}
-        onSelectNarrator={() => setShowNarratorPicker(true)}
+        onEditNarrator={() => setShowNarratorModal(true)}
         onOpenRules={() => setShowRulesModal(true)}
         onOpenCampaignSettings={() => setShowCampaignSettings(true)}
         onOpenAiProviders={() => setShowAiProvidersModal(true)}
@@ -1899,7 +1825,7 @@ export default function StoryEditor() {
             onPortraitClick={handlePortraitClick}
             onEntryDelete={handleEntryDelete}
             onEntryEdit={handleEntryEdit}
-            speakerOptions={{ characters: displayCharacters, narrators: displayNarrators }}
+            speakerOptions={{ characters: displayCharacters }}
             narratorName={narratorLabel}
             onEntrySpeakerChange={handleEntrySpeakerChange}
             darkenEntries={!darkBackground}
@@ -1949,8 +1875,7 @@ export default function StoryEditor() {
             sceneId={currentSceneId}
             characters={displayCharacters}
             showShortcutNumbers={showShortcutNumbers}
-            narratorName={currentNarratorLabel}
-            onCreateNarrator={() => setNarratorModal({ mode: 'create' })}
+            narratorName={narratorLabel}
             onAddEntry={handleAddEntry}
             onEmptySubmit={handleEmptySubmit}
             darkBackground={darkBackground}
@@ -2079,29 +2004,13 @@ export default function StoryEditor() {
         />
       )}
 
-      {/* Výběr aktuálního vypravěče */}
-      {showNarratorPicker && (
-        <NarratorPickerModal
-          narrators={displayNarrators}
-          currentId={currentNarrator?.id ?? null}
-          narratorName={campaignNarrator}
-          onNarratorNameChange={setCampaignNarrator}
-          onSelect={handleSelectNarrator}
-          onEdit={(id) => setNarratorModal({ mode: 'edit', id })}
-          onCreate={() => setNarratorModal({ mode: 'create' })}
-          onClose={() => setShowNarratorPicker(false)}
-        />
-      )}
-
-      {/* Vytvoření / úprava vypravěče (nad výběrem) */}
-      {narratorModal && (
+      {/* Portrét vypravěče kampaně */}
+      {showNarratorModal && (
         <NarratorModal
-          key={narratorModal.mode === 'edit' ? narratorModal.id : 'new'}
-          narrator={editingNarrator}
-          image={editingNarrator ? assetUrl(gameName, editingNarrator.image, assetVersion) : null}
-          onSubmit={handleNarratorSubmit}
-          onDelete={editingNarrator ? () => deleteNarrator(editingNarrator.id) : undefined}
-          onClose={() => setNarratorModal(null)}
+          name={narratorLabel}
+          image={assetUrl(gameName, narratorImage, assetVersion)}
+          onSubmit={handleNarratorPortrait}
+          onClose={() => setShowNarratorModal(false)}
         />
       )}
 

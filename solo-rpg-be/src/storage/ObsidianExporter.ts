@@ -45,10 +45,6 @@ export class ObsidianExporter {
       await tick()
       await target.createCharacter(game, { ...ch, image: await image(ch.image, 'portrait', ch.name) })
     }
-    for (const n of detail.setup.narrators) {
-      await tick()
-      await target.createNarrator(game, { ...n, image: await image(n.image, 'narrator', n.name) })
-    }
     for (const f of topo(detail.factions, f => f.title, f => f.parentFaction)) {
       await tick()
       await target.createFaction(game, { ...f, emblem: await image(f.emblem, 'faction', f.title) })
@@ -125,6 +121,9 @@ export class ObsidianExporter {
       proseFonts: detail.setup.proseFonts,
       preferences: detail.setup.preferences,
     })
+    // Vypravěč až po nastavení – soubor vypravěče nese název vypravěče kampaně
+    const n = detail.setup.narrator
+    await target.updateNarrator(game, { description: n.description, image: await image(n.image, 'narrator', n.name) })
   }
 
   /** Zkopíruje obrázky a zvuky z textu prózy do vaultu a přepíše jejich `src` na nové cesty (nenalezené vynechá) */

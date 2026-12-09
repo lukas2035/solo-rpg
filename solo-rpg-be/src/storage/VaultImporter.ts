@@ -133,16 +133,15 @@ export class VaultImporter {
         updatedAt: now,
       })
     }
-    for (const [i, n] of detail.setup.narrators.entries()) {
-      await add('narrator', n.name, {
-        name: n.name,
-        fields: { description: n.description, aiPrompt: n.aiPrompt },
-        sortOrder: i,
-        image: await image(n.image, 'narrator'),
-        createdAt: now,
-        updatedAt: now,
-      })
-    }
+    // Jediný vypravěč kampaně (jméno = název vypravěče kampaně)
+    const narrator = detail.setup.narrator
+    await add('narrator', narrator.name, {
+      name: narrator.name,
+      fields: { description: narrator.description },
+      image: await image(narrator.image, 'narrator'),
+      createdAt: now,
+      updatedAt: now,
+    })
     for (const l of detail.locations) {
       await add('location', l.title, {
         name: l.title,
@@ -253,7 +252,6 @@ export class VaultImporter {
       await links(id, 'characters', chars)
       await links(id, 'aiCharacters', resolve('character', s.aiCharacters).filter(c => chars.includes(c)))
       await links(id, 'location', resolve('location', s.location ? [s.location] : []))
-      await links(id, 'narrator', resolve('narrator', s.narrator ? [s.narrator] : []))
       await links(id, 'notes', resolve('note', s.notes))
     }
     for (const s of sessions) {

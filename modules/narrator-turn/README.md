@@ -63,7 +63,7 @@ s pokynem.
 Server (`server/`), routy pod `/api/games/:game/modules/narrator-turn`:
 - `GET /scenes/:scene` → `TurnState`;
 - `POST /scenes/:scene/turn` – `{ prompt? }` → `{ runId, entries }`; nic neukládá (do scény vkládá klient přes
-  `insertIntoScene`); bez vypravěče 400;
+  `insertIntoScene`);
 - `POST /scenes/:scene/written` – `{ runId, entryIds }` → `TurnState`; klient hlásí id vložených replik. Běh musí být
   úspěšný tah téže scény, jinak 400. Repliky, které už ve scéně nejsou, se zapomenou;
 - `POST /scenes/:scene/regenerate` – `{ entryId, instruction? }` → `{ runId, text }`; replika nenapsaná tahem nebo

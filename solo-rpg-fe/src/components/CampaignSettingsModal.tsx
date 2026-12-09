@@ -214,7 +214,7 @@ export default function CampaignSettingsModal({ settings, backgroundImageUrl, on
           <label className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">
             <span>
               <span className="font-semibold">Název vypravěče kampaně</span>
-              <span className="block opacity-70">Jak vypravěč vystupuje ve scéně a v exportech (DM, Storyteller…); prázdné = „{DEFAULT_NARRATOR_NAME}“.</span>
+              <span className="block opacity-70">Jak vypravěč vystupuje ve scéně a v exportech (Storyteller, GM…); prázdné = „{DEFAULT_NARRATOR_NAME}“.</span>
             </span>
             <input
               value={narratorName}

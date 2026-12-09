@@ -114,5 +114,3 @@ export const TurnRunInputSchema = z.object({
   /** Pokyn tahu (u přegenerování pokyn původního tahu) */
   prompt: z.string().default(''),
 })
-
-export const NO_NARRATOR_MESSAGE = 'Scéna nemá vypravěče – vyber ho v pásu kampaně.'

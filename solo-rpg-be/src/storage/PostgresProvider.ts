@@ -36,7 +36,7 @@ import type {
   StoryThread,
   ThreadInput,
 } from '@solo-rpg/shared'
-import { campaignPreferencesFrom, DEFAULT_PROSE_BACKGROUND, defaultGameAiConfig, GameAiConfigSchema, gameModulesStateFrom, pruneModuleUsage, upgradeGameAiConfig, validateGameAiConfig, fullName, isRemoteImage, isValidGameName, PROSE_FONT_LIGHT, ProseFontPresetSchema, proseImageRefs, proseSoundRefs, remapProseImages, SessionDraftSchema, SOUND_KINDS, SoundKindSchema, updateProseSounds } from '@solo-rpg/shared'
+import { campaignNarratorName, campaignPreferencesFrom, DEFAULT_PROSE_BACKGROUND, defaultGameAiConfig, GameAiConfigSchema, gameModulesStateFrom, pruneModuleUsage, upgradeGameAiConfig, validateGameAiConfig, fullName, isRemoteImage, isValidGameName, PROSE_FONT_LIGHT, ProseFontPresetSchema, proseImageRefs, proseSoundRefs, remapProseImages, SessionDraftSchema, SOUND_KINDS, SoundKindSchema, updateProseSounds } from '@solo-rpg/shared'
 import { ConflictError, NotFoundError, ValidationError, type AssetInput, type GameEvent, type GameEventInput, type StorageProvider } from '../vault/StorageProvider.js'
 import { audioExtension, audioMimeType, imageExtension, safeFileName } from '../vault/fsUtils.js'
 import { assetKey, sha256, type AssetStore } from './AssetStore.js'
@@ -160,14 +160,6 @@ class Snapshot {
   resolveOne(kind: EntityKind, name: string | null | undefined): string | null {
     if (!name) return null
     return this.byName(kind, name)?.row.id ?? null
-  }
-
-  /** Jako `resolveOne`, ale neznámé jméno = 404 (vypravěč scény musí existovat) */
-  requireOne(kind: EntityKind, name: string | null): string | null {
-    if (!name) return null
-    const match = this.byName(kind, name)
-    if (!match) throw new NotFoundError(`${KIND_LABEL[kind]} „${name}“ neexistuje.`)
-    return match.row.id
   }
 
   /**
@@ -693,7 +685,22 @@ export class PostgresProvider implements StorageProvider {
   }
 
   private toNarrator(e: Entity<'narrator'>, paths: Map<string, string>): Narrator {
-    return { id: e.row.id, name: e.row.name, description: e.fields.description, aiPrompt: e.fields.aiPrompt, image: imageRef(e.row, paths) }
+    return { id: e.row.id, name: e.row.name, description: e.fields.description, image: imageRef(e.row, paths) }
+  }
+
+  /** Jediný vypravěč kampaně; chybí-li entita (nemělo by nastat – vzniká s kampaní), náhradní bez portrétu */
+  private setupNarrator(snap: Snapshot, paths: Map<string, string>): Narrator {
+    const entity = snap.list('narrator')[0]
+    return entity ? this.toNarrator(entity, paths) : { id: 'narrator', name: campaignNarratorName(snap.game.narratorName), description: '', image: null }
+  }
+
+  /** Zajistí, že kampaň má právě svého vypravěče se jménem podle `games.narrator_name`; vrací jeho id */
+  private async ensureNarrator(tx: Tx, snap: Snapshot, narratorName: string = snap.game.narratorName): Promise<string> {
+    const name = campaignNarratorName(narratorName)
+    const existing = snap.list('narrator')[0]
+    if (!existing) return this.insertEntity(tx, snap.game.id, 'narrator', { name, fields: { description: '' } })
+    if (existing.row.name !== name) await this.updateEntity(tx, existing.row.id, { name })
+    return existing.row.id
   }
 
   private toScene(snap: Snapshot, e: Entity<'scene'>, paths: Map<string, string>): SceneMeta {
@@ -705,7 +712,6 @@ export class PostgresProvider implements StorageProvider {
       image: imageRef(e.row, paths),
       characters: snap.manyNames(e, 'characters'),
       location: snap.oneName(e, 'location'),
-      narrator: snap.oneName(e, 'narrator'),
       aiCharacters: snap.manyNames(e, 'aiCharacters'),
       aiPrompt: e.fields.aiPrompt,
       darkBackground: e.fields.darkBackground,
@@ -851,7 +857,7 @@ export class PostgresProvider implements StorageProvider {
     const g = snap.game
     return {
       characters: snap.list('character').map(c => this.toCharacter(c, paths)),
-      narrators: snap.list('narrator').map(n => this.toNarrator(n, paths)),
+      narrator: this.setupNarrator(snap, paths),
       backgroundImage: g.backgroundUrl ?? (g.backgroundAssetId ? (paths.get(g.backgroundAssetId) ?? null) : null),
       rules: g.rules,
       narratorName: g.narratorName,
@@ -945,7 +951,9 @@ export class PostgresProvider implements StorageProvider {
     return this.db.transaction(async tx => {
       if (await this.findGameRow(tx, trimmed)) throw new ConflictError(`Hra „${trimmed}“ už existuje.`)
       const [row] = await tx.insert(games).values({ id: newId('game'), tenantId: this.tenantId, name: trimmed }).returning()
-      return this.toDetail(new Snapshot(row, [], []), new Map())
+      // Každá kampaň má právě jednoho vypravěče – vzniká s ní
+      await this.ensureNarrator(tx, new Snapshot(row, [], []))
+      return this.toDetail(await this.loadSnapshot(tx, row), new Map())
     })
   }
 
@@ -994,7 +1002,9 @@ export class PostgresProvider implements StorageProvider {
         })
         .where(eq(games.id, snap.game.id))
         .returning()
-      return this.toSetup(new Snapshot(row, [...snap.byId.values()].map(e => e.row), []), paths)
+      // Jméno entity vypravěče drží krok s názvem vypravěče kampaně
+      await this.ensureNarrator(tx, snap, row.narratorName)
+      return this.toSetup(await this.loadSnapshot(tx, row), paths)
     })
   }
 
@@ -1045,42 +1055,17 @@ export class PostgresProvider implements StorageProvider {
     })
   }
 
-  // ---------- vypravěči ----------
+  // ---------- vypravěč ----------
 
-  async createNarrator(gameName: string, input: NarratorInput): Promise<Narrator> {
+  async updateNarrator(gameName: string, input: NarratorInput): Promise<Narrator> {
     return this.mutate(gameName, async (tx, snap, paths) => {
-      const name = input.name.trim()
-      snap.assertNameFree('narrator', name)
-      const sortOrder = snap.list('narrator').reduce((max, n) => Math.max(max, n.row.sortOrder), -1) + 1
-      const id = await this.insertEntity(tx, snap.game.id, 'narrator', {
-        name,
-        fields: { description: input.description ?? '', aiPrompt: input.aiPrompt ?? '' },
-        sortOrder,
-        image: this.imageColumns(input.image ?? null, paths),
-      })
-      return this.toNarrator((await this.loadSnapshot(tx, snap.game)).require('narrator', id), paths)
-    })
-  }
-
-  async updateNarrator(gameName: string, narratorId: string, input: NarratorInput): Promise<Narrator> {
-    return this.mutate(gameName, async (tx, snap, paths) => {
-      const current = snap.require('narrator', narratorId)
-      const name = input.name.trim()
-      snap.assertNameFree('narrator', name, narratorId)
-      await this.updateEntity(tx, narratorId, {
-        name,
-        fields: { ...current.fields, description: input.description ?? current.fields.description, aiPrompt: input.aiPrompt ?? current.fields.aiPrompt },
+      const id = await this.ensureNarrator(tx, snap)
+      const current = (await this.loadSnapshot(tx, snap.game)).require('narrator', id)
+      await this.updateEntity(tx, id, {
+        fields: { ...current.fields, description: input.description ?? current.fields.description },
         image: this.imageColumns(input.image, paths, current.row),
       })
-      return this.toNarrator((await this.loadSnapshot(tx, snap.game)).require('narrator', narratorId), paths)
-    })
-  }
-
-  async deleteNarrator(gameName: string, narratorId: string): Promise<void> {
-    await this.mutate(gameName, async (tx, snap) => {
-      snap.require('narrator', narratorId)
-      // Vazby `narrator` ze scén zmizí kaskádou (links.to_id ON DELETE CASCADE)
-      await tx.delete(entities).where(eq(entities.id, narratorId))
+      return this.toNarrator((await this.loadSnapshot(tx, snap.game)).require('narrator', id), paths)
     })
   }
 
@@ -1130,8 +1115,6 @@ export class PostgresProvider implements StorageProvider {
       const mode = input.mode ?? 'play'
       const proseBackground = input.proseBackground ?? neighbor?.fields.proseBackground ?? DEFAULT_PROSE_BACKGROUND
       const proseFont = input.proseFont ?? neighbor?.fields.proseFont ?? PROSE_FONT_LIGHT
-      // Vypravěč scény se dědí ze sousední; explicitní null = scéna bez vypravěče
-      const narratorId = input.narrator !== undefined ? snap.requireOne('narrator', input.narrator) : neighbor ? (snap.one(neighbor, 'narrator')?.row.id ?? null) : null
       const aiCandidates = input.aiCharacters ? snap.resolveMany('character', input.aiCharacters) : neighbor ? snap.many(neighbor, 'aiCharacters').map(c => c.row.id) : []
       const aiCharacterIds = aiCandidates.filter(id => characterIds.includes(id))
 
@@ -1147,7 +1130,6 @@ export class PostgresProvider implements StorageProvider {
       await this.markAddedToScene(tx, snap, characterIds)
       await this.setLinks(tx, snap.game.id, id, 'aiCharacters', aiCharacterIds)
       await this.setLink(tx, snap.game.id, id, 'location', snap.resolveOne('location', input.location))
-      await this.setLink(tx, snap.game.id, id, 'narrator', narratorId)
       // Připnuté poznámkové listy se dědí ze sousední scény
       const noteIds = input.notes ? snap.resolveMany('note', input.notes) : neighbor ? snap.many(neighbor, 'notes').map(n => n.row.id) : []
       await this.setLinks(tx, snap.game.id, id, 'notes', noteIds)
@@ -1200,7 +1182,6 @@ export class PostgresProvider implements StorageProvider {
       await this.markAddedToScene(tx, snap, characterIds.filter(id => !previousIds.has(id)))
       await this.setLinks(tx, snap.game.id, sceneId, 'aiCharacters', aiCharacterIds)
       if (input.location !== undefined) await this.setLink(tx, snap.game.id, sceneId, 'location', snap.resolveOne('location', input.location))
-      if (input.narrator !== undefined) await this.setLink(tx, snap.game.id, sceneId, 'narrator', snap.requireOne('narrator', input.narrator))
       if (input.notes) await this.setLinks(tx, snap.game.id, sceneId, 'notes', snap.resolveMany('note', input.notes))
 
       // Přesun na jinou pozici: přeskládat a přečíslovat
@@ -1250,6 +1231,8 @@ export class PostgresProvider implements StorageProvider {
       const content = entries.filter(e => e.kind !== 'background')
       const changed = before.length !== content.length || before.some((b, i) => b.id !== content[i].id || b.text !== content[i].text)
       await tx.delete(sceneEntries).where(eq(sceneEntries.sceneId, sceneId))
+      // Repliky vypravěče patří vždy jedinému vypravěči kampaně
+      const narrator = snap.list('narrator')[0]
       const seen = new Set<string>()
       const values = entries.flatMap((entry, position) => {
         if (seen.has(entry.id)) return []
@@ -1257,9 +1240,9 @@ export class PostgresProvider implements StorageProvider {
         // Změna pozadí nemá mluvčího
         const special = entry.kind ?? null
         const isCharacter = !special && entry.characterName !== null
-        const speakerName = special ? null : isCharacter ? entry.characterName : (entry.narratorName ?? null)
         // Dočasné postavy (`tmp-…`) a neznámí mluvčí nemají entitu – zůstane jen jméno
-        const speaker = speakerName ? (isCharacter ? snap.byName('character', speakerName) : snap.byName('narrator', speakerName)) : undefined
+        const speaker = special ? undefined : isCharacter ? (entry.characterName ? snap.byName('character', entry.characterName) : undefined) : narrator
+        const speakerName = special ? null : isCharacter ? entry.characterName : (narrator?.row.name ?? entry.narratorName ?? campaignNarratorName(snap.game.narratorName))
         return [
           {
             id: entry.id,

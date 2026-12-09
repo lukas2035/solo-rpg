@@ -22,18 +22,15 @@ interface Character {
   image: string | null
 }
 
+/** Vypravěč kampaně (portrét); jméno záznamu je vždy `narratorName` */
 interface Narrator {
-  id: string
-  name: string
-  /** Jméno zobrazované ve scéně (název vypravěče kampaně + jméno konkrétního vypravěče); chybí → `name` */
-  label?: string
   image: string | null
 }
 
 interface StoryEntry {
   id: string
   character: Character | null
-  /** Vypravěč záznamu (jen když `character` je null); null = vypravěč bez souboru (starý zápis) */
+  /** Vypravěč záznamu (jen když `character` je null) */
   narrator: Narrator | null
   text: string
   timestamp: number
@@ -52,12 +49,12 @@ interface StoryPanelProps {
   onPortraitClick: (image: string, characterName: string) => void
   onEntryDelete?: (entryId: string) => void
   onEntryEdit?: (entryId: string, newText: string) => void
-  /** Mluvčí, na které lze záznam přepsat klikem na jméno (postavy aktuální scény + vypravěči hry) */
-  speakerOptions?: { characters: Character[]; narrators: Narrator[] }
-  /** Název vypravěče kampaně – popisek záznamu vypravěče bez souboru */
+  /** Postavy, na které lze záznam přepsat klikem na jméno (postavy aktuální scény); vypravěč jde vybrat vždy */
+  speakerOptions?: { characters: Character[] }
+  /** Jméno vypravěče kampaně – popisek všech záznamů vypravěče */
   narratorName?: string
-  /** Změna mluvčího záznamu: `{ characterId }` = postava, `{ narratorId }` = vypravěč */
-  onEntrySpeakerChange?: (entryId: string, speaker: { characterId: string } | { narratorId: string }) => void
+  /** Změna mluvčího záznamu: `{ characterId }` = postava, `{ narrator: true }` = vypravěč kampaně */
+  onEntrySpeakerChange?: (entryId: string, speaker: { characterId: string } | { narrator: true }) => void
   /** Ztmavit podklad textů (při zesvětleném pozadí) */
   darkenEntries?: boolean
   /**
@@ -87,8 +84,6 @@ const ENTRY_IMAGE_MAX_WIDTH = 140 // Zvětšená šířka pro obrázky
 const NARRATOR_FALLBACK = 'Vypravěč'
 
 export default function StoryPanel({ entries, onPortraitClick, onEntryDelete, onEntryEdit, speakerOptions, narratorName = NARRATOR_FALLBACK, onEntrySpeakerChange, darkenEntries, onActiveBackgroundChange, onBackgroundEntryClick, onBackgroundImageClick, shownBackgroundId, onBackgroundClick, entryActions, entryBadges }: StoryPanelProps) {
-  /** Jméno vypravěče ve scéně; vypravěč bez souboru = jen název vypravěče kampaně */
-  const narratorLabel = (narrator: Narrator | null) => (narrator ? narrator.label ?? narrator.name : narratorName)
   const [aspectRatios, setAspectRatios] = useState<Record<string, number>>({})
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editText, setEditText] = useState('')
@@ -96,7 +91,7 @@ export default function StoryPanel({ entries, onPortraitClick, onEntryDelete, on
   const [speakerEditId, setSpeakerEditId] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const editRef = useRef<HTMLTextAreaElement | null>(null)
-  const canChangeSpeaker = Boolean(onEntrySpeakerChange && speakerOptions && (speakerOptions.characters.length + speakerOptions.narrators.length > 0))
+  const canChangeSpeaker = Boolean(onEntrySpeakerChange && speakerOptions)
   const picker = useEntryPickerInternal()
   // Zapnutí režimu výběru ukončí rozepsanou editaci (blur ji už uložil) i výběr mluvčího
   if (picker && (editingId !== null || speakerEditId !== null)) {
@@ -212,14 +207,13 @@ export default function StoryPanel({ entries, onPortraitClick, onEntryDelete, on
     if (el) el.onmousedown = (e) => e.preventDefault()
   }
 
-  /** Hodnota selectu mluvčího: `c:<id postavy>` / `n:<id vypravěče>`; vypravěč bez souboru = '' */
-  const speakerValue = (entry: StoryEntry) => (entry.character ? `c:${entry.character.id}` : entry.narrator ? `n:${entry.narrator.id}` : '')
+  /** Hodnota selectu mluvčího: `c:<id postavy>` / `n` = vypravěč kampaně */
+  const speakerValue = (entry: StoryEntry) => (entry.character ? `c:${entry.character.id}` : 'n')
 
   const applySpeaker = (entry: StoryEntry, value: string) => {
     setSpeakerEditId(null)
     if (!value || value === speakerValue(entry)) return
-    const [kind, id] = [value.slice(0, 1), value.slice(2)]
-    onEntrySpeakerChange?.(entry.id, kind === 'c' ? { characterId: id } : { narratorId: id })
+    onEntrySpeakerChange?.(entry.id, value.startsWith('c:') ? { characterId: value.slice(2) } : { narrator: true })
   }
 
   /** Jeden záznam scény */
@@ -272,7 +266,7 @@ export default function StoryPanel({ entries, onPortraitClick, onEntryDelete, on
         // Mluvčí záznamu: postava, nebo vypravěč (portrét + jméno)
         const speaker = entry.character
           ? { name: entry.character.name, label: entry.character.nickname, image: entry.character.image }
-          : { name: narratorLabel(entry.narrator), label: narratorLabel(entry.narrator), image: entry.narrator?.image ?? null }
+          : { name: narratorName, label: narratorName, image: entry.narrator?.image ?? null }
         // Režim výběru replik modulu: klik vybírá, editace, mazání ani změna mluvčího nejdou
         const pickState = picker ? picker.state(entry.id) : null
         const speakerEditable = canChangeSpeaker && !picker
@@ -327,22 +321,16 @@ export default function StoryPanel({ entries, onPortraitClick, onEntryDelete, on
                   onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setSpeakerEditId(null) } }}
                   className="mb-1 bg-black/70 border border-[var(--accent)] rounded-md px-2 py-0.5 text-sm font-semibold text-[var(--accent)] focus:outline-none"
                 >
-                  {!entry.character && !entry.narrator && <option value="">{narratorName}</option>}
-                  {/* Aktuální mluvčí může být mimo scénu (dočasná postava, jiný vypravěč) – nabídnout ho, aby select měl platnou hodnotu */}
+                  <option value="n">🎭 {narratorName}</option>
+                  {/* Aktuální mluvčí může být mimo scénu (dočasná postava) – nabídnout ho, aby select měl platnou hodnotu */}
                   {entry.character && !speakerOptions.characters.some(c => c.id === entry.character!.id) && (
                     <option value={`c:${entry.character.id}`}>{entry.character.nickname}</option>
-                  )}
-                  {entry.narrator && !speakerOptions.narrators.some(n => n.id === entry.narrator!.id) && (
-                    <option value={`n:${entry.narrator.id}`}>🎭 {narratorLabel(entry.narrator)}</option>
                   )}
                   {speakerOptions.characters.map(c => (
                     <option key={c.id} value={`c:${c.id}`}>{c.nickname === c.name ? c.name : `${c.nickname} (${c.name})`}</option>
                   ))}
-                  {speakerOptions.narrators.map(n => (
-                    <option key={n.id} value={`n:${n.id}`}>🎭 {narratorLabel(n)}</option>
-                  ))}
                 </select>
-              ) : (entry.character || entry.narrator || canChangeSpeaker) && (
+              ) : (
                 <div
                   className={`text-sm font-semibold mb-1 inline-block text-[var(--accent)] ${speakerEditable ? 'cursor-pointer hover:underline decoration-dotted' : ''}`}
                   title={speakerEditable ? `${speaker.name} – klikni pro změnu mluvčího` : speaker.name}

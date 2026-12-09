@@ -30,10 +30,8 @@ interface InputAreaProps {
   /** Zapne / vypne interaktivní pohled (obrázek pozadí celý vlevo, scéna v úzkém sloupci vpravo) */
   onToggleInteractive?: () => void
   interactive?: boolean
-  /** Jméno aktuálního vypravěče; null = hra vypravěče nemá a text vypravěče nelze zadávat */
-  narratorName: string | null
-  /** Otevře vytvoření prvního vypravěče (tlačítko „Zadat vypravěče“) */
-  onCreateNarrator: () => void
+  /** Jméno vypravěče kampaně */
+  narratorName: string
   /** Odeslání prázdného políčka (akce modulu); true = akce se spustila */
   onEmptySubmit?: () => boolean
   /** Ruční korekce celé scény (🩹); undefined = bez tlačítka */
@@ -42,12 +40,11 @@ interface InputAreaProps {
   correctionBusy?: boolean
 }
 
-export default function InputArea({ sceneId, characters, showShortcutNumbers, onAddEntry, darkBackground = false, onDarkBackgroundChange, onOpenBackground, onInsertBackground, onToggleInteractive, interactive = false, narratorName, onCreateNarrator, onEmptySubmit, onCorrectScene, correctionBusy = false }: InputAreaProps) {
+export default function InputArea({ sceneId, characters, showShortcutNumbers, onAddEntry, darkBackground = false, onDarkBackgroundChange, onOpenBackground, onInsertBackground, onToggleInteractive, interactive = false, narratorName, onEmptySubmit, onCorrectScene, correctionBusy = false }: InputAreaProps) {
   const [text, setText] = useState('')
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null)
   const [quoteMode, setQuoteMode] = useState(false)
   const [multilineMode, setMultilineMode] = useState(false)
-  const hasNarrator = narratorName !== null
   // Víceřádkový mód nejde vypnout, dokud je v textu znak nového řádku
   const multilineLocked = multilineMode && text.includes('\n')
   // Uživatel pro aktuální záznam uvozovky odmítl (mezera/smazání) – nepředvyplňovat znovu
@@ -59,9 +56,6 @@ export default function InputArea({ sceneId, characters, showShortcutNumbers, on
   // ale „nakazí“ až další psaný znak; ten se proto očistí (číslice = která mrtvá klávesa, dokdy čekat)
   const altGrDeadRef = useRef<{ digit: string; until: number } | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
-
-  // Bez vypravěče nelze mluvit „za vypravěče“ → výchozí výběr padne na první postavu scény
-  const activeCharacterId = selectedCharacterId === null && !hasNarrator ? characters[0]?.id ?? null : selectedCharacterId
 
   // Držet viditelný poslední (aktuálně psaný) řádek – starší zalomené řádky odjedou nahoru
   useEffect(() => {
@@ -98,7 +92,7 @@ export default function InputArea({ sceneId, characters, showShortcutNumbers, on
       const digit = match[1]
 
       const character = digit === '0' ? null : characters[parseInt(digit) - 1]
-      const hasTarget = digit === '0' ? hasNarrator : !!character
+      const hasTarget = digit === '0' || !!character
       // Numpad pod AltGr mrtvou klávesu nedává
       const deadKey = altGr && e.code.startsWith('Digit')
       // AltGr+číslo se ignoruje i bez mluvčího pod daným číslem – jinak by mrtvá klávesa prošla do textu
@@ -161,11 +155,6 @@ export default function InputArea({ sceneId, characters, showShortcutNumbers, on
     // Prázdné políčko (nebo jen předvyplněná uvozovka) + odeslání = akce prázdného Enteru z modulu (pokud nějaká je)
     const isEmpty = finalText.trim() === '' || (quoteMode && finalText.trim() === '"')
     if (isEmpty && onEmptySubmit?.()) return
-    // Text vypravěče nelze zadat, dokud hra žádného vypravěče nemá
-    if (activeCharacterId === null && !hasNarrator) {
-      onCreateNarrator()
-      return
-    }
     if (isEmpty) return
     if (quoteMode) {
       // Lichý počet uvozovek → automaticky uzavřít na konci
@@ -174,7 +163,7 @@ export default function InputArea({ sceneId, characters, showShortcutNumbers, on
         finalText += '"'
       }
     }
-    onAddEntry(finalText, activeCharacterId, multilineMode)
+    onAddEntry(finalText, selectedCharacterId, multilineMode)
     quoteEscapedRef.current = false
     setText(quoteMode ? '"' : '')
   }
@@ -275,29 +264,18 @@ export default function InputArea({ sceneId, characters, showShortcutNumbers, on
             type="button"
             onClick={() => { selectCharacter(char.id); textareaRef.current?.focus() }}
             title={char.ai ? `${char.name} – hraje AI` : char.name}
-            className={tabClass(activeCharacterId === char.id)}
+            className={tabClass(selectedCharacterId === char.id)}
           >
             {char.ai ? '🤖 ' : ''}{showShortcutNumbers ? `${char.nickname} ${index + 1}` : char.nickname}
           </button>
         ))}
-        {hasNarrator ? (
-          <button
-            type="button"
-            onClick={() => { selectCharacter(null); textareaRef.current?.focus() }}
-            className={`ml-6 ${tabClass(activeCharacterId === null)}`}
-          >
-            {showShortcutNumbers ? `${narratorName} 0` : narratorName}
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onCreateNarrator}
-            title="Hra zatím nemá vypravěče – vytvoř prvního"
-            className="ml-6 px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap cursor-pointer transition-all bg-black/70 text-[#aa3bff] border-2 border-dashed border-[#aa3bff]/60 hover:border-[#aa3bff] hover:border-solid"
-          >
-            Zadat vypravěče
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => { selectCharacter(null); textareaRef.current?.focus() }}
+          className={`ml-6 ${tabClass(selectedCharacterId === null)}`}
+        >
+          {showShortcutNumbers ? `${narratorName} 0` : narratorName}
+        </button>
         </div>
 
       <form onSubmit={handleSubmit} className="flex gap-3">
@@ -348,7 +326,7 @@ export default function InputArea({ sceneId, characters, showShortcutNumbers, on
             // Tab přepne na předchozí vybraný charakter (střídání dvou mluvčích)
             if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
               e.preventDefault()
-              if (previousCharacterIdRef.current !== null || hasNarrator) selectCharacter(previousCharacterIdRef.current)
+              selectCharacter(previousCharacterIdRef.current)
             }
           }}
           placeholder="Napíš další akci nebo dialog..."

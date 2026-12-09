@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useCampaign, useCampaignActions, useCampaignEvent, useEmptySubmitAction, useModule, type HttpMethod } from '@solo-rpg/module-sdk/client'
 import {
-  NO_NARRATOR_MESSAGE,
   type AiCharactersResponse,
   type RegenerateResponse,
   type TurnResponse,
@@ -40,7 +39,7 @@ function useTurnApi() {
  * scény; repliku pak jde přegenerovat. Registruje akci prázdného Enteru.
  */
 export function TurnProvider({ children }: { children: ReactNode }) {
-  const { currentScene, setup } = useCampaign()
+  const { currentScene } = useCampaign()
   const { notify, insertIntoScene, updateSceneEntry, reload } = useCampaignActions()
   const api = useTurnApi()
 
@@ -75,8 +74,6 @@ export function TurnProvider({ children }: { children: ReactNode }) {
   useCampaignEvent('campaign.reloaded', () => {
     if (sceneIdRef.current) void load(sceneIdRef.current)
   })
-
-  const hasNarrator = !!currentScene?.narrator && setup.narrators.some(n => n.name === currentScene.narrator)
 
   const currentSceneRef = useRef(currentScene)
   useEffect(() => { currentSceneRef.current = currentScene }, [currentScene])
@@ -141,10 +138,6 @@ export function TurnProvider({ children }: { children: ReactNode }) {
 
   const run = useCallback(async (prompt = ''): Promise<boolean> => {
     if (!sceneIdRef.current) return false
-    if (!hasNarrator) {
-      notify(NO_NARRATOR_MESSAGE, 'error')
-      return false
-    }
     if (busyRef.current || !(await confirmAiCharacters())) return false
     const inserted = await guarded('Tah vypravěče se nepodařilo vygenerovat.', async id => {
       const { runId, entries } = await api.turn(id, prompt)
@@ -164,7 +157,7 @@ export function TurnProvider({ children }: { children: ReactNode }) {
     })
     if (inserted) setPromptOpen(false)
     return !!inserted
-  }, [api, guarded, hasNarrator, notify, store, setPromptOpen, confirmAiCharacters, insertIntoScene])
+  }, [api, guarded, notify, store, setPromptOpen, confirmAiCharacters, insertIntoScene])
 
   /** Napíše repliku znovu podle pokynu a nahradí jí text ve scéně; vrací, zda se to povedlo */
   const regenerate = useCallback(async (entryId: string, instruction: string): Promise<boolean> => {

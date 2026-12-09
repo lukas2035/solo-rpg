@@ -423,10 +423,20 @@ export class ObsidianVaultProvider implements StorageProvider {
     }
   }
 
-  private setupFromGameFile(file: GameFile, characters: Character[], narrators: Narrator[]): GameSetup {
+  /**
+   * Jediný vypravěč kampaně: soubor v `narrators/` se jménem vypravěče kampaně, jinak první z nich (starší vault mohl
+   * mít víc vypravěčů), jinak vypravěč bez souboru. Jméno je vždy název vypravěče kampaně.
+   */
+  private pickNarrator(file: GameFile, narrators: NarratorFile[]): { file: NarratorFile | null; narrator: Narrator } {
+    const name = campaignNarratorName(typeof file.data.narratorName === 'string' ? file.data.narratorName : null)
+    const chosen = narrators.find(n => nameKey(n.narrator.name) === nameKey(name)) ?? narrators[0] ?? null
+    return { file: chosen, narrator: chosen ? { ...chosen.narrator, name } : { id: 'narrator', name, description: '', image: null } }
+  }
+
+  private setupFromGameFile(file: GameFile, characters: Character[], narrators: NarratorFile[]): GameSetup {
     return {
       characters,
-      narrators,
+      narrator: this.pickNarrator(file, narrators).narrator,
       backgroundImage: stringOrNull(file.data.background),
       rules: splitGameBody(file.body).rules,
       narratorName: typeof file.data.narratorName === 'string' ? file.data.narratorName.trim() : '',
@@ -511,7 +521,7 @@ export class ObsidianVaultProvider implements StorageProvider {
     const notes = await this.readNotes(dir)
     return {
       meta: this.metaFromGameFile(name.trim(), file, stat),
-      setup: this.setupFromGameFile(file, characters.map(c => c.character), narrators.map(n => n.narrator)),
+      setup: this.setupFromGameFile(file, characters.map(c => c.character), narrators),
       scenes,
       threads: threads.map(t => t.thread),
       factions: factions.map(f => f.faction),
@@ -749,16 +759,16 @@ export class ObsidianVaultProvider implements StorageProvider {
     await this.touchGame(dir)
   }
 
-  // ---------- vypravěči ----------
+  // ---------- vypravěč ----------
 
   private narratorFromFrontmatter(data: Frontmatter, baseName: string, body: string): Narrator {
     const name = stringOrNull(data.name) ?? baseName
-    const { description, aiPrompt } = splitByMarker(body, AI_PROMPT_MARKER, 'aiPrompt')
+    // Text za značkou `<!-- ai-prompt -->` patřil zrušenému vestavěnému AI vypravěči – nečte se
+    const { description } = splitByMarker(body, AI_PROMPT_MARKER, 'aiPrompt')
     return {
       id: stringOrNull(data.id) ?? baseName,
       name,
       description,
-      aiPrompt,
       image: stringOrNull(data.portrait),
     }
   }
@@ -782,14 +792,7 @@ export class ObsidianVaultProvider implements StorageProvider {
     })
   }
 
-  private assertNarratorNameFree(existing: NarratorFile[], name: string, exceptId?: string): void {
-    const key = nameKey(name)
-    if (existing.some(n => n.narrator.id !== exceptId && nameKey(n.narrator.name) === key)) {
-      throw new ConflictError(`Vypravěč „${name}“ už existuje. Zvol jiné jméno.`)
-    }
-  }
-
-  private async writeNarratorFile(dir: string, narrator: Narrator, extra: Frontmatter, order: number): Promise<void> {
+  private async writeNarratorFile(dir: string, fileName: string, narrator: Narrator, extra: Frontmatter, order: number): Promise<void> {
     const data: Frontmatter = {
       ...extra,
       id: narrator.id,
@@ -798,8 +801,7 @@ export class ObsidianVaultProvider implements StorageProvider {
       order,
     }
     const body = narrator.description.trim() ? `\n${narrator.description.trimEnd()}\n` : ''
-    const aiPrompt = narrator.aiPrompt.trim() ? `\n<!-- ai-prompt -->\n\n${narrator.aiPrompt.trimEnd()}\n` : ''
-    await writeFileAtomic(path.join(dir, NARRATOR_DIR, `${safeFileName(narrator.name)}.md`), matter.stringify(body + aiPrompt, data))
+    await writeFileAtomic(path.join(dir, NARRATOR_DIR, fileName), matter.stringify(body, data))
   }
 
   /** Smaže portrét vypravěče ve vaultu, pokud ho nepoužívá jiný vypravěč. */
@@ -821,14 +823,14 @@ export class ObsidianVaultProvider implements StorageProvider {
 
     // Výchozí „DM“ bez portrétu nebyl nikdy nastaven → hra zůstane bez vypravěče
     if (name === 'DM' && !portrait) {
-      await this.touchGame(dir, f => { delete f.data.dm; f.data.narrator ??= null })
+      await this.touchGame(dir, f => { delete f.data.dm })
       return true
     }
 
     const existing = await this.readNarrators(dir)
     const already = existing.find(n => nameKey(n.narrator.name) === nameKey(name))
     if (already) {
-      await this.touchGame(dir, f => { delete f.data.dm; f.data.narrator ??= `[[${already.narrator.name}]]` })
+      await this.touchGame(dir, f => { delete f.data.dm })
       return true
     }
 
@@ -843,113 +845,34 @@ export class ObsidianVaultProvider implements StorageProvider {
         portrait = null
       }
     }
-    const narrator: Narrator = { id: `narrator-${Date.now()}`, name, description: '', aiPrompt: '', image: portrait }
-    await this.writeNarratorFile(dir, narrator, {}, existing.length)
-    await this.touchGame(dir, f => { delete f.data.dm; f.data.narrator = `[[${name}]]` })
+    const narrator: Narrator = { id: `narrator-${Date.now()}`, name, description: '', image: portrait }
+    await this.writeNarratorFile(dir, `${safeFileName(name)}.md`, narrator, {}, existing.length)
+    await this.touchGame(dir, f => { delete f.data.dm })
     return true
   }
 
-  /** Po přejmenování vypravěče přepsat hlavičky mluvčího a frontmatter `narrator` ve všech scénách. */
-  private async renameNarratorInScenes(dir: string, oldName: string, newName: string): Promise<void> {
-    const alias = await this.narratorAlias(dir)
-    for (const scene of await this.readScenes(dir)) {
-      const body = renameSpeaker(scene.body, oldName, newName, alias)
-      const linked = nameKey(parseLink(scene.data.narrator) ?? '') === nameKey(oldName)
-      if (body === null && !linked) continue
-      const data = linked ? { ...scene.data, narrator: `[[${newName}]]` } : scene.data
-      await writeFileAtomic(path.join(dir, SCENE_DIR, scene.fileName), matter.stringify(body ?? scene.body, data))
-    }
-  }
-
-  /** Po smazání vypravěče ho odebrat ze scén, které ho měly (explicitní `narrator: null` = scéna bez vypravěče). */
-  private async clearNarratorInScenes(dir: string, name: string): Promise<void> {
-    for (const scene of await this.readScenes(dir)) {
-      if (nameKey(scene.meta.narrator ?? '') !== nameKey(name)) continue
-      await writeFileAtomic(path.join(dir, SCENE_DIR, scene.fileName), matter.stringify(scene.body, { ...scene.data, narrator: null }))
-    }
-  }
-
-  async createNarrator(gameName: string, input: NarratorInput): Promise<Narrator> {
+  async updateNarrator(gameName: string, input: NarratorInput): Promise<Narrator> {
     const dir = await this.requireGameDir(gameName)
     await ensureDir(path.join(dir, NARRATOR_DIR))
+    const file = (await this.readGameFile(dir)) ?? { data: {}, body: '' }
     const existing = await this.readNarrators(dir)
-    const name = input.name.trim()
-    this.assertNarratorNameFree(existing, name)
-
-    const order = existing.reduce((max, n) => Math.max(max, typeof n.data.order === 'number' ? n.data.order : -1), -1) + 1
+    const { file: current, narrator: previous } = this.pickNarrator(file, existing)
+    const image = input.image === undefined ? previous.image : input.image
+    if (current && previous.image && image !== previous.image) {
+      await this.removeNarratorPortraitIfUnused(dir, previous.image, existing, previous.id)
+    }
     const narrator: Narrator = {
-      id: `narrator-${Date.now()}`,
-      name,
-      description: input.description ?? '',
-      aiPrompt: input.aiPrompt ?? '',
-      image: input.image ?? null,
-    }
-    await this.writeNarratorFile(dir, narrator, {}, order)
-    await this.touchGame(dir)
-    return narrator
-  }
-
-  async updateNarrator(gameName: string, narratorId: string, input: NarratorInput): Promise<Narrator> {
-    const dir = await this.requireGameDir(gameName)
-    const existing = await this.readNarrators(dir)
-    const current = existing.find(n => n.narrator.id === narratorId)
-    if (!current) throw new NotFoundError(`Vypravěč „${narratorId}“ neexistuje.`)
-    const previous = current.narrator
-    const name = input.name.trim()
-    this.assertNarratorNameFree(existing, name, narratorId)
-
-    let image = input.image === undefined ? previous.image : input.image
-
-    if (name !== previous.name) {
-      await removeIfExists(path.join(dir, NARRATOR_DIR, current.fileName))
-      // Portrét ve vaultu nese jméno → přejmenovat spolu s vypravěčem
-      if (previous.image && image === previous.image && previous.image.startsWith(`${NARRATOR_PORTRAIT_DIR}/`) && (await exists(path.join(dir, previous.image)))) {
-        const ext = path.extname(previous.image)
-        const base = safeFileName(name)
-        await this.removeSiblingsWithOtherExt(path.join(dir, NARRATOR_PORTRAIT_DIR), base, ext)
-        const target = `${NARRATOR_PORTRAIT_DIR}/${base}${ext}`
-        await fs.rename(path.join(dir, previous.image), path.join(dir, target))
-        image = target
-      }
-    }
-    if (previous.image && image !== previous.image) {
-      await this.removeNarratorPortraitIfUnused(dir, previous.image, existing, narratorId)
-    }
-
-    const narrator: Narrator = {
-      id: narratorId,
-      name,
+      id: current ? previous.id : `narrator-${Date.now()}`,
+      name: previous.name,
       description: input.description ?? previous.description,
-      aiPrompt: input.aiPrompt ?? previous.aiPrompt,
       image,
     }
-    const order = typeof current.data.order === 'number' ? current.data.order : existing.indexOf(current)
-    await this.writeNarratorFile(dir, narrator, current.data, order)
-
-    if (name !== previous.name) {
-      await this.renameNarratorInScenes(dir, previous.name, name)
-      await this.touchGame(dir, file => {
-        // Legacy klíč hry (fallback pro scény bez vlastního `narrator`) držet v souladu
-        if (parseLink(file.data.narrator) === previous.name) file.data.narrator = `[[${name}]]`
-      })
-    } else {
-      await this.touchGame(dir)
-    }
+    const fileName = current?.fileName ?? `${safeFileName(narrator.name)}.md`
+    const order = current && typeof current.data.order === 'number' ? current.data.order : 0
+    // Soubor si ponechá své jméno (wikilinky ve scénách na něj odkazují)
+    await this.writeNarratorFile(dir, fileName, { ...narrator, name: current?.narrator.name ?? narrator.name }, current?.data ?? {}, order)
+    await this.touchGame(dir)
     return narrator
-  }
-
-  async deleteNarrator(gameName: string, narratorId: string): Promise<void> {
-    const dir = await this.requireGameDir(gameName)
-    const existing = await this.readNarrators(dir)
-    const current = existing.find(n => n.narrator.id === narratorId)
-    if (!current) throw new NotFoundError(`Vypravěč „${narratorId}“ neexistuje.`)
-    await removeIfExists(path.join(dir, NARRATOR_DIR, current.fileName))
-    if (current.narrator.image) await this.removeNarratorPortraitIfUnused(dir, current.narrator.image, existing, narratorId)
-    // Smazaný vypravěč nemůže zůstat vypravěčem scén (ani legacy fallbackem v game.md)
-    await this.clearNarratorInScenes(dir, current.narrator.name)
-    await this.touchGame(dir, file => {
-      if (parseLink(file.data.narrator) === current.narrator.name) file.data.narrator = null
-    })
   }
 
   // ---------- setup (pozadí, pravidla) ----------
@@ -960,7 +883,8 @@ export class ObsidianVaultProvider implements StorageProvider {
     const previousAlias = await this.narratorAlias(dir)
     await this.touchGame(dir, file => {
       file.data.background = settings.backgroundImage
-      // Vypravěč je dnes per scéna – `narrator` v game.md zůstává jen jako fallback pro staré scény bez vlastního klíče
+      // Kampaň má jediného vypravěče – starý klíč vypravěče hry už nic neznamená
+      delete file.data.narrator
       // Přepínač pravidel pro AI a ztmavení pozadí jsou dnes per scéna – staré klíče hry smazat
       delete file.data.rulesInAi
       delete file.data.brightBackground
@@ -982,7 +906,8 @@ export class ObsidianVaultProvider implements StorageProvider {
     // Změna názvu vypravěče kampaně → přepsat hlavičky vypravěčů ve všech scénách
     const alias = campaignNarratorName(settings.narratorName)
     if (alias !== previousAlias) {
-      const names = narrators.map(n => n.narrator.name)
+      // Wikilinky vypravěče mohou mířit i na soubor pojmenovaný novým názvem (export z Postgresu)
+      const names = [...narrators.map(n => n.narrator.name), alias]
       for (const scene of await this.readScenes(dir)) {
         const body = renameNarratorAlias(scene.body, names, previousAlias, alias)
         if (body !== null) await writeFileAtomic(path.join(dir, SCENE_DIR, scene.fileName), matter.stringify(body, scene.data))
@@ -990,7 +915,7 @@ export class ObsidianVaultProvider implements StorageProvider {
     }
     const characters = await this.readCharacters(dir)
     const file = await this.readGameFile(dir)
-    return this.setupFromGameFile(file!, characters.map(c => c.character), narrators.map(n => n.narrator))
+    return this.setupFromGameFile(file!, characters.map(c => c.character), narrators)
   }
 
   // ---------- obrázky ----------
@@ -1140,9 +1065,6 @@ export class ObsidianVaultProvider implements StorageProvider {
     let allCharacterNames: string[] | null = null
     // Starší vault měl jas pozadí u hry (`brightBackground` v game.md) – scény bez vlastního klíče ho převezmou
     let gameDarkBackground: boolean | null = null
-    // Starší vault měl vypravěče u hry (`narrator` v game.md) – scény bez klíče `narrator` ho převezmou (explicitní null = bez vypravěče)
-    let gameNarrator: string | null | undefined
-    let narratorNames: string[] | null = null
     for (const [index, fileName] of files.entries()) {
       const raw = await readTextIfExists(path.join(sceneDir, fileName))
       if (raw === null) continue
@@ -1151,13 +1073,6 @@ export class ObsidianVaultProvider implements StorageProvider {
       if (data.characters === undefined && allCharacterNames === null) {
         allCharacterNames = (await this.readCharacters(dir)).map(c => c.character.name)
       }
-      if (data.narrator === undefined && gameNarrator === undefined) {
-        gameNarrator = parseLink((await this.readGameFile(dir))?.data.narrator)
-      }
-      narratorNames ??= (await this.readNarrators(dir)).map(n => n.narrator.name)
-      const narratorRaw = data.narrator === undefined ? gameNarrator : parseLink(data.narrator)
-      // Vypravěč scény musí existovat jako soubor (kanonický zápis jména); jinak žádný
-      const narrator = narratorRaw ? (narratorNames.find(n => nameKey(n) === nameKey(narratorRaw)) ?? null) : null
       if (typeof data.darkBackground !== 'boolean' && gameDarkBackground === null) {
         // Dřívější `brightBackground: false` = ztmavené pozadí
         gameDarkBackground = (await this.readGameFile(dir))?.data.brightBackground === false
@@ -1183,7 +1098,6 @@ export class ObsidianVaultProvider implements StorageProvider {
           image: stringOrNull(data.image),
           characters: data.characters === undefined ? (allCharacterNames ?? []) : parseCharacterLinks(data.characters),
           location: parseLink(data.location),
-          narrator,
           aiCharacters: parseCharacterLinks(data.aiCharacters),
           aiPrompt: stringOrNull(data.aiPrompt) ?? '',
           darkBackground: typeof data.darkBackground === 'boolean' ? data.darkBackground : (gameDarkBackground ?? false),
@@ -1223,14 +1137,6 @@ export class ObsidianVaultProvider implements StorageProvider {
     return result
   }
 
-  /** Jméno vypravěče scény podle souboru (kanonický zápis); neexistující vypravěč = chyba */
-  private async normalizeNarratorRef(dir: string, name: string | null): Promise<string | null> {
-    if (!name) return null
-    const match = (await this.readNarrators(dir)).find(n => nameKey(n.narrator.name) === nameKey(name))
-    if (!match) throw new NotFoundError(`Vypravěč „${name}“ neexistuje.`)
-    return match.narrator.name
-  }
-
   private async writeSceneFile(dir: string, meta: SceneMeta, entriesBody: string, extra: Frontmatter): Promise<void> {
     const data: Frontmatter = {
       ...extra,
@@ -1240,7 +1146,6 @@ export class ObsidianVaultProvider implements StorageProvider {
       image: meta.image,
       characters: toCharacterLinks(meta.characters),
       location: meta.location ? `[[${meta.location}]]` : null,
-      narrator: meta.narrator ? `[[${meta.narrator}]]` : null,
       aiCharacters: toCharacterLinks(meta.aiCharacters),
       aiPrompt: meta.aiPrompt.trim() ? meta.aiPrompt.trim() : null,
       // Výchozí hodnoty (původní jas) se do frontmatteru nezapisují
@@ -1259,8 +1164,8 @@ export class ObsidianVaultProvider implements StorageProvider {
       createdAt: toIso(meta.createdAt),
       updatedAt: toIso(meta.updatedAt),
     }
-    // Klíče odstraněného vestavěného AI vypravěče ze starších souborů zmizí
-    for (const key of ['ai', 'rulesInAi', 'aiReview']) delete data[key]
+    // Klíče odstraněného vestavěného AI vypravěče a vypravěč scény (dnes jediný vypravěč kampaně) ze starších souborů zmizí
+    for (const key of ['ai', 'rulesInAi', 'aiReview', 'narrator']) delete data[key]
     const filePath = path.join(dir, SCENE_DIR, this.sceneFileName(meta.order, meta.title))
     await writeFileAtomic(filePath, matter.stringify(joinSceneBody(meta.description, meta.summary, entriesBody), data))
   }
@@ -1333,7 +1238,6 @@ export class ObsidianVaultProvider implements StorageProvider {
     const mode = input.mode ?? 'play'
     const proseBackground = input.proseBackground ?? neighbor?.meta.proseBackground ?? DEFAULT_PROSE_BACKGROUND
     const proseFont = input.proseFont ?? neighbor?.meta.proseFont ?? PROSE_FONT_LIGHT
-    const narrator = await this.normalizeNarratorRef(dir, input.narrator === undefined ? (neighbor?.meta.narrator ?? null) : input.narrator)
     const aiCharacters = (input.aiCharacters ?? neighbor?.meta.aiCharacters ?? []).filter(n => characters.includes(n))
     const now = Date.now()
     const meta: SceneMeta = {
@@ -1349,7 +1253,6 @@ export class ObsidianVaultProvider implements StorageProvider {
       image: input.image ?? null,
       characters,
       location: await this.normalizeLocationRef(dir, input.location ?? null),
-      narrator,
       darkBackground,
       // Obsah pro dospělé je vlastnost konkrétní scény – nedědí se
       adult: input.adult ?? false,
@@ -1414,7 +1317,6 @@ export class ObsidianVaultProvider implements StorageProvider {
       image,
       characters,
       location: input.location === undefined ? previous.location : await this.normalizeLocationRef(dir, input.location),
-      narrator: input.narrator === undefined ? previous.narrator : await this.normalizeNarratorRef(dir, input.narrator),
       darkBackground: input.darkBackground ?? previous.darkBackground,
       adult: input.adult ?? previous.adult,
       mode: input.mode ?? previous.mode,

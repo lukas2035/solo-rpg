@@ -4,7 +4,6 @@ import { campaignNarratorName } from '@solo-rpg/shared'
 import {
   EMPTY_STATE,
   MAX_WRITTEN,
-  NO_NARRATOR_MESSAGE,
   TURN_GENERATOR_ID,
   TurnRunInputSchema,
   TurnSettingsSchema,
@@ -44,14 +43,13 @@ export class TurnService {
     return parsed.success ? parsed.data : EMPTY_STATE
   }
 
-  /** Hraná scéna s vypravěčem a vše, co běh tahu potřebuje */
+  /** Hraná scéna a vše, co běh tahu potřebuje */
   private async prepare(game: string, sceneId: string) {
     const detail = await this.ctx.storage.getGame(game)
     if (!detail) throw new NotFoundError(`Hra „${game}“ neexistuje.`)
     const scene = detail.scenes.find(s => s.id === sceneId)
     if (!scene) throw new ValidationError(`Scéna „${sceneId}“ v kampani neexistuje.`)
-    const narrator = scene.narrator ? detail.setup.narrators.find(n => n.name === scene.narrator) : undefined
-    if (!narrator) throw new ValidationError(NO_NARRATOR_MESSAGE)
+    const narrator = detail.setup.narrator
 
     const parsedSettings = TurnSettingsSchema.safeParse(await this.ctx.settings(game))
     const settings: TurnSettings = parsedSettings.success ? parsedSettings.data : DEFAULT_SETTINGS

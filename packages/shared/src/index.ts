@@ -60,28 +60,22 @@ export function fullName(firstName: string, lastName: string): string {
 }
 
 /**
- * Vypravěč (narrator) – konkrétní styl jediného vypravěče kampaně (ten má jednotný název `GameSettings.narratorName`).
- * Soubor ve vaultu: `narrators/<Jméno>.md`, portrét `portraits/narrators/<Jméno>.<ext>`.
- * Ve scénách se používá `**[[Jméno|Název vypravěče kampaně]]**:`.
- * Do budoucna může být napojený na AI (OpenRouter) a řídit hru.
+ * Vypravěč kampaně (narrator) – v každé kampani právě jeden; vzniká s ní a nejde ho smazat ani přidat další.
+ * Jméno = `campaignNarratorName(GameSettings.narratorName)` (mění se v nastavení kampaně), entita nese portrét.
  */
 export const NarratorSchema = z.object({
   id: z.string().min(1),
-  /** Jméno = identita vypravěče, název souboru */
+  /** Jméno vypravěče kampaně (odvozené z `GameSettings.narratorName`) */
   name: z.string().min(1),
-  /** Volný markdown popis – tělo souboru vypravěče před značkou `<!-- ai-prompt -->` */
+  /** Volný markdown popis */
   description: z.string(),
-  /** Doplňkový prompt pro AI (styl, pravidla tohoto vypravěče) – tělo za značkou `<!-- ai-prompt -->`; připojí se na konec požadavku */
-  aiPrompt: z.string(),
   image: ImageRefSchema,
 })
 export type Narrator = z.infer<typeof NarratorSchema>
 
-/** Vstup pro vytvoření/úpravu vypravěče */
+/** Vstup pro úpravu vypravěče kampaně (jméno se mění v nastavení kampaně); co chybí, zůstává */
 export const NarratorInputSchema = z.object({
-  name: z.string().trim().min(1).max(100),
   description: z.string().optional(),
-  aiPrompt: z.string().optional(),
   image: ImageRefSchema.optional(),
 })
 export type NarratorInput = z.infer<typeof NarratorInputSchema>
@@ -89,24 +83,9 @@ export type NarratorInput = z.infer<typeof NarratorInputSchema>
 /** Název vypravěče kampaně, dokud si ho hráč nenastaví (`GameSettings.narratorName` prázdné) */
 export const DEFAULT_NARRATOR_NAME = 'Vypravěč'
 
-/**
- * Jednotný název vypravěče kampaně (DM, Storyteller, GM…) – pod ním jde vypravěč do AI, Obsidianu i všech exportů,
- * bez ohledu na to, který konkrétní vypravěč (styl) text napsal.
- */
+/** Jméno vypravěče kampaně (Vypravěč, Storyteller, GM…) – pod ním jde vypravěč do AI, Obsidianu i všech exportů */
 export function campaignNarratorName(narratorName: string | null | undefined): string {
   return narratorName?.trim() || DEFAULT_NARRATOR_NAME
-}
-
-/**
- * Jméno vypravěče zobrazované ve scéně: název vypravěče kampaně, mezera, jméno konkrétního vypravěče (`DM Seduction`).
- * Konkrétní jméno, které názvem kampaně už začíná (`DM`, `DM seduction`), se nezdvojuje.
- */
-export function narratorDisplayName(narratorName: string | null | undefined, specificName: string | null | undefined): string {
-  const campaign = campaignNarratorName(narratorName)
-  const specific = specificName?.trim() ?? ''
-  if (!specific) return campaign
-  const [c, s] = [campaign.toLocaleLowerCase('cs'), specific.toLocaleLowerCase('cs')]
-  return s === c || s.startsWith(`${c} `) ? specific : `${campaign} ${specific}`
 }
 
 /** Barva písma prózy ve starém tvaru (do v9 fields / starý frontmatter `proseTextColor`); dnes nahrazena `ProseFont` */
@@ -302,12 +281,12 @@ export function campaignPreferencesFrom(raw: unknown): CampaignPreferences {
   return result as CampaignPreferences
 }
 
-/** Nastavení hry bez postav a vypravěčů (ti mají vlastní CRUD endpointy) */
+/** Nastavení hry bez postav a vypravěče (ti mají vlastní endpointy) */
 export const GameSettingsSchema = z.object({
   backgroundImage: ImageRefSchema,
   /**
-   * Jednotný název vypravěče kampaně (DM, Storyteller, GM…; frontmatter `narratorName`) – viz `campaignNarratorName`.
-   * Prázdné = výchozí „Vypravěč“. Jednotliví vypravěči (`narrators`) jsou jen jeho styly.
+   * Jméno vypravěče kampaně (Storyteller, GM…; frontmatter `narratorName`) – viz `campaignNarratorName`.
+   * Prázdné = výchozí „Vypravěč“. Entita vypravěče (`GameSetup.narrator`) nese totéž jméno.
    */
   narratorName: z.string().trim().max(60).default(''),
   /** Popis herních pravidel běžících pod příběhem (VtM 5e, D&D 5e, Fate…; markdown, tělo `game.md` za `<!-- rules -->`); prázdné = bez pravidel */
@@ -360,7 +339,8 @@ export function gameModulesStateFrom(raw: unknown): GameModulesState {
 
 export const GameSetupSchema = GameSettingsSchema.extend({
   characters: z.array(CharacterSchema),
-  narrators: z.array(NarratorSchema),
+  /** Jediný vypravěč kampaně */
+  narrator: NarratorSchema,
   /** Stav modulů – mění se jen vlastním endpointem, ne přes `saveSetup` (autosave nastavení by ho přepsal) */
   modules: GameModulesStateSchema,
 })
@@ -593,8 +573,6 @@ export const SceneMetaSchema = z.object({
   characters: z.array(z.string()),
   /** Název lokace, kde se scéna odehrává (frontmatter `location` jako wikilink); null = neuvedeno */
   location: z.string().nullable(),
-  /** Jméno vypravěče scény (frontmatter `narrator` jako wikilink; dědí se do nové scény); null = scéna vypravěče nemá */
-  narrator: z.string().nullable(),
   /** Celá jména postav scény hraných AI (frontmatter `aiCharacters` jako wikilinky); ostatní postavy scény hraje hráč */
   aiCharacters: z.array(z.string()),
   /** Volitelný doplňující/shrnující popis situace jen pro AI (frontmatter `aiPrompt`) – generátory modulů ho vkládají za popis scény */
@@ -636,8 +614,6 @@ export const SceneInputSchema = z.object({
   image: ImageRefSchema.optional(),
   characters: z.array(z.string().trim().min(1)).optional(),
   location: z.string().trim().min(1).nullable().optional(),
-  /** Jméno vypravěče scény; null = bez vypravěče; undefined při vytvoření = převzít ze sousední scény */
-  narrator: z.string().trim().min(1).nullable().optional(),
   aiCharacters: z.array(z.string().trim().min(1)).optional(),
   aiPrompt: z.string().max(5000).optional(),
   darkBackground: z.boolean().optional(),
@@ -1145,7 +1121,7 @@ export const StoryEntrySchema = z.object({
   id: z.string().min(1),
   /** null = vypravěč */
   characterName: z.string().nullable(),
-  /** Jméno vypravěče (jen u záznamů vypravěče); null/undefined = neznámý vypravěč (starý zápis) */
+  /** Jméno vypravěče kampaně (jen u záznamů vypravěče; při uložení se bere vždy aktuální jméno vypravěče kampaně) */
   narratorName: z.string().nullable().optional(),
   text: z.string(),
   timestamp: z.number(),

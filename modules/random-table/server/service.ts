@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto'
 import fs from 'node:fs/promises'
 import { AiError, NotFoundError, ValidationError, type ModuleServerContext } from '@solo-rpg/module-sdk/server'
-import type { GameDetail, SceneMeta } from '@solo-rpg/shared'
+import { campaignNarratorName, type GameDetail, type SceneMeta } from '@solo-rpg/shared'
 import {
   HiddenRollSchema,
   INTERPRET_GENERATOR_ID,
@@ -133,7 +133,7 @@ export class TableService {
 
   private async sceneText(game: string, detail: GameDetail, scene: SceneMeta): Promise<SceneText | null> {
     const entries = (await this.ctx.storage.getSceneEntries(game, scene.id)) ?? []
-    return sceneTextFromEntries(entries, detail.setup.characters, scene.narrator ?? 'Vypravěč')
+    return sceneTextFromEntries(entries, detail.setup.characters, campaignNarratorName(detail.setup.narratorName))
   }
 
   /** Úspěšný běh tabulky v této scéně */

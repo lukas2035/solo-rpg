@@ -36,8 +36,8 @@ interface CharacterBarProps {
   /** Otevře dialog exportu hry (celá hra nebo vybrané scény) do jednoho textového Markdown souboru */
   onExportGame?: () => void
   onRenameGame?: () => Promise<boolean>
-  /** Otevře výběr aktuálního vypravěče */
-  onSelectNarrator?: () => void
+  /** Otevře dialog vypravěče kampaně (portrét) */
+  onEditNarrator?: () => void
   /** Otevře dialog AI providerů (přes koho a jakým modelem se AI volá; společné pro všechny hry) */
   onOpenAiProviders?: () => void
   /** Otevře dialog pravidel pod příběhem (popis systému + systém pro režii) */
@@ -103,7 +103,7 @@ export default function CharacterBar({
   onExportMarkdown,
   onExportGame,
   onRenameGame,
-  onSelectNarrator,
+  onEditNarrator,
   onOpenAiProviders,
   onOpenRules,
   onOpenCampaignSettings,
@@ -360,8 +360,8 @@ export default function CharacterBar({
           </button>
           <button
             type="button"
-            onClick={() => onSelectNarrator?.()}
-            title="Vybrat vypravěče (nebo vytvořit nového)"
+            onClick={() => onEditNarrator?.()}
+            title="Vypravěč kampaně – portrét"
             className="w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
           >
             🎭

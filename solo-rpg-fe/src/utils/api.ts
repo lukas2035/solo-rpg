@@ -222,12 +222,8 @@ export const deleteCharacter = (game: string, characterId: string) =>
 
 // ---------- vypravěči ----------
 
-export const createNarrator = (game: string, input: NarratorInput) =>
-  request<Narrator>('POST', `${gamePath(game)}/narrators`, input)
-export const updateNarrator = (game: string, narratorId: string, input: NarratorInput) =>
-  request<Narrator>('PUT', `${gamePath(game)}/narrators/${encodeURIComponent(narratorId)}`, input)
-export const deleteNarrator = (game: string, narratorId: string) =>
-  request<void>('DELETE', `${gamePath(game)}/narrators/${encodeURIComponent(narratorId)}`)
+export const updateNarrator = (game: string, input: NarratorInput) =>
+  request<Narrator>('PUT', `${gamePath(game)}/narrator`, input)
 
 // ---------- obrázky ----------
 
