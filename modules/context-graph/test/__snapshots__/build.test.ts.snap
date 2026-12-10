@@ -1,0 +1,132 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`buildGraphContext > Lukášův příklad: linka, Adéla, hlídač, sklady, kancelář s nadřazeným místem, Martin a Julie zkráceně 1`] = `
+{
+  "secret": true,
+  "sections": [
+    {
+      "id": "storyline",
+      "markdown": "Marek je poprvé ve skladu.",
+      "title": "Dějová linka: První návštěva skladu",
+    },
+    {
+      "id": "parents",
+      "markdown": "- **Práce od Vectra Logistics**. Stav: Marek dostal zakázku od Vectry.
+  - Martin (postava) – zadal Markovi práci
+  - Julie (postava) – předala Markovi podklady",
+      "title": "Nadřazené linky",
+    },
+    {
+      "id": "related",
+      "markdown": "- **Adéla Novotná** (postava) – v noci pracuje ve skladech. Stav: Pracuje v noci.
+  - Hlídač: znají se z nočních směn
+- **Hlídač** (postava) – hlídá sklady. Stav: Hlídá vrata.
+- **Sklady u lesa** (místo) – zde se odehrává vyšetřování. Stav: Tmavé haly u lesa, plot s ostnatým drátem.
+- **Kancelář skladu** (místo) – Adéla tu sedí. Stav: Malá kancelář s oknem do haly.
+  - Je součástí: **Sklady u lesa**. Stav: Tmavé haly u lesa, plot s ostnatým drátem.",
+      "title": "Co s linkou souvisí",
+    },
+    {
+      "id": "wider",
+      "markdown": "- **Vectra Logistics** (ostatní) – přes Hlídač: noční ostraha. Stav: Dopravní firma.",
+      "title": "Širší okolí",
+    },
+    {
+      "id": "scene-cast",
+      "markdown": "- Místo scény: **Kancelář skladu**. Stav: Malá kancelář s oknem do haly.
+  - Je součástí: **Sklady u lesa**. Stav: Tmavé haly u lesa, plot s ostnatým drátem.
+- **Marek Sýkora** (postava hráče). Stav: Unavený detektiv.
+- **Adéla Novotná** (postava). Stav: Pracuje v noci.
+- Julie – 2 scény na tomto místě, naposledy před 2 scénami.",
+      "title": "Postavy a místo scény",
+    },
+    {
+      "id": "recent-scenes",
+      "markdown": "- Uzavřená dílčí linka **Bedna v hale**: Marek našel v hale prázdnou bednu.
+- **Příjezd**: Marek přijel ke skladům.",
+      "title": "Poslední scény linky",
+    },
+    {
+      "id": "secrets",
+      "markdown": "- **První návštěva skladu**: Ve skladu se překládá krev pro upíry.
+- **Adéla Novotná**: Adéla je ghúl.",
+      "title": "Co ví jen vypravěč (tajemství z grafu)",
+    },
+  ],
+  "sources": [
+    {
+      "entityId": "stl_sklad",
+      "kind": "storyline",
+      "label": "dějová linka: První návštěva skladu",
+    },
+    {
+      "entityId": "stl_prace",
+      "kind": "storyline",
+      "label": "dějová linka: Práce od Vectra Logistics",
+    },
+    {
+      "entityId": "chr_martin",
+      "kind": "character",
+      "label": "postava: Martin",
+    },
+    {
+      "entityId": "chr_julie",
+      "kind": "character",
+      "label": "postava: Julie",
+    },
+    {
+      "entityId": "chr_adela",
+      "kind": "character",
+      "label": "postava: Adéla Novotná",
+    },
+    {
+      "entityId": "chr_hlidac",
+      "kind": "character",
+      "label": "postava: Hlídač",
+    },
+    {
+      "entityId": "loc_sklady",
+      "kind": "location",
+      "label": "místo: Sklady u lesa",
+    },
+    {
+      "entityId": "loc_kancl",
+      "kind": "location",
+      "label": "místo: Kancelář skladu",
+    },
+    {
+      "entityId": "oth_vectra",
+      "kind": "other",
+      "label": "ostatní: Vectra Logistics",
+    },
+    {
+      "entityId": "chr_marek",
+      "kind": "character",
+      "label": "postava: Marek Sýkora",
+    },
+    {
+      "entityId": "stl_hala",
+      "kind": "storyline",
+      "label": "dějová linka: Bedna v hale",
+    },
+    {
+      "entityId": "s2",
+      "kind": "scene-summary",
+      "label": "scéna: Příjezd",
+    },
+    {
+      "entityId": "stl_sklad",
+      "kind": "secret",
+      "label": "tajemství: První návštěva skladu",
+    },
+    {
+      "entityId": "chr_adela",
+      "kind": "secret",
+      "label": "tajemství: Adéla Novotná",
+    },
+  ],
+  "warnings": [
+    "1 scéna linky nemá shrnutí: Hala.",
+  ],
+}
+`;
