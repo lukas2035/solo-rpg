@@ -42,7 +42,7 @@ import GraphMapModal from '../components/graph/GraphMapModal'
 import { storylineCharacterNames } from '../utils/graph'
 import GraphEntityModal from '../components/graph/GraphEntityModal'
 import SceneEntityModal from '../components/graph/SceneEntityModal'
-import SidePanel, { type SidePanelTab } from '../components/SidePanel'
+import GraphDialog, { type GraphDialogTab } from '../components/graph/GraphDialog'
 import * as api from '../utils/api'
 import { buildGameMarkdown, defaultExportNotes, downloadTextFile, exportFileName, proseToPlainMarkdown } from '../utils/exportGame'
 import { assetUrl, useAssetVersion } from '../utils/api'
@@ -156,7 +156,7 @@ export default function StoryEditor() {
   const [showImagePrompt, setShowImagePrompt] = useState(false)
   const [imagePromptRequest, setImagePromptRequest] = useState('')
   const [sceneModal, setSceneModal] = useState<SceneModalState | null>(null)
-  const [sidePanel, setSidePanel] = useState<SidePanelTab | null>(null)
+  const [graphDialog, setGraphDialog] = useState<GraphDialogTab | null>(null)
   const [locations, setLocations] = useState<StoryLocation[]>([])
   /** Detail entity grafu (prohlížeč grafu) */
   const [graphModal, setGraphModal] = useState<GraphModalState | null>(null)
@@ -1318,8 +1318,8 @@ export default function StoryEditor() {
         onOpenSession={() => setShowSessionModal(true)}
         sessionRunning={sessionTimer.running}
         sessionPaused={!sessionTimer.running && sessionTimer.elapsed > 0}
-        onToggleGraph={() => setSidePanel(p => (p ? null : 'storyline'))}
-        graphOpen={sidePanel !== null}
+        onToggleGraph={() => setGraphDialog(p => (p ? null : 'storyline'))}
+        graphOpen={graphDialog !== null}
         onClearStory={handleClearStory}
         onImportTranscript={currentSceneId ? () => setShowImportModal(true) : undefined}
         onShowBackground={() => {
@@ -1513,22 +1513,23 @@ export default function StoryEditor() {
           )}
         </div>
 
-        {/* Postranní panel kampaně – prohlížeč grafu entit */}
-        {sidePanel && !interactiveView && (
-          <SidePanel
-            tab={sidePanel}
-            onTabChange={setSidePanel}
+        {/* Prohlížeč grafu entit kampaně (dialog) */}
+        {graphDialog && (
+          <GraphDialog
+            tab={graphDialog}
+            onTabChange={setGraphDialog}
             counts={{
               storyline: storylines.length,
               character: graph.entities.filter(e => e.kind === 'character').length,
               location: graph.entities.filter(e => e.kind === 'location').length,
               other: graph.entities.filter(e => e.kind === 'other').length,
             }}
-            onClose={() => setSidePanel(null)}
+            onClose={() => setGraphDialog(null)}
+            escapeActive={!graphModal && !sceneModal && !characterModal && !graphHistoryOpen}
           >
             <GraphPanel
-              key={sidePanel}
-              kind={sidePanel}
+              key={graphDialog}
+              kind={graphDialog}
               graph={graph}
               scenes={scenes}
               currentStorylineId={activeStorylineId}
@@ -1538,7 +1539,7 @@ export default function StoryEditor() {
               onHistory={() => setGraphHistoryOpen(true)}
               onMap={() => setGraphMapOpen(true)}
             />
-          </SidePanel>
+          </GraphDialog>
         )}
       </div>
 
@@ -1694,7 +1695,7 @@ export default function StoryEditor() {
           imageUrl={graphEntityImage}
           sceneImageUrl={(scene) => assetUrl(gameName, scene.image, assetVersion)}
           onOpenEntity={openGraphEntity}
-          onOpenScene={(scene) => { setGraphMapOpen(false); void handleSelectScene(scene.id) }}
+          onOpenScene={(scene) => { setGraphMapOpen(false); setGraphDialog(null); void handleSelectScene(scene.id) }}
           escapeActive={!graphModal && !sceneModal && !characterModal}
           onClose={() => setGraphMapOpen(false)}
         />

@@ -387,7 +387,8 @@ shrnutí scény → shrnutí dílčí linky → stav nadřazené linky. (Postup 
 
 - **Prohlížeč grafu** místo dnešních panelů nití, questů, frakcí, lokací a lore: seznam entit podle druhu
   s hledáním; detail entity = jméno, další jména, stav, poznámky, vazby s větami, scény. Hlavně na čtení; vše jde
-  přepsat nebo smazat. Žádné formuláře s parametry.
+  přepsat nebo smazat. Žádné formuláře s parametry. Otevírá se jako dialog (🧵 v liště postav; Escape zavře) – při čtení
+  textu se nepoužívá, takže nemá ubírat místo scéně (rozhodl Lukáš 10. 12. 2026; původně panel vpravo).
 - **Aktuální dějová linka kampaně:** přepínač, ve které lince se právě hraje. **Nová scéna do ní patří
   automaticky.** Hráč linku přeruší přepnutím jinam a později se do ní vrátí; rozehrané linky jsou po ruce. U scény
   jde linka změnit; přehled scén může být seskupený podle linek. Linku (i dílčí) zakládá hráč a může ji kdykoli
