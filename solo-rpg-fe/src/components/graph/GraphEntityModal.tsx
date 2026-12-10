@@ -66,6 +66,18 @@ export default function GraphEntityModal(props: GraphEntityModalProps) {
   const [busy, setBusy] = useState(false)
   const nameRef = useRef<HTMLInputElement | null>(null)
 
+  // Entita se změnila zvenku (modul, jiné okno): pole, která hráč neupravil, převezmou novou hodnotu – Uložit by
+  // jinak cizí změnu přepsalo starou hodnotou z formuláře
+  const [base, setBase] = useState(entity)
+  if (entity && base && entity.updatedAt !== base.updatedAt) {
+    if (name === base.name) setName(entity.name)
+    if (aliases === base.aliases.join(', ')) setAliases(entity.aliases.join(', '))
+    if (state === base.state) setState(entity.state)
+    if (notes === base.notes) setNotes(entity.notes)
+    if (parentId === (base.parentId ?? null)) setParentId(entity.parentId ?? null)
+    setBase(entity)
+  }
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
