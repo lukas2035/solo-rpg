@@ -159,6 +159,7 @@ export class VaultImporter {
           aiPrompt: s.aiPrompt,
           darkBackground: s.darkBackground,
           adult: s.adult,
+          offStory: s.offStory,
           mode: s.mode,
           proseBackground: { ...s.proseBackground, image: await imageRef(s.proseBackground.image, 'texture') },
           proseFont: s.proseFont,

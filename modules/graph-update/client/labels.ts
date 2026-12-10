@@ -20,6 +20,7 @@ export const STATE_LABEL: Record<SceneUpdateState, string> = {
   processed: 'zpracovaná',
   changed: 'od zpracování se změnila',
   empty: 'prázdná',
+  offStory: 'mimo příběh – do grafu se nezapisuje',
 }
 
 export const CREATE_MODE_OPTIONS: CreateMode[] = ['auto', 'ask', 'never']

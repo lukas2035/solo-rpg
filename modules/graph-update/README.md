@@ -12,7 +12,8 @@ Zapíná se per kampaň (okno Moduly).
 - **Po shrnutí scény** (hook `onSceneSummarized`), když je v nastavení zapnuté „po shrnutí rovnou zpracovat“.
 - **🕸 v pásu scény** (dock u scény) – ruční spuštění pro aktuální scénu. Prázdnou scénu odmítne.
 - **📚 Dohnání** (tlačítko v liště se značkou počtu): všechny nezpracované scény v pořadí děje. Nezpracovaná =
-  ještě neprošla, nebo se od posledního běhu změnil její text, shrnutí či linka.
+  ještě neprošla, nebo se od posledního běhu změnil její text, shrnutí či linka. Scénu 🚫 mimo příběh modul
+  nezpracuje ani nepočítá (tlačítko u ní je vypnuté) a do shrnutí linky při jejím uzavření nejde.
 - Scény se zpracovávají ve **frontě kampaně** jedna po druhé (fronta žije jen v paměti serveru; po restartu se
   nezpracované scény zase ukážou v dohnání). Poslední chyba fronty se ukládá a dock ji ukáže.
 

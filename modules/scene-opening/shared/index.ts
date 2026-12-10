@@ -106,12 +106,12 @@ export type OpeningOutput = z.infer<typeof OpeningOutputSchema>
 
 // ---------- Styl pro 🔞 scény v zadání scény ----------
 
-/** Předchozí scéna podle pořadí; null = scéna je první */
-export function previousScene<T extends { id: string; order: number }>(scenes: readonly T[], sceneId: string): T | null {
+/** Předchozí scéna příběhu podle pořadí (scény mimo příběh se přeskakují); null = žádná */
+export function previousScene<T extends { id: string; order: number; offStory?: boolean }>(scenes: readonly T[], sceneId: string): T | null {
   const current = scenes.find(s => s.id === sceneId)
   if (!current) return null
   let best: T | null = null
-  for (const s of scenes) if (s.order < current.order && (!best || s.order > best.order)) best = s
+  for (const s of scenes) if (!s.offStory && s.order < current.order && (!best || s.order > best.order)) best = s
   return best
 }
 

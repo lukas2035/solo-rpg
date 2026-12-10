@@ -49,8 +49,8 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(timer)
   }, [busy, refresh])
 
-  // Shrnutí scény se změnilo → server ji možná zařadil
-  const summaries = scenes.map(s => `${s.id}:${s.summary}`).join('\n')
+  // Shrnutí scény se změnilo → server ji možná zařadil; linka nebo „mimo příběh“ mění počet nezpracovaných
+  const summaries = scenes.map(s => `${s.id}:${s.storylineId ?? ''}:${s.offStory ? 1 : 0}:${s.summary}`).join('\n')
   const lastSummaries = useRef(summaries)
   useEffect(() => {
     if (lastSummaries.current === summaries) return

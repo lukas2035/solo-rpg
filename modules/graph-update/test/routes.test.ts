@@ -384,6 +384,16 @@ describe('kdy běží', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
+  it('scéna mimo příběh se nezpracuje, nepočítá a tlačítko ji odmítne', async () => {
+    const side = await playScene('Zkouška', stl)
+    expect((await status()).unprocessed).toEqual([scene.id, side.id])
+    await storage.updateScene(G, side.id, { title: 'Zkouška', offStory: true })
+    expect((await status()).unprocessed).toEqual([scene.id])
+    const res = await app.inject({ method: 'POST', url: `${base()}/scenes/${side.id}/update` })
+    expect(res.statusCode).toBe(400)
+    expect((await result(side)).state).toBe('offStory')
+  })
+
   it('dohnání zpracuje nezpracované scény v pořadí děje', async () => {
     const free = await playScene('Bez linky', null)
     const before = await status()

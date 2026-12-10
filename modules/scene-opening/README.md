@@ -14,7 +14,7 @@ i v próze.
   řádku `**Styl scény (🔞):**` do konce). Zda je zaškrtnuté, se pozná ze zadání. Generování se stylem označí
   scénu 🔞, takže běh použije AI pro 🔞. Prázdné zadání scény 🔞 má styl předvyplněný.
 - **Délka** – krátký / střední / delší úvod.
-- **Navázat na předchozí scénu „…“** – jen když scéna má předchozí (podle pořadí). AI dostane shrnutí předchozí
+- **Navázat na předchozí scénu „…“** – jen když scéna má předchozí (podle pořadí; scény 🚫 mimo příběh se přeskočí). AI dostane shrnutí předchozí
   scény (`SceneMeta.summary`) a krátký konec jejího textu, jen pro tento běh – do zadání scény se nic neuloží. Chybí‑li
   shrnutí nebo je zastaralé, dialog na to upozorní. Výjimka z hranice kontextu (materiál mimo aktuální scénu jinak
   přináší sestavovač kontextu) – volba se týká jen tohoto generátoru a hráč ji zapíná sám (rozhodl Lukáš).

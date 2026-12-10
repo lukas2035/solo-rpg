@@ -12,7 +12,7 @@ export function CloseStorylineSection({ kind, entityId }: SlotProps['entity.form
   const storyline = kind === 'storyline' && entityId ? graph.entities.find(e => e.id === entityId) : undefined
   if (!storyline || storyline.status === 'closed') return null
 
-  const own = scenes.filter(s => s.storylineId === storyline.id)
+  const own = scenes.filter(s => s.storylineId === storyline.id && !s.offStory)
   const withoutSummary = own.filter(s => !s.summary.trim()).length
   const parent = storyline.parentId ? graph.entities.find(e => e.id === storyline.parentId) : undefined
 

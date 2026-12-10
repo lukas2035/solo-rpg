@@ -16,7 +16,7 @@ kontext pro tuto scénu** (náhled v jádru, bez volání AI).
    práh („hodně propojený uzel“) se dál nerozbaluje.
 5. **Postavy a místo scény** – i s tím, jestli patří k lince.
 6. **Poslední scény linky** – stavy uzavřených dílčích linek a shrnutí posledních scén (víceřádková zůstanou
-   odsazená pod scénou).
+   odsazená pod scénou). Scény 🚫 mimo příběh se vynechávají, i při výpočtu, kdo se na místě vyskytuje.
 7. **Co ví jen vypravěč** – tajemství entit z linky, souvisejících a scény (jen když je to v nastavení zapnuté;
    kontext je pak tajný a běh generátoru taky).
 

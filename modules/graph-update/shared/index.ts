@@ -154,7 +154,7 @@ export interface ScenePendingProposals {
 }
 
 /** Stav zpracování jedné scény pro klienta */
-export type SceneUpdateState = 'never' | 'processed' | 'changed' | 'empty'
+export type SceneUpdateState = 'never' | 'processed' | 'changed' | 'empty' | 'offStory'
 
 /** GET /scenes/:scene/result */
 export interface UpdateResult {

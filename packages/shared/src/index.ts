@@ -585,6 +585,11 @@ export const SceneMetaSchema = z.object({
   darkBackground: z.boolean(),
   /** Scéna obsahuje obsah pro dospělé – explicitní erotiku (frontmatter `adult`; nedědí se). V seznamu scén se značí 🔞 */
   adult: z.boolean(),
+  /**
+   * Scéna je mimo příběh (frontmatter `offStory`; nedědí se) – test, odbočka, pokus: nepotřebuje shrnutí, aktualizace
+   * grafu ji nezpracuje a kontext pro AI ji vynechá. V seznamu scén se značí 🚫
+   */
+  offStory: z.boolean(),
   /** Režim scény (frontmatter `mode`); výchozí `play`. Prózu (`prose`) tvoří dokument editoru místo replik */
   mode: SceneModeSchema,
   /** Pozadí stránky prózy – obrázek, způsob vykreslení, barva podkladu (frontmatter `proseBackground`; dědí se do nové scény) */
@@ -625,6 +630,8 @@ export const SceneInputSchema = z.object({
   darkBackground: z.boolean().optional(),
   /** Scéna obsahuje obsah pro dospělé; při vytvoření undefined = false (nedědí se) */
   adult: z.boolean().optional(),
+  /** Scéna je mimo příběh; při vytvoření undefined = false (nedědí se) */
+  offStory: z.boolean().optional(),
   /** Režim scény; při vytvoření undefined = `play` */
   mode: SceneModeSchema.optional(),
   /** Pozadí prózy; undefined při vytvoření = převzít ze sousední scény */
@@ -1155,11 +1162,11 @@ export type ImagePromptRequest = z.infer<typeof ImagePromptRequestSchema>
 export const ImagePromptResponseSchema = z.object({ prompt: z.string() })
 export type ImagePromptResponse = z.infer<typeof ImagePromptResponseSchema>
 
-/** Nejbližší předchozí scéna (podle pořadí), která má neprázdné shrnutí – prázdné se přeskakují; null = žádná taková */
-export function previousSceneWithSummary<T extends Pick<SceneMeta, 'id' | 'order' | 'summary'>>(scenes: readonly T[], scene: Pick<SceneMeta, 'id' | 'order'>): T | null {
+/** Nejbližší předchozí scéna (podle pořadí), která má neprázdné shrnutí – prázdné a mimo příběh se přeskakují; null = žádná taková */
+export function previousSceneWithSummary<T extends Pick<SceneMeta, 'id' | 'order' | 'summary'> & { offStory?: boolean }>(scenes: readonly T[], scene: Pick<SceneMeta, 'id' | 'order'>): T | null {
   let best: T | null = null
   for (const s of scenes) {
-    if (s.id === scene.id || s.order >= scene.order || !s.summary.trim()) continue
+    if (s.id === scene.id || s.order >= scene.order || !s.summary.trim() || s.offStory) continue
     if (!best || s.order > best.order) best = s
   }
   return best

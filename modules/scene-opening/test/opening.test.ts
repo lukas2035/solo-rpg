@@ -145,6 +145,9 @@ describe('sestavení zpráv', () => {
     expect(previousScene(scenes, 'c')?.id).toBe('b')
     expect(previousScene(scenes, 'b')?.id).toBe('a')
     expect(previousScene(scenes, 'a')).toBeNull()
+    // Scéna mimo příběh se jako předchozí přeskočí
+    const withSide = scenes.map(s => (s.id === 'b' ? { ...s, offStory: true } : s))
+    expect(previousScene(withSide, 'c')?.id).toBe('a')
     expect(previousScene(scenes, 'x')).toBeNull()
   })
 

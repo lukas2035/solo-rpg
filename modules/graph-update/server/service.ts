@@ -148,6 +148,7 @@ export class GraphUpdateService {
   async process(game: string, sceneId: string): Promise<void> {
     if (!(await this.ctx.enabled(game))) return
     const { detail, scene } = await this.sceneOf(game, sceneId)
+    if (scene.offStory) return
     const source = await this.source(game, detail, scene)
     if (!source) return
     const settings = await this.ctx.settings<GraphUpdateSettings>(game)
@@ -185,6 +186,7 @@ export class GraphUpdateService {
   // ---------- stav ----------
 
   private stateOf(scene: SceneMeta, data: SceneUpdateData | null | undefined, source: SceneSource | null): SceneUpdateState {
+    if (scene.offStory) return 'offStory'
     if (!source) return 'empty'
     if (!data) return 'never'
     if (data.storylineId !== scene.storylineId || !hashMatches(data.sourceHash, source, scene.summary)) return 'changed'
@@ -205,6 +207,7 @@ export class GraphUpdateService {
     const all = await this.ctx.data.byEntity<SceneUpdateData>(game, 'scene')
     const unprocessed: SceneMeta[] = []
     for (const scene of [...detail.scenes].sort((a, b) => a.order - b.order)) {
+      if (scene.offStory) continue
       const source = await this.source(game, detail, scene)
       const state = this.stateOf(scene, all[scene.id], source)
       if (state === 'never' || state === 'changed') unprocessed.push(scene)
@@ -225,6 +228,7 @@ export class GraphUpdateService {
   /** Tlačítko u scény: zařadit (prázdnou scénu odmítne) */
   async requestUpdate(game: string, sceneId: string): Promise<UpdateStatus> {
     const { detail, scene } = await this.sceneOf(game, sceneId)
+    if (scene.offStory) throw new ValidationError('Scéna je mimo příběh – do grafu se nezapisuje.')
     if (!(await this.source(game, detail, scene))) throw new ValidationError('Scéna je prázdná – není co zapsat do grafu.')
     this.enqueue(game, [sceneId])
     return this.status(game)
@@ -273,7 +277,7 @@ export class GraphUpdateService {
     const storyline = graph.entities.find(e => e.id === storylineId && e.kind === 'storyline')
     if (!storyline) throw new NotFoundError('Dějová linka neexistuje.')
     if (storyline.status === 'closed') throw new ValidationError('Linka už je uzavřená.')
-    const scenes = detail.scenes.filter(s => s.storylineId === storylineId).sort((a, b) => a.order - b.order)
+    const scenes = detail.scenes.filter(s => s.storylineId === storylineId && !s.offStory).sort((a, b) => a.order - b.order)
     const last = scenes[scenes.length - 1]
     if (!last) {
       const result = await this.ctx.storage.updateGraphEntity(game, storylineId, { status: 'closed' }, { by: 'player', moduleId: this.ctx.moduleId })

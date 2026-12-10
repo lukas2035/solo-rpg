@@ -140,7 +140,7 @@ export function buildGraphContext(input: GraphContextInput): BuiltContext {
     }
     // Kdo se na místě vyskytuje (§5.3a): postavy linky, spočítáno ze scén před touto
     if (storyline && scene.location) {
-      const story = [...detail.scenes].sort((a, b) => a.order - b.order)
+      const story = detail.scenes.filter(s => !s.offStory || s.id === scene.id).sort((a, b) => a.order - b.order)
       const index = story.findIndex(s => s.id === scene.id)
       const before = index < 0 ? story.filter(s => s.order < scene.order) : story.slice(0, index)
       const here = before.filter(s => s.location?.toLowerCase() === scene.location!.toLowerCase())
@@ -176,7 +176,7 @@ export function buildGraphContext(input: GraphContextInput): BuiltContext {
   // 5. Poslední scény linky a uzavřené dílčí linky
   if (storyline) {
     const own = detail.scenes
-      .filter(s => s.storylineId === storyline.id && s.order < scene.order)
+      .filter(s => s.storylineId === storyline.id && s.order < scene.order && !s.offStory)
       .sort((a, b) => b.order - a.order)
       .slice(0, settings.sceneSummaries)
     const missing = own.filter(s => !s.summary.trim())

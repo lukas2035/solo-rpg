@@ -78,7 +78,7 @@ export function SceneDock({ sceneId }: { sceneId: string }) {
         <span className="ml-auto flex gap-2">
           <button
             type="button"
-            disabled={running || queued || result?.state === 'empty'}
+            disabled={running || queued || result?.state === 'empty' || result?.state === 'offStory'}
             onClick={() => void update.requestUpdate(sceneId)}
             title="AI porovná scénu s grafem a zapíše rozdíly (nové entity, stavy, vazby, místo scény)"
             className={buttonClass}

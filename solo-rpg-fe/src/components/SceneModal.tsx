@@ -32,6 +32,8 @@ export interface SceneFormValues {
   mode: SceneMode
   /** Scéna obsahuje obsah pro dospělé (explicitní erotiku) – v seznamu scén se značí 🔞 */
   adult: boolean
+  /** Scéna je mimo příběh (test, odbočka) – bez shrnutí, aktualizace grafu i kontextu pro AI; v seznamu scén 🚫 */
+  offStory: boolean
   /** Názvy poznámkových listů připnutých ke scéně (výchozí v poznámkách, přikládají se k exportu) */
   notes: string[]
   /** Zadání scény pro generátory AI; undefined = pole se nenabízí (žádný modul nemá generátor), hodnota beze změny */
@@ -110,6 +112,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
   const [title, setTitle] = useState(scene?.title ?? defaultTitle)
   const [mode, setMode] = useState<SceneMode>(scene?.mode ?? defaultMode)
   const [adult, setAdult] = useState(scene?.adult ?? defaultAdult)
+  const [offStory, setOffStory] = useState(scene?.offStory ?? false)
   const [order, setOrder] = useState(currentPosition)
   const [description, setDescription] = useState(scene?.description ?? '')
   const [aiPrompt, setAiPrompt] = useState(scene?.aiPrompt ?? '')
@@ -209,6 +212,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
         order,
         mode,
         adult,
+        offStory,
         notes: notesSelected.map(n => n.title),
         ...(HAS_GENERATORS ? { aiPrompt } : {}),
       })
@@ -288,6 +292,13 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
             >
               <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} className="w-4 h-4 accent-[var(--accent)] cursor-pointer" />
               🔞 Obsah pro dospělé <span className="opacity-60">(explicitní erotika)</span>
+            </label>
+            <label
+              title="Test, odbočka nebo pokus, který na hru nemá vliv: scéna nepotřebuje shrnutí, aktualizace grafu ji nezpracuje a AI ji nebere do kontextu. V seznamu scén se označí 🚫."
+              className="flex items-center gap-2 text-left text-sm text-[var(--text)] cursor-pointer select-none"
+            >
+              <input type="checkbox" checked={offStory} onChange={(e) => setOffStory(e.target.checked)} className="w-4 h-4 accent-[var(--accent)] cursor-pointer" />
+              🚫 Mimo příběh <span className="opacity-60">(bez shrnutí, grafu a kontextu pro AI)</span>
             </label>
             {positionCount > 1 && (
               <label className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">

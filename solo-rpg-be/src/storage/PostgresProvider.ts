@@ -745,6 +745,7 @@ export class PostgresProvider implements StorageProvider {
       aiPrompt: e.fields.aiPrompt,
       darkBackground: e.fields.darkBackground,
       adult: e.fields.adult,
+      offStory: e.fields.offStory,
       mode: e.fields.mode,
       proseBackground: e.fields.proseBackground,
       proseFont: e.fields.proseFont,
@@ -1060,7 +1061,7 @@ export class PostgresProvider implements StorageProvider {
       const id = await this.insertEntity(tx, snap.game.id, 'scene', {
         name: title,
         // Doplňující popis situace (aiPrompt) je specifický pro scénu – nedědí se
-        fields: { description: input.description ?? '', aiPrompt: input.aiPrompt ?? '', darkBackground, adult: input.adult ?? false, mode, proseBackground, proseFont, prosePrompts: input.prosePrompts ?? [], summary: input.summary ?? '', summaryStale: false },
+        fields: { description: input.description ?? '', aiPrompt: input.aiPrompt ?? '', darkBackground, adult: input.adult ?? false, offStory: input.offStory ?? false, mode, proseBackground, proseFont, prosePrompts: input.prosePrompts ?? [], summary: input.summary ?? '', summaryStale: false },
         sortOrder: position,
         image: this.imageColumns(input.image ?? null, paths),
       })
@@ -1117,6 +1118,7 @@ export class PostgresProvider implements StorageProvider {
           aiPrompt: input.aiPrompt ?? current.fields.aiPrompt,
           darkBackground: input.darkBackground ?? current.fields.darkBackground,
           adult: input.adult ?? current.fields.adult,
+          offStory: input.offStory ?? current.fields.offStory,
           mode: input.mode ?? current.fields.mode,
           proseBackground: input.proseBackground ?? current.fields.proseBackground,
           proseFont: input.proseFont ?? current.fields.proseFont,

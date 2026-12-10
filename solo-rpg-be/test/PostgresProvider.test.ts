@@ -198,14 +198,14 @@ describe('postavy a scény', () => {
     await storage.saveSceneEntries(G, scene.id, [{ ...entries[0], text: 'Zase jiný' }])
     expect(await find()).toMatchObject({ summaryStale: true })
     const [row] = await database.db.execute(sql`SELECT schema_version FROM entities WHERE id = ${scene.id}`).then(r => r.rows as { schema_version: number }[])
-    expect(row.schema_version).toBe(13)
+    expect(row.schema_version).toBe(14)
 
     // Scéna z doby pokročilého režimu AI v jádru (v11): načtení nespadne, další zápis staré klíče z `fields` odstraní
     await database.db.execute(sql`UPDATE entities SET fields = fields || '{"aiMode":"advanced","director":{"brief":null,"event":null}}'::jsonb, schema_version = 11 WHERE id = ${scene.id}`)
     expect(await find()).toMatchObject({ summaryStale: true })
     await storage.updateScene(G, scene.id, { title: 'Přejmenovaná' })
     const [migrated] = await database.db.execute(sql`SELECT fields, schema_version FROM entities WHERE id = ${scene.id}`).then(r => r.rows as { fields: Record<string, unknown>; schema_version: number }[])
-    expect(migrated.schema_version).toBe(13)
+    expect(migrated.schema_version).toBe(14)
     expect(Object.keys(migrated.fields)).not.toContain('aiMode')
     expect(Object.keys(migrated.fields)).not.toContain('director')
 
@@ -215,8 +215,17 @@ describe('postavy a scény', () => {
     expect(v12).toMatchObject({ title: 'Přejmenovaná', summaryStale: true })
     await storage.updateScene(G, scene.id, { title: 'Přejmenovaná' })
     const [v13] = await database.db.execute(sql`SELECT fields, schema_version FROM entities WHERE id = ${scene.id}`).then(r => r.rows as { fields: Record<string, unknown>; schema_version: number }[])
-    expect(v13.schema_version).toBe(13)
+    expect(v13.schema_version).toBe(14)
     for (const key of ['ai', 'rulesInAi', 'aiReview']) expect(Object.keys(v13.fields)).not.toContain(key)
+
+    // Scéna z doby před příznakem „mimo příběh“ (v13): do příběhu patří; PATCH příznak nastaví, bez něj ho zachová
+    await database.db.execute(sql`UPDATE entities SET fields = fields - 'offStory', schema_version = 13 WHERE id = ${scene.id}`)
+    expect(await find()).toMatchObject({ offStory: false })
+    await storage.updateScene(G, scene.id, { title: 'Přejmenovaná', offStory: true })
+    expect(await find()).toMatchObject({ offStory: true })
+    await storage.updateScene(G, scene.id, { title: 'Přejmenovaná' })
+    expect(await find()).toMatchObject({ offStory: true })
+    await storage.updateScene(G, scene.id, { title: 'Přejmenovaná', offStory: false })
 
     // Ztmavení pozadí: default false, dědí se do nové sousední scény, PATCH bez něj hodnotu zachová
     expect(await find()).toMatchObject({ darkBackground: false })

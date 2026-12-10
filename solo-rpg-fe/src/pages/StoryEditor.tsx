@@ -1063,6 +1063,7 @@ export default function StoryEditor() {
       order: values.order,
       mode: values.mode,
       adult: values.adult,
+      offStory: values.offStory,
       notes: values.notes,
       ...(values.aiPrompt !== undefined ? { aiPrompt: values.aiPrompt } : {}),
     }

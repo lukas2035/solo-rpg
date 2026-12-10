@@ -302,7 +302,9 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
                 </div>
               ) : (
                 <p className="pt-3 opacity-50 italic">
-                  {needsSummary(scene) ? 'Scéna zatím nemá shrnutí – doplň ho v úpravě scény nebo tlačítkem „Doplnit shrnutí“.' : 'Scéna je prázdná – zatím není co shrnout.'}
+                  {scene.offStory
+                    ? 'Scéna je mimo příběh – shrnutí nepotřebuje.'
+                    : needsSummary(scene) ? 'Scéna zatím nemá shrnutí – doplň ho v úpravě scény nebo tlačítkem „Doplnit shrnutí“.' : 'Scéna je prázdná – zatím není co shrnout.'}
                 </p>
               )}
             </section>

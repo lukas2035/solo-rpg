@@ -55,6 +55,8 @@ export const SceneFields = z.object({
   darkBackground: z.boolean(),
   /** Scéna obsahuje obsah pro dospělé (explicitní erotiku) */
   adult: z.boolean(),
+  /** Scéna je mimo příběh (`SceneMeta.offStory`) */
+  offStory: z.boolean(),
   /** Režim scény: hraná (repliky) / próza (dokument editoru v `scene_documents`) */
   mode: SceneModeSchema,
   /** Pozadí stránky prózy (obrázek jako ImageRef `assets/<id><ext>` nebo URL, způsob vykreslení, barva podkladu) */
@@ -164,8 +166,9 @@ export const KIND_VERSIONS: Record<EntityKind, { current: number; migrations: Re
   //      „migrace neztrácí informaci“: modul stará data nepřebírá, všechny scény jsou po migraci základní)
   // v13: vestavěný AI vypravěč je odstraněn – přepínač `ai`, `rulesInAi` a `aiReview` se zahazují (vědomá výjimka
   //      z pravidla „migrace neztrácí informaci“, docs/TASK_GRAPH_1_CLEANUP.md fáze 2)
+  // v14: příznak „mimo příběh“ (stávající scény do příběhu patří)
   scene: {
-    current: 13,
+    current: 14,
     migrations: {
       1: old => ({ ...(old as object), summaryStale: false }),
       2: old => ({ ...(old as object), director: null }),
@@ -192,6 +195,7 @@ export const KIND_VERSIONS: Record<EntityKind, { current: number; migrations: Re
         const { ai: _ai, rulesInAi: _rulesInAi, aiReview: _aiReview, ...rest } = old as { ai?: unknown; rulesInAi?: unknown; aiReview?: unknown }
         return rest
       },
+      13: old => ({ ...(old as object), offStory: false }),
     },
   },
   // v2: místo zjednodušené na název, rodiče, obrázek a stav (`ai_state`) – vše staré z `fields` do `_legacy`

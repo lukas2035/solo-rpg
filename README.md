@@ -98,6 +98,9 @@ Jádro žádného AI vypravěče nemá (vestavěný vypravěč 🤖 byl odstran�
   kampaně a pod ním jde vypravěč do AI, do Obsidianu i do všech exportů; tamtéž je i jeho portrét.
 - Kdo z postav scény hraje AI, se volí v dialogu scény (✏️) – 🤖 u vybrané postavy. Tamtéž je **zadání scény pro AI**
   (atmosféra a typ scény), které dostane každý generátor v té scéně. Texty od AI mají značku 🤖 AI.
+- **🚫 Mimo příběh**: zaškrtávátko v dialogu scény (✏️) pro test, odbočku nebo pokus, který na hru nemá vliv. Taková
+  scéna nepotřebuje shrnutí (nehlásí ⚠️, hromadné doplňování ji přeskočí), aktualizace grafu ji nezpracuje a AI ji
+  nebere do kontextu (poslední scény linky, předchozí scéna pro zahájení a pro prompt obrázku). V seznamu scén má 🚫.
 - **Shrnutí děje scény**: dialog scény (✏️) má víceřádkové markdown pole „Shrnutí děje scény“ – rychlý kontext pro tebe
   i AI. Tlačítko „🤖 Shrnout pomocí AI“ pošle přepis scény AI přiřazené shrnutí (u 🔞 scén shrnutí pro dospělé)
   s promptem `prompts/scene-summary-prompt.md` (`AI_SUMMARY_PROMPT_PATH`) a výsledek vloží do pole (scéně s výchozím
