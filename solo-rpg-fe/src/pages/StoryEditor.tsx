@@ -1625,7 +1625,7 @@ export default function StoryEditor() {
       )}
 
       {/* Pravidla pod příběhem – uloží se hned (ne přes debounce autosave), aby zavření dialogu potvrdilo zápis */}
-      {showAiProvidersModal && <AiSettingsModal game={gameName} onClose={() => setShowAiProvidersModal(false)} />}
+      {showAiProvidersModal && <AiSettingsModal game={gameName} scene={currentScene ? { id: currentScene.id, title: currentScene.title } : null} onClose={() => setShowAiProvidersModal(false)} />}
 
       {showRulesModal && (
         <RulesModal

@@ -7,7 +7,7 @@ import type { GenerationRepository } from '../storage/GenerationRepository.js'
 import { newPrefixedId } from '../storage/ids.js'
 import type { ModuleRepository } from '../storage/ModuleRepository.js'
 import { ConflictError, NotFoundError, ValidationError, type StorageProvider } from '../vault/StorageProvider.js'
-import type { ContextBuilderLookup } from './contextBuilders.js'
+import { buildGenerationContext, type ContextBuilderLookup, type GenerationContext } from './contextBuilders.js'
 import { ModuleData } from './dataStore.js'
 import { createModuleGeneration, createModuleSceneMemory } from './generation.js'
 import { createModuleAi } from './moduleAi.js'
@@ -76,8 +76,12 @@ export function validateRegistry(modules: readonly ServerModule[]): void {
  * Host modulů na serveru (docs/ARCHITECTURE_MODULES.md §4, §6): drží registr, každému modulu staví kontext,
  * spravuje stav modulů v kampani a skládá pipeline vypravěče ze zapnutých modulů.
  */
+/** Kdo žádá o kontext při náhledu – builder podle něj může volit obsah jako u generátoru */
+export const PREVIEW_CONSUMER = { moduleId: 'core', generatorId: 'context-preview' } as const
+
 export class ModuleHost {
   private readonly hosted = new Map<string, HostedModule>()
+  private readonly builders: ContextBuilderLookup
   /** Fronta `onSceneSummarized` per kampaň – hooky dalšího uložení počkají na předchozí (pořadí děje) */
   private readonly summaryQueue = new Map<string, Promise<void>>()
 
@@ -90,6 +94,7 @@ export class ModuleHost {
       find: id => this.hosted.get(id)?.module,
       isEnabled: (game, id) => this.isEnabled(game, id),
     }
+    this.builders = builders
     for (const module of modules) {
       const { manifest } = module
       const id = manifest.id
@@ -127,6 +132,25 @@ export class ModuleHost {
   /** Moduly v pořadí registrace */
   get modules(): HostedModule[] {
     return [...this.hosted.values()]
+  }
+
+  /**
+   * Náhled kontextu (docs/ARCHITECTURE_AI_GENERATION.md §10): co by účinný builder kampaně dodal generátoru ve scéně.
+   * Builder dostane `consumer` jádra (`core` / `context-preview`) a stejný rozpočet jako běh bez vlastního rozpočtu.
+   */
+  async previewContext(game: string, sceneId: string): Promise<GenerationContext & { budgetTokens: number }> {
+    const detail = await this.deps.storage.getGame(game)
+    if (!detail) throw new NotFoundError(`Hra „${game}“ neexistuje.`)
+    const scene = detail.scenes.find(s => s.id === sceneId)
+    if (!scene) throw new NotFoundError(`Scéna „${sceneId}“ v kampani neexistuje.`)
+    const aiConfig = await this.deps.storage.getGameAi(game)
+    const budgetTokens = this.deps.config.ai.contextTokens
+    const context = await buildGenerationContext(
+      this.builders,
+      { game, aiConfig, detail, scene, consumer: PREVIEW_CONSUMER, budgetTokens },
+      this.deps.log,
+    )
+    return { ...context, budgetTokens }
   }
 
   /** Úložiště běhů generátorů a skryté paměti – pro routy jádra */

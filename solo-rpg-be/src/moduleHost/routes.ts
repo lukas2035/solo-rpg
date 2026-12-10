@@ -19,7 +19,7 @@ const RESERVED = /^\/?$|^\/data(\/|$)/
  * `/api/games/:game/modules/<id>`. Chyby převádí error handler rodičovské instance.
  */
 export async function registerModuleRoutes(app: FastifyInstance, host: ModuleHost): Promise<void> {
-  registerGenerationRoutes(app, host.generation)
+  registerGenerationRoutes(app, host.generation, host)
 
   app.put('/api/games/:game/modules/:moduleId', async (request): Promise<GameModulesState> => {
     const { game, moduleId } = ModuleParams.parse(request.params)

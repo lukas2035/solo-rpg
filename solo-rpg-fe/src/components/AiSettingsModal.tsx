@@ -7,10 +7,13 @@ import { MODULE_MANIFESTS, manifestById, moduleAiLabel } from '../moduleHost/reg
 import { inputClass } from '../utils/forms'
 import AiEditModal from './AiEditModal'
 import AiRequestHistory from './AiRequestHistory'
+import { ContextPreviewModal } from '../moduleHost/ContextPreviewModal'
 
 interface AiSettingsModalProps {
   /** Kampaň, jejíž AI se nastavují */
   game: string
+  /** Aktuální scéna editoru – pro náhled kontextu (null = žádná) */
+  scene?: { id: string; title: string } | null
   onClose: () => void
 }
 
@@ -84,7 +87,7 @@ const USAGE_LABELS: Record<AiUsage, { label: string; hint: string }> = {
  * - Historie a spotřeba: všechny požadavky na AI
  * Každá změna se ukládá hned.
  */
-export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps) {
+export default function AiSettingsModal({ game, scene = null, onClose }: AiSettingsModalProps) {
   const moduleManifests = useEnabledModuleManifests()
   const [tab, setTab] = useState<Tab>('usage')
   const [config, setConfig] = useState<GameAiConfig | null>(null)
@@ -93,14 +96,15 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
   const [saving, setSaving] = useState(false)
   /** Otevřený dialog AI: `new` = nová, jinak id upravované AI */
   const [editing, setEditing] = useState<string | null>(null)
+  const [previewOpen, setPreviewOpen] = useState(false)
 
   useEffect(() => {
-    // Při otevřeném dialogu AI si Esc odchytí ten
-    if (editing !== null) return
+    // Při otevřeném dialogu AI nebo náhledu kontextu si Esc odchytí ten
+    if (editing !== null || previewOpen) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, editing])
+  }, [onClose, editing, previewOpen])
 
   useEffect(() => {
     let cancelled = false
@@ -310,6 +314,17 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
                       ) : selected && (
                         <div className="text-xs opacity-70">{builders.find(m => m.id === selected)?.contextBuilder?.hint}</div>
                       )}
+                      {selected && !unavailable && scene && (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => setPreviewOpen(true)}
+                          title="Co by sestavovač teď dodal generátoru v aktuální scéně – bez volání AI"
+                          className="self-start text-xs px-2 py-0.5 rounded-md border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          🧭 Ukázat kontext pro tuto scénu
+                        </button>
+                      )}
                     </div>
                   )
                 })()}
@@ -434,6 +449,7 @@ export default function AiSettingsModal({ game, onClose }: AiSettingsModalProps)
         </div>
       </div>
 
+      {previewOpen && scene && <ContextPreviewModal game={game} sceneId={scene.id} sceneTitle={scene.title} onClose={() => setPreviewOpen(false)} />}
       {editing !== null && config && (
         <AiEditModal
           providers={providers}

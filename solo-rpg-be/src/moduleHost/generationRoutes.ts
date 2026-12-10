@@ -1,7 +1,8 @@
-import type { GenerationRun, GenerationRunSummary, SceneMemoryItem } from '@solo-rpg/shared'
+import { ContextPreviewRequestSchema, type ContextPreview, type GenerationRun, type GenerationRunSummary, type SceneMemoryItem } from '@solo-rpg/shared'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { GenerationRepository } from '../storage/GenerationRepository.js'
+import type { ModuleHost } from './host.js'
 import { NotFoundError } from '../vault/StorageProvider.js'
 
 const GameParams = z.object({ game: z.string().min(1) })
@@ -29,7 +30,26 @@ const runForPlayer = (run: GenerationRun, reveal: boolean): GenerationRun => {
  * Routy jádra pro AI generování (docs/ARCHITECTURE_AI_GENERATION.md §6.4, §7.3): záznamy běhů generátorů
  * a skrytá paměť scény. Chyby převádí error handler rodičovské instance.
  */
-export function registerGenerationRoutes(app: FastifyInstance, repo: GenerationRepository): void {
+export function registerGenerationRoutes(app: FastifyInstance, repo: GenerationRepository, host: Pick<ModuleHost, 'previewContext'>): void {
+  /** Náhled kontextu (§10); tajný kontext jen s `reveal` (hráč potvrdil varování) */
+  app.post('/api/games/:game/generation/context-preview', async (request): Promise<ContextPreview> => {
+    const { game } = GameParams.parse(request.params)
+    const { sceneId, reveal } = ContextPreviewRequestSchema.parse(request.body ?? {})
+    const context = await host.previewContext(game, sceneId)
+    const secret = context.secret === true
+    const hidden = secret && reveal !== true
+    return {
+      builderId: context.builderId,
+      sections: hidden ? [] : context.sections,
+      sources: context.sources,
+      warnings: context.warnings,
+      tokens: context.tokens,
+      budgetTokens: context.budgetTokens,
+      secret,
+      hidden,
+    }
+  })
+
   app.get('/api/games/:game/generation/runs', async (request): Promise<GenerationRunSummary[]> => {
     const { game } = GameParams.parse(request.params)
     const { scene, limit } = RunsQuery.parse(request.query)

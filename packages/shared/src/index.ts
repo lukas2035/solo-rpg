@@ -1680,6 +1680,30 @@ export const GenerationRunSchema = GenerationRunSummarySchema.extend({
 })
 export type GenerationRun = z.infer<typeof GenerationRunSchema>
 
+/** `POST /api/games/:game/generation/context-preview` – kontext, který by účinný builder dodal generátoru ve scéně */
+export const ContextPreviewRequestSchema = z.object({
+  sceneId: z.string().min(1),
+  /** Ukázat i tajný kontext (hráč potvrdil varování) */
+  reveal: z.boolean().optional(),
+})
+export type ContextPreviewRequest = z.infer<typeof ContextPreviewRequestSchema>
+
+export interface ContextPreview {
+  /** Účinný builder; null = žádný (generátory dostanou prázdný kontext) */
+  builderId: string | null
+  /** Bez `reveal` u tajného kontextu prázdné (`hidden`) */
+  sections: ContextSection[]
+  sources: ContextSource[]
+  warnings: string[]
+  /** Odhad velikosti (`estimateTokens`) a rozpočet, se kterým builder pracoval */
+  tokens: number
+  budgetTokens: number
+  /** Kontext obsahuje tajemství */
+  secret: boolean
+  /** Sekce se kvůli tajemství nevrátily (chybí `reveal`) */
+  hidden: boolean
+}
+
 /** Položka skryté paměti scény – „co ví jen vypravěč“ (§7) */
 export const SceneMemoryItemSchema = z.object({
   id: z.string(),

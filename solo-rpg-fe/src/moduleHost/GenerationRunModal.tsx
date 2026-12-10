@@ -1,5 +1,5 @@
 import { useEscapeKey } from '@solo-rpg/module-sdk/ui'
-import type { GenerationRun, GenerationRunSummary, GenerationTrace } from '@solo-rpg/shared'
+import type { ContextSection, ContextSource, GenerationRun, GenerationRunSummary, GenerationTrace } from '@solo-rpg/shared'
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import * as api from '../utils/api'
@@ -38,7 +38,7 @@ export function Overlay({ onClose, width, children }: { onClose: () => void; wid
   )
 }
 
-function Header({ title, onClose }: { title: string; onClose: () => void }) {
+export function Header({ title, onClose }: { title: string; onClose: () => void }) {
   return (
     <div className="flex items-center justify-between gap-3">
       <h2 className="text-lg font-semibold text-[var(--accent)]">{title}</h2>
@@ -61,6 +61,34 @@ export function Pre({ children }: { children: string }) {
     <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md border border-white/15 bg-black/60 p-2 font-mono text-xs select-text">
       {children}
     </pre>
+  )
+}
+
+/** Kontext od sestavovače: varování, zdroje a sekce (stopa běhu i náhled kontextu) */
+export function ContextView({ context, open = false }: { context: { sections: ContextSection[]; sources: ContextSource[]; warnings: string[] }; open?: boolean }) {
+  return (
+    <>
+      {context.warnings.length > 0 && (
+        <ul className="list-disc pl-5 text-amber-300">
+          {context.warnings.map((w, i) => <li key={i}>{w}</li>)}
+        </ul>
+      )}
+      {context.sources.length > 0 && (
+        <details>
+          <summary className="cursor-pointer select-none text-xs opacity-70">Zdroje ({context.sources.length})</summary>
+          <ul className="list-disc pl-5 text-xs mt-1">
+            {context.sources.map((s, i) => <li key={i}>{s.label} <span className="opacity-60">({s.kind})</span></li>)}
+          </ul>
+        </details>
+      )}
+      {context.sections.length === 0 && <p className="opacity-70">Žádný kontext.</p>}
+      {context.sections.map(s => (
+        <details key={s.id} className="pl-2" open={open}>
+          <summary className="cursor-pointer select-none">{s.title}</summary>
+          <Pre>{s.markdown}</Pre>
+        </details>
+      ))}
+    </>
   )
 }
 
@@ -157,26 +185,7 @@ function TraceSections({ run, trace, copied, onCopy }: { run: GenerationRun; tra
   return (
     <div className="flex flex-col gap-2">
       <Section title={`Kontext – ${builder} (~${formatTokens(context.tokens)} tokenů)`}>
-        {context.warnings.length > 0 && (
-          <ul className="list-disc pl-5 text-amber-300">
-            {context.warnings.map((w, i) => <li key={i}>{w}</li>)}
-          </ul>
-        )}
-        {context.sources.length > 0 && (
-          <div>
-            <div className="text-xs opacity-70 mb-1">Zdroje</div>
-            <ul className="list-disc pl-5 text-xs">
-              {context.sources.map((s, i) => <li key={i}>{s.label} <span className="opacity-60">({s.kind})</span></li>)}
-            </ul>
-          </div>
-        )}
-        {context.sections.length === 0 && <p className="opacity-70">Žádný kontext.</p>}
-        {context.sections.map(s => (
-          <details key={s.id} className="pl-2">
-            <summary className="cursor-pointer select-none">{s.title}</summary>
-            <Pre>{s.markdown}</Pre>
-          </details>
-        ))}
+        <ContextView context={context} />
       </Section>
 
       <Section title={`Skrytá paměť scény (${trace.memory.length})`}>

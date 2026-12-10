@@ -440,6 +440,31 @@ describe('API jádra', () => {
     expect((await app.inject({ url: url('/generation/runs/gen_neni') })).statusCode).toBe(404)
   })
 
+  it('náhled kontextu: výstup účinného builderu bez volání AI; tajný jen s reveal', async () => {
+    const preview = (body: object) => app.inject({ method: 'POST', url: url('/generation/context-preview'), payload: body })
+    const fetch = mockAi()
+    const none = (await preview({ sceneId: sceneA.id })).json()
+    expect(none).toMatchObject({ builderId: null, sections: [], secret: false, hidden: false, budgetTokens: 1000 })
+
+    await saveAi({ contextBuilder: 'ctx-a' })
+    await host.update(G, 'ctx-a', { enabled: true })
+    const open = (await preview({ sceneId: sceneA.id })).json()
+    expect(open).toMatchObject({ builderId: 'ctx-a', sections: [{ id: 'prev', markdown: 'Hrdina utekl z hřbitova.' }], sources: [{ label: 'Scéna 1' }], hidden: false })
+    expect(open.tokens).toBeGreaterThan(0)
+    expect(buildA.mock.calls[0]![0]).toMatchObject({ consumer: { moduleId: 'core', generatorId: 'context-preview' }, scene: { id: sceneA.id } })
+
+    const secretContext = { sections: [{ id: 'secrets', title: 'Co ví jen vypravěč', markdown: 'Hlídač je ghúl.' }], sources: [], secret: true }
+    buildA.mockResolvedValueOnce(secretContext as never).mockResolvedValueOnce(secretContext as never)
+    const hidden = await preview({ sceneId: sceneA.id })
+    expect(hidden.json()).toMatchObject({ secret: true, hidden: true, sections: [] })
+    expect(hidden.body).not.toContain('ghúl')
+    expect((await preview({ sceneId: sceneA.id, reveal: true })).json()).toMatchObject({ hidden: false, sections: [{ markdown: 'Hlídač je ghúl.' }] })
+
+    expect((await preview({ sceneId: 'scn_neni' })).statusCode).toBe(404)
+    expect(fetch).not.toHaveBeenCalled()
+    expect(await generation.listRuns(await generation.gameId(G), { limit: 10 })).toEqual([])
+  })
+
   it('paměť: obsah jen u odkrytých; reveal vrátí celou položku; delete smaže kteroukoli', async () => {
     const item = await genCtx.memory.add(G, sceneA.id, { generatorId: 'story', title: 'Sklad', markdown: 'Prázdný.', data: { roll: 17 } })
     const list = (await app.inject({ url: url(`/scenes/${sceneA.id}/memory`) })).json()

@@ -53,6 +53,7 @@ import type {
   GameModulesState,
   ModuleStateUpdate,
   ModuleDataInfo,
+  ContextPreview,
   GenerationRun,
   GenerationRunSummary,
   SceneMemoryItem,
@@ -182,6 +183,9 @@ export const listGenerationRuns = (game: string, options: { scene?: string; limi
   return request<GenerationRunSummary[]>('GET', `${gamePath(game)}/generation/runs${qs ? `?${qs}` : ''}`)
 }
 /** Běh generování; tajný běh má `input`, `output` a `trace` jen s `reveal` */
+/** Náhled kontextu účinného sestavovače pro scénu (bez volání AI); tajný kontext jen s `reveal` */
+export const previewContext = (game: string, sceneId: string, reveal = false) =>
+  request<ContextPreview>('POST', `${gamePath(game)}/generation/context-preview`, { sceneId, reveal })
 export const getGenerationRun = (game: string, runId: string, reveal = false) =>
   request<GenerationRun>('GET', `${gamePath(game)}/generation/runs/${encodeURIComponent(runId)}${reveal ? '?reveal=1' : ''}`)
 const sceneMemoryPath = (game: string, sceneId: string) => `${gamePath(game)}/scenes/${encodeURIComponent(sceneId)}/memory`
