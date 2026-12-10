@@ -19,7 +19,7 @@ import {
 } from '../shared/index.js'
 import { applyChanges } from './apply.js'
 import { buildCloseMessages, parseCloseResponse } from './close.js'
-import { MAX_TOKENS, buildUpdateMessages, fillPrompt, isLegacySceneHash, legacySceneSourceHash, parseUpdateResponse, sceneContentFromEntries, sceneSourceHash, sceneTextFromEntries, sceneTextFromProse, type SceneText } from './messages.js'
+import { MAX_TOKENS, buildUpdateMessages, fillPrompt, legacySceneSourceHash, parseUpdateResponse, sceneContentFromEntries, sceneSourceHash, sceneTextFromEntries, sceneTextFromProse, v2SceneSourceHash, type SceneText } from './messages.js'
 
 async function readPrompt(file: string): Promise<string> {
   const url = new URL(`./prompts/${file}`, import.meta.url)
@@ -32,9 +32,10 @@ async function readPrompt(file: string): Promise<string> {
 
 /** Text scény: celý (pro otisk) a oříznutý pro AI; null = scéna nemá text */
 interface SceneSource {
-  /** Obsah pro otisk (bez zobrazovaných jmen mluvčích) */
+  /** Obsah pro otisk (bez jmen mluvčích) */
   content: string
-  /** Celý přepis – jen kvůli převodu starých otisků */
+  /** Obsah otisku v2 (postavy jménem) a celý přepis – jen kvůli převodu starších otisků */
+  contentV2: string
   full: string
   text: SceneText
 }
@@ -49,9 +50,12 @@ interface Queue {
 /** Chyba, po které nemá smysl pokračovat dalšími scénami (AI nenastavená, neplatný klíč, došel kredit) */
 const pendingOf = (data: SceneUpdateData | null | undefined): Proposal[] => data?.proposals?.filter(p => p.status === 'pending') ?? []
 
-/** Otisk ze zpracování sedí na současnou scénu (starý otisk se porovná se současným přepisem) */
+/** Otisk ze zpracování sedí na současnou scénu: je aktuální, nebo je starší a sedí na současný obsah ve svém tvaru */
 const hashMatches = (hash: string, source: SceneSource, summary: string) =>
-  isLegacySceneHash(hash) ? hash === legacySceneSourceHash(source.full, summary) : hash === sceneSourceHash(source.content, summary)
+  hash === sceneSourceHash(source.content, summary) || isOlderHashMatch(hash, source, summary)
+
+const isOlderHashMatch = (hash: string, source: SceneSource, summary: string) =>
+  hash.startsWith('v2:') ? hash === v2SceneSourceHash(source.contentV2, summary) : hash === legacySceneSourceHash(source.full, summary)
 
 const stopsQueue = (error: unknown) => error instanceof AiError && (error.status === 503 || [401, 402, 403].includes(error.httpStatus ?? 0))
 
@@ -126,12 +130,18 @@ export class GraphUpdateService {
       const text = sceneTextFromProse(doc)
       if (!text || !doc) return null
       const markdown = proseDocToMarkdown(doc, () => null).trim()
-      return { content: markdown, full: markdown, text }
+      return { content: markdown, contentV2: markdown, full: markdown, text }
     }
     const entries = (await this.ctx.storage.getSceneEntries(game, scene.id)) ?? []
     const narrator = campaignNarratorName(detail.setup.narratorName)
     const text = sceneTextFromEntries(entries, detail.setup.characters, narrator)
-    return text ? { content: sceneContentFromEntries(entries), full: formatTranscript(storyEntries(entries), detail.setup.characters, narrator), text } : null
+    if (!text) return null
+    return {
+      content: sceneContentFromEntries(entries, detail.setup.characters),
+      contentV2: sceneContentFromEntries(entries),
+      full: formatTranscript(storyEntries(entries), detail.setup.characters, narrator),
+      text,
+    }
   }
 
   /** Zpracuje scénu: běh AI → změny v grafu → data scény. Prázdnou scénu přeskočí. */
@@ -181,10 +191,12 @@ export class GraphUpdateService {
     return 'processed'
   }
 
-  /** Starý otisk, který na scénu sedí, nahradí novým – další přejmenování vypravěče nebo přezdívky už scénu nezmění */
+  /** Starší otisk, který na scénu sedí, nahradí aktuálním – další přejmenování už scénu nezmění */
   private async upgradeHash(game: string, sceneId: string, data: SceneUpdateData | null | undefined, source: SceneSource | null, summary: string): Promise<void> {
-    if (!data || !source || !isLegacySceneHash(data.sourceHash) || !hashMatches(data.sourceHash, source, summary)) return
-    await this.ctx.data.set(game, 'scene', { ...data, sourceHash: sceneSourceHash(source.content, summary) }, sceneId)
+    if (!data || !source) return
+    const current = sceneSourceHash(source.content, summary)
+    if (data.sourceHash === current || !isOlderHashMatch(data.sourceHash, source, summary)) return
+    await this.ctx.data.set(game, 'scene', { ...data, sourceHash: current }, sceneId)
   }
 
   async status(game: string): Promise<UpdateStatus> {

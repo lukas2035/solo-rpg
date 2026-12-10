@@ -17,7 +17,7 @@ import { ModuleRepository } from '../../../solo-rpg-be/src/storage/ModuleReposit
 import { PostgresProvider } from '../../../solo-rpg-be/src/storage/PostgresProvider.js'
 import { DEFAULT_SETTINGS, MODULE_ID, type GraphUpdateSettings, type ScenePendingProposals, type UpdateResult, type UpdateStatus } from '../shared/index.js'
 import graphUpdate, { graphUpdateService } from '../server/index.js'
-import { legacySceneSourceHash } from '../server/messages.js'
+import { legacySceneSourceHash, sceneContentFromEntries, v2SceneSourceHash } from '../server/messages.js'
 
 const log = { warn() {}, info() {}, error() {}, debug() {}, trace() {}, fatal() {}, child: () => log } as unknown as FastifyBaseLogger
 const DATABASE_URL = loadConfig().databaseUrl
@@ -398,7 +398,7 @@ describe('kdy běží', () => {
     expect((await status()).unprocessed).toEqual([])
   })
 
-  it('přejmenování vypravěče ani přezdívka postavy scénu nezmění, změna textu ano', async () => {
+  it('přejmenování vypravěče, postavy ani její přezdívka scénu nezmění, změna textu ano', async () => {
     respond([])
     await update(scene)
     expect((await status()).unprocessed).toEqual([])
@@ -406,6 +406,9 @@ describe('kdy běží', () => {
     await storage.saveSetup(G, { backgroundImage: setup.backgroundImage, narratorName: 'Storyteller', rules: setup.rules, proseFonts: setup.proseFonts, preferences: setup.preferences })
     const marekCharacter = setup.characters.find(c => c.name === 'Marek Sýkora')!
     await storage.updateCharacter(G, marekCharacter.id, { firstName: 'Marek', lastName: 'Sýkora', nickname: 'Márty' })
+    expect((await status()).unprocessed).toEqual([])
+    await storage.updateCharacter(G, marekCharacter.id, { firstName: 'Marek', lastName: 'Dvořák', nickname: 'Márty' })
+    expect((await storage.getSceneEntries(G, scene.id))![1]!.characterName).toBe('Marek Dvořák')
     expect((await status()).unprocessed).toEqual([])
     await storage.saveSceneEntries(G, scene.id, [
       { id: `${scene.id}-1`, characterName: null, text: 'Ve skladu je tma, u vrat nikdo nestojí.', timestamp: 1 },
@@ -423,7 +426,13 @@ describe('kdy běží', () => {
     await repo.setData(gameId, MODULE_ID, 'scene', scene.id, legacy, row.schemaVersion)
     expect((await status()).unprocessed).toEqual([])
     const upgraded = (await repo.getData(gameId, MODULE_ID, 'scene', scene.id))!.data as { sourceHash: string }
-    expect(upgraded.sourceHash).toMatch(/^v2:/)
+    expect(upgraded.sourceHash).toMatch(/^v3:/)
+
+    // Otisk v2 (postavy jménem) se převede taky
+    const v2 = v2SceneSourceHash(sceneContentFromEntries((await storage.getSceneEntries(G, scene.id))!), '')
+    await repo.setData(gameId, MODULE_ID, 'scene', scene.id, { ...legacy, sourceHash: v2 }, row.schemaVersion)
+    expect((await status()).unprocessed).toEqual([])
+    expect(((await repo.getData(gameId, MODULE_ID, 'scene', scene.id))!.data as { sourceHash: string }).sourceHash).toMatch(/^v3:/)
 
     await repo.setData(gameId, MODULE_ID, 'scene', scene.id, { ...legacy, sourceHash: legacySceneSourceHash(transcript.replace('Vypravěč', 'Storyteller'), '') }, row.schemaVersion)
     expect((await status()).unprocessed).toEqual([scene.id])

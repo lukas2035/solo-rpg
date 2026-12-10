@@ -45,22 +45,30 @@ export function legacySceneSourceHash(fullText: string, summary: string): string
   return createHash('sha256').update(fullText).update('\u0000').update(summary.trim()).digest('hex').slice(0, 32)
 }
 
-const HASH_PREFIX = 'v2:'
+const contentHash = (prefix: string, content: string, summary: string) =>
+  prefix + createHash('sha256').update(content).update('\u0000').update(summary.trim()).digest('hex').slice(0, 32)
 
 /**
- * Otisk obsahu a shrnutí scény – podle něj modul pozná, že se scéna od zpracování změnila. Nezávisí na jménech, pod
- * kterými se mluvčí v přepisu zobrazují (vypravěč, přezdívky postav): `content` je obsah scény bez nich
- * (`sceneContentFromEntries`, u prózy její markdown).
+ * Otisk obsahu a shrnutí scény – podle něj modul pozná, že se scéna od zpracování změnila. Nezávisí na jménech
+ * (vypravěč, jména a přezdívky postav): `content` je obsah scény bez nich (`sceneContentFromEntries`, u prózy její
+ * markdown).
  */
-export function sceneSourceHash(content: string, summary: string): string {
-  return HASH_PREFIX + createHash('sha256').update(content).update('\u0000').update(summary.trim()).digest('hex').slice(0, 32)
-}
+export const sceneSourceHash = (content: string, summary: string) => contentHash('v3:', content, summary)
 
-export const isLegacySceneHash = (hash: string) => !hash.startsWith(HASH_PREFIX)
+/** Otisk v2: postavy v obsahu jménem – mění se přejmenováním postavy */
+export const v2SceneSourceHash = (content: string, summary: string) => contentHash('v2:', content, summary)
 
-/** Obsah hrané scény pro otisk: mluvčí tak, jak je uložený v replice (vypravěč = null), a text */
-export function sceneContentFromEntries(entries: StoryEntry[]): string {
-  return JSON.stringify(storyEntries(entries).map(e => [e.characterName, e.markdown === true, e.text]))
+/**
+ * Obsah hrané scény pro otisk: mluvčí (vypravěč = null, postava id – smazaná postava jen jménem), příznak markdown a
+ * text. Bez `characters` jsou postavy jménem (obsah otisku v2).
+ */
+export function sceneContentFromEntries(entries: StoryEntry[], characters?: readonly Character[]): string {
+  const speaker = (name: string | null) => {
+    if (name === null || !characters) return name
+    const id = characters.find(c => c.name === name)?.id
+    return id ? { id } : name
+  }
+  return JSON.stringify(storyEntries(entries).map(e => [speaker(e.characterName), e.markdown === true, e.text]))
 }
 
 /** Entity grafu, kterých se scéna týká */
