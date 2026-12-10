@@ -1,8 +1,8 @@
 # Solo RPG – Graf entit a kontext z dějových linek
 
-> **Stav: odsouhlasený návrh** (9. 12. 2026, z rozhovoru s Lukášem). **Jádro je implementované** (10. 12. 2026:
-> §3, §7 bez vizuálního prohlížeče; upřesnění z implementace v §9.0). Moduly `graph-update` a `context-graph`
-> (§5, §6) a vizuální prohlížeč (§7.1) zatím ne.
+> **Stav: implementováno** (návrh odsouhlasen 9. 12. 2026 z rozhovoru s Lukášem). Jádro (§3, §7) 10. 12. 2026,
+> upřesnění v §9.0; moduly `graph-update` a `context-graph` (§5, §6), náhled kontextu a vizuální prohlížeč (§7.1)
+> také 10. 12. 2026, upřesnění v §9.0a. Zbývá ladění podle hraní (§9 krok 6).
 > Navazuje na `ARCHITECTURE_V2.md` (datový model) a `ARCHITECTURE_AI_GENERATION.md` (sestavovač kontextu, §5).
 > Co je označeno „Rozhodl Lukáš“, je dané; zbylé otevřené body jsou v §10.
 >
@@ -425,8 +425,7 @@ entita u špatné linky je v obrázku vidět na první pohled.
 - Ukazuje **jen současný stav**. Vývoj entity v čase se nekreslí (rozhodl Lukáš); kdo ho potřebuje, má záznam změn.
 - Jen k prohlížení a proklikům; úpravy se dělají v detailu entity.
 
-Knihovna pro kreslení se vybere při zadání. Je to samostatný krok po zprovoznění aktualizace grafu (§9) – dokud
-graf nic neplní, není co kreslit.
+Implementováno bez knihovny (React + CSS, posun a zoom vlastní); upřesnění v §9.0a.
 
 ---
 
@@ -476,9 +475,10 @@ vůbec.
    **Hotovo 9. 12. 2026.**
 2. ~~**Graf v jádru** (§3, §7): druhy, stav, vazby, linka u scény, prohlížeč, záznam změn.~~
    **Hotovo 10. 12. 2026** (`TASK_GRAPH_2_CORE.md`), upřesnění v §9.0.
-3. **Modul `graph-update`** (§6) – aby se graf začal plnit při hraní.
-4. **Modul `context-graph`** (§5) + náhled kontextu před generováním (`context-preview`, už ve výhledu).
-5. **Vizuální prohlížeč grafu** (§7.1).
+3. ~~**Modul `graph-update`** (§6) – aby se graf začal plnit při hraní.~~ **Hotovo 10. 12. 2026.**
+4. ~~**Modul `context-graph`** (§5) + náhled kontextu před generováním (`context-preview`).~~ **Hotovo 10. 12. 2026.**
+5. ~~**Vizuální prohlížeč grafu** (§7.1).~~ **Hotovo 10. 12. 2026** (`TASK_GRAPH_3_MODULES.md`, kroky 3–5),
+   upřesnění v §9.0a.
 6. **Ladění podle hraní:** práh pro hodně propojené uzly, délka stavu, kdy pouštět aktualizaci.
 
 ### 9.0 Upřesnění z implementace jádra (krok 2)
@@ -503,6 +503,35 @@ Co se při implementaci rozhodlo podrobněji nebo jinak, než říká návrh (pl
 - **Pro moduly připraveno:** API grafu v `storage`, hook `onSceneSummarized`, `BuiltContext.secret` (běh se
   stopou obsahující tajemství je tajný) a čistá funkce `graphNeighborhood` v `@solo-rpg/module-sdk`
   (`ARCHITECTURE_MODULES.md` §6.2–6.3, `ARCHITECTURE_AI_GENERATION.md`).
+
+### 9.0a Upřesnění z implementace modulů a prohlížeče (kroky 3–5)
+Co se rozhodlo podrobněji nebo jinak (platí kód; popis modulů v `modules/graph-update/README.md`
+a `modules/context-graph/README.md`):
+
+- **Fronta aktualizací** žije jen v paměti serveru, jedna na kampaň, scény jedna po druhé. Po restartu se ztratí;
+  nezpracované scény (nikdy, nebo se od běhu změnil text, shrnutí či linka – otisk v datech modulu u scény) nabídne
+  dohnání 📚. Poslední chyba fronty se ukládá do dat modulu.
+- **Běh aktualizace je vždy tajný** a nepoužívá builder kampaně (`context: false`): AI dostává vlastní výpis okolí
+  linky s id (včetně sousedů nadřazených linek), rejstřík entit a skrytou paměť scény.
+- **Návrhy** („zeptat se“) jsou v datech modulu u scény; před přijetím jde upravit jméno a stav, přijetí založí
+  entitu i s vazbami (a případně ji nastaví jako místo scény).
+- **Kontrakt modulů** dostal akce `refreshGraph`, `revertGraphChange` a `revertGraphRun` (`ARCHITECTURE_MODULES.md`
+  §8.1) – modul po zápisu obnoví graf v klientu, nepotřebuje obecné „načti vše znovu“.
+- **Detail entity** v jádru převezme změny zvenku (např. doběhlá aktualizace) u polí, která hráč zrovna neupravuje.
+- **Uzavření linky** (§6.6): celkové shrnutí, tajemství i **nový stav nadřazené linky se zapisují rovnou** (ne jako
+  návrh) a uzavření linky patří ke stejnému běhu AI – vrácení běhu linku znovu otevře. Linka bez scén se uzavře bez AI
+  (změna hráče). Před spuštěním se ukáže, kolik scén linky nemá shrnutí.
+- **Kontext z grafu:** krok 2 řadí „podle poslední změny vazby“ přibližně – vazby nemají čas, novější je ta s vyšším
+  id. Tajemství jdou jen od entit z linky, kroku 1 a scény (ne z kroku 2 a nadřazených linek). Výskyt na místě
+  (§5.3a) se počítá pro postavy linky i jejích nadřazených linek. Text je v pořadí čtení (linka, nadřazené, krok 1,
+  krok 2, scéna, poslední scény, tajemství); ořez podle §5.4. Víceřádková shrnutí scén zůstávají odsazená pod scénou.
+- **Náhled kontextu** je v 🧠 Nastavení AI u výběru builderu, pro aktuální scénu, s rozpočtem jako běh bez vlastního
+  rozpočtu (`config.ai.contextTokens`); tajný kontext až po varování (`ARCHITECTURE_AI_GENERATION.md` §10).
+- **Mapa grafu** (🗺️ v prohlížeči grafu) je HTML/CSS strom v posouvatelné a zoomovatelné ploše, bez knihovny. U linky
+  jsou propojená místa i se všemi vnořenými místy (i nepropojenými). Navíc skupina **„Mimo linky“** – entity bez vazby
+  na žádnou linku, pro kontrolu grafu. Klik na dlaždici přepne editor na scénu a mapu zavře; „Otevřít detail“ otevře
+  detail entity nad mapou. **Značka „scéna neprošla aktualizací grafu“ na dlaždici chybí** – stav zpracování zná jen
+  modul; doplnit by šla přes obecný slot dlaždice scény (`ARCHITECTURE_MODULES.md` §8.6), až to bude potřeba.
 
 ### 9.1 Výhled – co na grafu postaví další moduly
 Není součástí tohoto návrhu; graf a kontext jsou navržené tak, aby to šlo.

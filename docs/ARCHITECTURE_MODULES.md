@@ -6,9 +6,9 @@ Navazuje na `docs/ARCHITECTURE_V2.md` (Postgres, generické entity, `events`) a 
 platí tento dokument. Konkrétní zadání první práce (framework + přestěhování pokročilého AI vypravěče do modulu) je
 v `docs/TASK_MODULES_PHASE1.md`.
 
-Stav (9. 12. 2026): **implementováno.** Framework je v kódu (`packages/module-sdk`, `solo-rpg-be/src/moduleHost/`,
+Stav (10. 12. 2026): **implementováno.** Framework je v kódu (`packages/module-sdk`, `solo-rpg-be/src/moduleHost/`,
 `module_data`, `games.modules`, sloty v UI, kontrola hranic v `npm run lint`) a běží na něm moduly `dnd-5-5`,
-`scene-opening`, `random-table`, `narrator-turn` a `entry-voice`. Co ještě v kódu není, je v textu označené
+`scene-opening`, `random-table`, `narrator-turn`, `entry-voice`, `graph-update` a `context-graph`. Co ještě v kódu není, je v textu označené
 (např. slot `sidePanel.tab` „zatím nevloženo“, §11).
 
 ---

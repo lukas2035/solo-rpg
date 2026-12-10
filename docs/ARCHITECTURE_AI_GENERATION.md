@@ -7,7 +7,8 @@ v `docs/TASK_AI_GENERATION_PHASE1.md`.
 
 Stav: **jádro je v kódu** (fáze 1 – server, fáze 2 – klient; `docs/TASK_AI_GENERATION_PHASE1.md`), z modulů §9 jsou
 hotové `scene-opening` (fáze 3), `random-table` (fáze 4) a `narrator-turn` (fáze 5). Vestavěný AI vypravěč byl
-9. 12. 2026 odstraněn (§11). Upřesnění z implementace jsou
+9. 12. 2026 odstraněn (§11). První builder je `context-graph` (§9.4) a náhled kontextu je v jádru (§10), obojí
+10. 12. 2026. Upřesnění z implementace jsou
 u příslušných oddílů (§4.2, §8.5, §9.1, §9.2, §9.3). Co je
 v textu označené „neověřeno“, je potřeba při implementaci ověřit.
 
@@ -788,10 +789,14 @@ Upřesnění z implementace (fáze 5; modul `modules/narrator-turn/`, podrobnost
 - `characterBlock` a sestavení scény jsou třetí kopií (jádro, `scene-opening`, `narrator-turn`) – kandidát na přesun
   do `module-sdk`.
 
-### 9.4 ~~`context-notes` – „Kontext podle poznámkových listů“~~ (zrušeno)
-**Padá** (9. 12. 2026): poznámkové listy nejsou součástí grafu entit a do kontextu nejdou. Prvním builderem bude
-`context-graph` – kontext z grafu entit a dějových linek (`docs/ARCHITECTURE_ENTITY_GRAPH.md` §3.2, §5). Modul
-`context-notes` nikdy v kódu nebyl. Původní výhled (jen pro historii):
+### 9.4 První builder: `context-graph` – „Kontext z grafu“ (hotovo 10. 12. 2026)
+Bez AI vypíše dějovou linku scény a její okolí v grafu entit: linku, nadřazené linky, entity ve vazbě s linkou, širší
+okolí (hloubka 2, bez rozbalování hodně propojených uzlů), postavy a místo scény, shrnutí posledních scén linky
+a tajemství zahrnutých entit (pak `secret: true`). Při malém rozpočtu ořezává od nejméně důležitého a hlásí to ve
+`warnings`. Podrobnosti: `modules/context-graph/README.md`, `docs/ARCHITECTURE_ENTITY_GRAPH.md` §5.
+
+**`context-notes` – „Kontext podle poznámkových listů“ (zrušeno 9. 12. 2026):** poznámkové listy nejsou součástí
+grafu entit a do kontextu nejdou. Modul nikdy v kódu nebyl. Původní výhled (jen pro historii):
 
 Vezme scény, které mají s aktuální scénou společný aspoň jeden připnutý poznámkový list (`SceneMeta.notes`) a jsou
 před ní; pošle jejich **shrnutí** (`summary`), od nejnovější, dokud se vejdou do rozpočtu, v promptu chronologicky.
@@ -819,8 +824,13 @@ Komprese při stovkách scén (výtah z výtahů) je věc tohoto nebo dalšího 
 - **Obecný dialog generátoru v jádru** (§1.3).
 - **Dědění skryté paměti mezi scénami.**
 - **Streaming odpovědí, structured output u providerů** – generátory parsují JSON z textu jako dnes shrnutí scén.
-- **Náhled kontextu před generováním** („co by se poslalo“) – doplní se s prvním builderem jako
-  `POST /api/games/:game/generation/context-preview`.
+
+**Náhled kontextu** (dřív v tomto seznamu) je hotový (10. 12. 2026): `POST /api/games/:game/generation/context-preview`
+s `{ sceneId, reveal? }` vrátí, co by účinný builder kampaně dodal generátoru ve scéně (`ContextPreview`: sekce,
+zdroje, varování, tokeny a rozpočet `config.ai.contextTokens`). AI se nevolá a nic se neukládá; builder dostane
+`consumer` `{ moduleId: 'core', generatorId: 'context-preview' }`. Tajný kontext vrátí sekce jen s `reveal: true`
+(`hidden: true` jinak). V UI: 🧠 Nastavení AI → Kontext pro generátory → **🧭 Ukázat kontext pro tuto scénu**;
+tajný kontext se ukáže po stejném varování jako tajný běh (`ContextPreviewModal`, sdílí `ContextView` se stopou běhu).
 
 ---
 

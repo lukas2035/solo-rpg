@@ -1,0 +1,53 @@
+# Aktualizace grafu (`graph-update`)
+
+Ze scény zapíše do grafu kampaně, co se v ní stalo: nové postavy, místa a ostatní, jejich stav, tajemství, další
+jména a vazby k dějové lince, nový stav linky a místo scény. **Zapisuje rovnou**, ne jako návrh – každá změna je
+v historii grafu a jde vrátit (výjimka ze zásady „AI nezapisuje sama“, rozhodl Lukáš 9. 12. 2026). Napsané hráčem
+AI nepřepisuje a ochrana před návratem děje je v jádře. Umí taky **shrnout a uzavřít dějovou linku**.
+Architektura: `docs/ARCHITECTURE_ENTITY_GRAPH.md` §6, zadání `docs/TASK_GRAPH_3_MODULES.md` §3–4.
+
+Zapíná se per kampaň (okno Moduly).
+
+## Kdy běží
+- **Po shrnutí scény** (hook `onSceneSummarized`), když je v nastavení zapnuté „po shrnutí rovnou zpracovat“.
+- **🕸 v pásu scény** (dock u scény) – ruční spuštění pro aktuální scénu. Prázdnou scénu odmítne.
+- **📚 Dohnání** (tlačítko v liště se značkou počtu): všechny nezpracované scény v pořadí děje. Nezpracovaná =
+  ještě neprošla, nebo se od posledního běhu změnil její text, shrnutí či linka.
+- Scény se zpracovávají ve **frontě kampaně** jedna po druhé (fronta žije jen v paměti serveru; po restartu se
+  nezpracované scény zase ukážou v dohnání). Poslední chyba fronty se ukládá a dock ji ukáže.
+
+## Co hráč vidí (dock 🕸 u scény)
+- Výsledek posledního běhu: provedené změny s tlačítkem **Vrátit** (jednotlivě i celý běh), změny, které jádro
+  přeskočilo (novější hodnota z pozdější scény, věta vazby od hráče), a zahozené položky odpovědi AI s důvodem.
+- **Návrhy** – entity druhu nastaveného na „zeptat se“ (výchozí: místa). Před přijetím jde upravit jméno a stav;
+  přijetí entitu založí i s vazbami (a případně ji nastaví jako místo scény).
+- 🔍 stopa běhu (běh je vždy tajný – AI dostává tajemství entit).
+
+## Uzavření linky (🏁 v detailu dějové linky, slot `entity.form`)
+AI ze shrnutí scén linky (a stavů jejích uzavřených dílčích linek) napíše **celkové shrnutí**, které nahradí stav
+linky, případně tajemství, a **nový stav nadřazené linky**. Pak se linka uzavře. Všechny zápisy patří k jednomu běhu,
+takže vrácení běhu v historii linku zase otevře. Před spuštěním varuje, kolik scén nemá shrnutí. Linka bez scén se
+jen uzavře (bez AI).
+
+## Nastavení (okno Moduly)
+- **Po shrnutí scény rovnou zpracovat** (výchozí ano).
+- **Zakládání entit** po druzích (postava, místo, ostatní): rovnou / zeptat se / nezakládat. Linky zakládá jen hráč.
+- **Délka stavu** entity (~80 slov) a dějové linky (~250 slov) – orientační, jde do promptu.
+
+## Data
+- **U scény** (`scene`, v1): kdy a s jakou linkou byla zpracována, otisk zdroje (text + shrnutí), poslední běh,
+  zahozené položky a návrhy.
+- **Kampaň** (`job`, v1): poslední chyba fronty.
+- **Záznamy běhů:** `update` (vstup `{ storylineId }`, výstup `{ changes, dropped }`) a `close`; oba tajné.
+- **Použití AI:** `update` a `update-adult` (scény 🔞); bez nastavení AI shrnutí scén.
+
+## Prompty a zprávy
+`server/prompts/update.md` (aktualizace) a `server/prompts/close.md` (uzavření linky). Zpráva aktualizace: zadání
+kampaně a scény → linka scény se stavem a tajemstvím → nadřazené linky → okolí linky v grafu (entity a vazby, včetně
+sousedů nadřazených linek) → rejstřík ostatních entit (jména a další jména) → skrytá paměť scény → shrnutí a text
+scény. Odpověď je JSON se seznamem operací (`createEntity`, `updateState`, `updateSecret`, `addAlias`, `link`,
+`updateStoryline`, `setLocation`); neplatné položky se zahodí s důvodem, zbytek se provede.
+
+## API (`/api/games/:game/modules/graph-update`)
+`GET /status`, `POST /scenes/:scene/update`, `POST /catch-up`, `GET /scenes/:scene/result`,
+`POST /scenes/:scene/proposals/:id/accept|reject`, `POST /storylines/:id/close`.

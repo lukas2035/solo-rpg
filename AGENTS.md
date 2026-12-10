@@ -13,10 +13,9 @@ Správce sólového hraní RPG (kampaně, scény, postavy, AI vypravěč), běž
 2. `docs/ARCHITECTURE_MODULES.md` – architektura modulů (závazná pro cokoli, co se modulů týká).
 3. `docs/ARCHITECTURE_AI_GENERATION.md` – architektura AI generování (generátory, sestavovač kontextu, skrytá paměť
    scény).
-4. `docs/ARCHITECTURE_ENTITY_GRAPH.md` – graf entit, dějové linky a kontext z nich (odsouhlasený návrh).
-   **Aktuální zadání**, v tomto pořadí: `docs/TASK_GRAPH_1_CLEANUP.md` → `docs/TASK_GRAPH_2_CORE.md` →
-   `docs/TASK_GRAPH_3_MODULES.md`. Úklid (zadání 1) je hotový (9. 12. 2026), graf v jádru (zadání 2) také
-   (10. 12. 2026), na řadě je zadání 3; starší dokumenty můžou ještě zmiňovat
+4. `docs/ARCHITECTURE_ENTITY_GRAPH.md` – graf entit, dějové linky a kontext z nich (implementováno).
+   **Zadání grafu**: `docs/TASK_GRAPH_1_CLEANUP.md` → `docs/TASK_GRAPH_2_CORE.md` → `docs/TASK_GRAPH_3_MODULES.md`,
+   všechna tři hotová (úklid 9. 12. 2026, graf v jádru a moduly grafu 10. 12. 2026); starší dokumenty můžou ještě zmiňovat
    zrušené věci (vestavěný AI vypravěč, nitě, frakce, questy, lore) – při rozporu platí zadání.
    Starší zadání: `docs/TASK_AI_GENERATION_PHASE1.md` (AI generování), `docs/TASK_MODULES_PHASE1.md` (framework
    modulů), `docs/TASK_MODULE_DND.md` (modul D&D 5.5).
@@ -51,8 +50,10 @@ obsah knih nekopíruj do repozitáře.
 - Typy sdílené BE a FE patří do `packages/shared` se Zod schématem. Typy patřící jednomu modulu tam **nepatří**.
 - Tvar `entities.fields` se mění jen se zvýšením verze a migrací ve stejném commitu (`solo-rpg-be/src/storage/kinds.ts`);
   `fields` se nikdy nečtou bez průchodu Zodem.
-- AI nikdy nezapisuje do kampaně přímo – výstup je návrh, který hráč přijme nebo odmítne. Výjimka: modul „Tah
-  vypravěče“ (`narrator-turn`) vkládá tah rovnou do scény (hráč ho upraví, smaže nebo přegeneruje; rozhodl Lukáš).
+- AI nikdy nezapisuje do kampaně přímo – výstup je návrh, který hráč přijme nebo odmítne. Výjimky (rozhodl Lukáš):
+  modul „Tah vypravěče“ (`narrator-turn`) vkládá tah rovnou do scény (hráč ho upraví, smaže nebo přegeneruje);
+  modul „Aktualizace grafu“ (`graph-update`) zapisuje změny grafu entit rovnou – každá je v historii a jde vrátit
+  (9. 12. 2026).
 - Komentuj jen to, co vyžaduje vysvětlení.
 - V pracovním stromu bývají Lukášovy rozdělané změny – nepřepisuj je a nepřibaluj je do svých commitů.
 

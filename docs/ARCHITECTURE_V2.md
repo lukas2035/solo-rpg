@@ -239,9 +239,12 @@ Návrh a důvody jsou v `ARCHITECTURE_ENTITY_GRAPH.md`, zadání jádra v `TASK_
 ### 4.1 Zásady
 - **AI dělá jednu konkrétní věc na výslovný pokyn hráče** (napiš pokračování scény, shrň scénu, oprav text, připrav
   prompt obrázku). Jádro neobsahuje nic, co by „vedlo kampaň“.
-- **AI nikdy nezapisuje přímo.** Výstup je návrh, který hráč přijme, upraví nebo odmítne. Výjimka: modul „Tah
-  vypravěče“ vkládá tah rovnou do scény; hráč ho upraví, smaže nebo přegeneruje (rozhodl Lukáš).
-- **Stav kampaně vlastní hráč.** AI smí nanejvýš navrhnout (např. název scény při shrnutí), nic neaplikuje sama.
+- **AI nikdy nezapisuje přímo.** Výstup je návrh, který hráč přijme, upraví nebo odmítne. Dvě výjimky (rozhodl
+  Lukáš): modul „Tah vypravěče“ vkládá tah rovnou do scény (hráč ho upraví, smaže nebo přegeneruje) a modul
+  „Aktualizace grafu“ (`graph-update`) zapisuje změny grafu entit rovnou (9. 12. 2026).
+- **Stav kampaně vlastní hráč.** AI smí nanejvýš navrhnout (např. název scény při shrnutí), nic neaplikuje sama –
+  kromě grafu entit, který plní modul „Aktualizace grafu“: každá jeho změna je v historii grafu a jde vrátit, co
+  napsal hráč, AI nepřepisuje a jádro brání návratu děje (`docs/ARCHITECTURE_ENTITY_GRAPH.md` §6).
 - Vše širší nebo experimentální patří do **modulu**, ne do jádra.
 
 ### 4.2 AI kampaně
@@ -337,6 +340,9 @@ solo-rpg-fe/src/            pages/StoryEditor.tsx (editor kampaně), components/
 - **Graf entit v jádru** (`docs/TASK_GRAPH_2_CORE.md`, 10. 12. 2026): druhy postava, dějová linka, místo, ostatní;
   stav, další jména, tajemství, vazby s větami; linka u scény a aktuální linka kampaně; historie změn s vrácením
   a ochranou před návratem děje; API grafu pro hráče i moduly; prohlížeč a detail entity v UI (§3.4).
+- **Moduly grafu** (`docs/TASK_GRAPH_3_MODULES.md`, 10. 12. 2026): „Aktualizace grafu“ (`graph-update`) zapisuje
+  ze scén do grafu a umí shrnout a uzavřít dějovou linku; „Kontext z grafu“ (`context-graph`) je první sestavovač
+  kontextu pro generátory. V jádru náhled kontextu (🧠 Nastavení AI) a vizuální mapa grafu (🗺️ v prohlížeči grafu).
 
 ### Zrušeno
 - Director a automatický kontext kampaně (modul „Experimentální AI vypravěč“ smazán 9. 12. 2026).
@@ -346,8 +352,8 @@ solo-rpg-fe/src/            pages/StoryEditor.tsx (editor kampaně), components/
   Sloupce `entities.aliases` a `entities.ai_state` dnes nesou další jména a stav entit grafu (§3.4).
 
 ### Plán
-1. **Graf entit a kontext z dějových linek** (`docs/ARCHITECTURE_ENTITY_GRAPH.md` §9) – úklid (krok 1) a graf v jádru
-   (krok 2) hotové, dál moduly `graph-update` a `context-graph` (`docs/TASK_GRAPH_3_MODULES.md`).
+1. **Graf entit a kontext z dějových linek** (`docs/ARCHITECTURE_ENTITY_GRAPH.md` §9) – implementováno; zbývá
+   ladění podle hraní (práh hodně propojených uzlů, délka stavu, kdy pouštět aktualizaci, prompty).
 2. **Jednotlivé moduly** podle potřeby (D&D 5.5 – `docs/TASK_MODULE_DND.md`, generátor místností dungeonu, narativní
    generátor scén, Mythic GME 2e…); každý nový rozšiřující bod se nejdřív doplní do kontraktu (`ARCHITECTURE_MODULES.md` §8.6).
 3. **Přechod API a FE na ID + úklid v1** – samostatný krok až po modulech (odstraní technický dluh z §5; rozhodnuto

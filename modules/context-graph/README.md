@@ -1,0 +1,34 @@
+# Kontext z grafu (`context-graph`)
+
+Sestavovač kontextu pro generátory („Dějová linka a její okolí“). Bez AI vezme dějovou linku scény a její okolí
+v grafu kampaně a vypíše je do textu, který generátory dostanou jako „Souvislosti z kampaně“. Architektura:
+`docs/ARCHITECTURE_ENTITY_GRAPH.md` §5, `docs/ARCHITECTURE_AI_GENERATION.md` §5.
+
+Zapíná se per kampaň (okno Moduly) a vybírá v 🧠 Nastavení AI → Kontext pro generátory. Tamtéž je **🧭 Ukázat
+kontext pro tuto scénu** (náhled v jádru, bez volání AI).
+
+## Co jde do kontextu (v pořadí čtení)
+1. **Dějová linka** scény se stavem.
+2. **Nadřazené linky** se stavem a zkráceným výčtem jejich entit.
+3. **Co s linkou souvisí** – entity ve vazbě s linkou, s větou vazby, stavem, nadřazenými místy a vazbami mezi
+   sebou.
+4. **Širší okolí** – sousedé souvisejících entit (hloubka 2, novější vazby dřív). Přes entitu s víc vazbami než
+   práh („hodně propojený uzel“) se dál nerozbaluje.
+5. **Postavy a místo scény** – i s tím, jestli patří k lince.
+6. **Poslední scény linky** – stavy uzavřených dílčích linek a shrnutí posledních scén (víceřádková zůstanou
+   odsazená pod scénou).
+7. **Co ví jen vypravěč** – tajemství entit z linky, souvisejících a scény (jen když je to v nastavení zapnuté;
+   kontext je pak tajný a běh generátoru taky).
+
+Při nedostatku rozpočtu (`budgetTokens`) se ořezává od nejméně důležitého: širší okolí → nadřazené linky →
+poslední scény → tajemství → postavy scény → související → linka. Co se nevešlo, je ve varováních.
+Varování také: scéna bez linky, scény linky bez shrnutí, zastaralé shrnutí.
+
+## Nastavení (okno Moduly)
+- **Práh hodně propojeného uzlu** (výchozí 15 vazeb).
+- **Počet shrnutí posledních scén** (výchozí 8).
+- **Posílat tajemství** (výchozí ano).
+
+## Kód
+`server/build.ts` – čistá funkce `buildGraphContext` (graf, tajemství, scény, nastavení, rozpočet → sekce, zdroje,
+varování), testy `test/build.test.ts`; `server/index.ts` načte data přes `ctx.storage`. Modul nic nezapisuje.
