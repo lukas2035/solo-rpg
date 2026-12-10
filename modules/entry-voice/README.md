@@ -28,7 +28,10 @@ stejný text neplatí znovu.
   Vybrat jde jen nenamluvená replika nebo replika se změněným textem (⚠️); namluvené jsou ztlumené. V panelu:
   Vybrat vše, Zrušit výběr, **⤵️ Od repliky dál** (další klik vybere repliku a všechny vybíratelné pod ní), počet
   vybraných a znaků, **Namluvit vybrané** (postupně odshora, průběh „3 / 12“, ⏹ Zastavit po aktuální replice; první
-  chyba namlouvání zastaví), ✕ Zavřít. Přepnutí scény panel zavře.
+  chyba namlouvání zastaví), ✕ Zavřít / ✕ Skrýt. **Běžící namlouvání na panelu nezávisí**: skrytý panel ho
+  nezastaví, jen vypne režim výběru (klik na text a obrázky funguje jako obvykle) a tlačítko ukazuje „🔊 Namlouvám
+  3 / 12…“; dalším klikem se panel s průběhem zase ukáže, konec ohlásí notifikace. Zavření neběžícího panelu výběr
+  zahodí. Otevření panelu přehrávání hromadné namlouvání jen skryje. Přepnutí scény namlouvání zastaví a panel zavře.
 - **Přehrávání scény** – jedna logika pro panel, pravý klik na ▶️ i automatické přehrávání: od zvolené repliky
   přehrává nahrávky jednu po druhé až do konce scény; repliky bez nahrávky přeskočí, na repliku, která se právě
   namlouvá (nebo čeká ve frontě), počká. Hrající (nebo čekající) replika má plný rámeček a scéna se na ni posune

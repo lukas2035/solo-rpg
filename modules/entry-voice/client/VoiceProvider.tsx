@@ -389,8 +389,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 
   // ---------- hromadné namlouvání ----------
   const [bulkRaw, setBulk] = useState<BulkState | null>(null)
-  // Panel patří scéně, ve které se otevřel – po přepnutí scény je zavřený
+  // Hromadné namlouvání patří scéně, ve které se otevřelo – po přepnutí scény končí
   const bulk = bulkRaw && bulkRaw.sceneId === sceneId ? bulkRaw : null
+  /** Panel je vidět; skrytý panel namlouvání nezastaví (jen nejde vybírat a klik na text funguje jako obvykle) */
+  const [bulkPanel, setBulkPanel] = useState(false)
+  const bulkPanelRef = useRef(bulkPanel)
+  useEffect(() => { bulkPanelRef.current = bulkPanel }, [bulkPanel])
+  const bulkOpen = !!bulk && bulkPanel
   const stopRequested = useRef(false)
 
   useCampaignEvent('scene.changed', () => {
@@ -400,6 +405,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     jobs.current = []
     stopRequested.current = true
     setBulk(null)
+    setBulkPanel(false)
   })
 
   /** Repliky příběhu s textem k namluvení, které ještě nahrávku nemají (nebo mají ze starší verze textu) */
@@ -426,11 +432,14 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     const id = sceneIdRef.current
     if (!id) return
     setListenOpen(false)
-    setBulk({ sceneId: id, selected: new Set(), fromMode: false, progress: null })
+    setBulkPanel(true)
+    // Rozpracovaný výběr nebo běžící namlouvání této scény zůstane
+    setBulk(prev => (prev && prev.sceneId === id ? prev : { sceneId: id, selected: new Set(), fromMode: false, progress: null }))
   }, [])
-  const closeBulk = useCallback(() => {
-    stopRequested.current = true
-    setBulk(null)
+  /** Skryje panel; běžící namlouvání pokračuje (konec ohlásí notifikace), neběžící výběr se zahodí */
+  const hideBulk = useCallback(() => {
+    setBulkPanel(false)
+    setBulk(prev => (prev?.progress ? { ...prev, fromMode: false } : null))
   }, [])
   const selectAll = useCallback(() => updateBulk(s => ({ ...s, selected: new Set(eligible), fromMode: false })), [updateBulk, eligible])
   const clearSelection = useCallback(() => updateBulk(s => ({ ...s, selected: new Set(), fromMode: false })), [updateBulk])
@@ -469,7 +478,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
     } finally {
       narratingRef.current = false
-      updateBulk(s => ({ ...s, progress: null }))
+      // Se skrytým panelem už výběr nikdo neuvidí – zahodit; s otevřeným zůstane (vypadnou z něj namluvené)
+      setBulk(prev => (!prev ? prev : bulkPanelRef.current ? { ...prev, progress: null } : null))
     }
     if (done === queue.length) notify(`Hromadné namlouvání hotové – ${modeRef.current === 'prose' ? 'namluvené odstavce' : 'namluvené repliky'}: ${done}.`)
   }, [bulk, eligible, selected, narrateOne, updateBulk, notify])
@@ -482,15 +492,14 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const playableSet = useMemo(() => new Set(playable), [playable])
 
   const openListen = useCallback(() => {
-    stopRequested.current = true
-    setBulk(null)
+    hideBulk()
     setListenOpen(true)
-  }, [])
+  }, [hideBulk])
   const closeListen = useCallback(() => setListenOpen(false), [])
   const setLoop = useCallback((loop: boolean) => setListen(s => ({ ...s, loop })), [setListen])
 
   const picker = useMemo<EntryPicker | null>(() => {
-    if (bulk) {
+    if (bulkOpen && bulk) {
       return {
         state: entryId => (selected.has(entryId) ? 'selected' : eligibleSet.has(entryId) ? 'selectable' : 'disabled'),
         onPick,
@@ -508,7 +517,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
     }
     return null
-  }, [bulk, selected, eligibleSet, onPick, listenOpen, listen.entry, playableSet, narrating, playFromUser, mode])
+  }, [bulkOpen, bulk, selected, eligibleSet, onPick, listenOpen, listen.entry, playableSet, narrating, playFromUser, mode])
   useEntryPicker(mode === 'play' ? picker : null)
   useProseBlockPicker(mode === 'prose' ? picker : null)
   useEntryHighlight(sceneId && mode === 'play' ? listen.entry : null)
@@ -532,6 +541,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       setListenOpen(false)
       stopRequested.current = true
       setBulk(null)
+      setBulkPanel(false)
       // Nejdřív přestat žádat id (editor je jinak rozdá znovu), pak smazat nahrávky a id odstranit
       setLoaded(prev => (prev?.sceneId === id ? { ...prev, voices: {}, proseEnabled: false } : prev))
       await apiRef.current.request<void>('DELETE', `${scenePath(id)}/prose`)
@@ -564,12 +574,12 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     () => ({
       sceneId, mode, proseSceneId, proseEnabled, setProseEnabled, recordingCount: playable.length,
       settings, recording, isStale, narrating, narrate, playing, toggle, setShowBadges, setAutoOption,
-      bulk: bulkView, eligible, selectedChars, openBulk, closeBulk, selectAll, clearSelection, setFromMode, runBulk, stopBulk,
+      bulk: bulkView, bulkOpen, eligible, selectedChars, openBulk, closeBulk: hideBulk, selectAll, clearSelection, setFromMode, runBulk, stopBulk,
       listen, listenOpen, playable, openListen, closeListen, playFrom: playFromUser, togglePause, stopListen, skip, setLoop,
     }),
     [sceneId, mode, proseSceneId, proseEnabled, setProseEnabled,
       settings, recording, isStale, narrating, narrate, playing, toggle, setShowBadges, setAutoOption,
-      bulkView, eligible, selectedChars, openBulk, closeBulk, selectAll, clearSelection, setFromMode, runBulk, stopBulk,
+      bulkView, bulkOpen, eligible, selectedChars, openBulk, hideBulk, selectAll, clearSelection, setFromMode, runBulk, stopBulk,
       listen, listenOpen, playable, openListen, closeListen, playFromUser, togglePause, stopListen, skip, setLoop],
   )
   return <VoiceContext.Provider value={value}>{children}</VoiceContext.Provider>

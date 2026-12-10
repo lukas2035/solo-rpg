@@ -7,7 +7,7 @@ import type { VoiceRecording, VoiceSettings } from '../shared/index.js'
  */
 export type VoiceMode = 'play' | 'prose'
 
-/** Hromadné namlouvání: otevřený panel ve scéně, výběr replik a průběh */
+/** Hromadné namlouvání ve scéně: výběr replik a průběh (běží i se skrytým panelem) */
 export interface BulkState {
   sceneId: string
   /** Vybrané repliky (id) */
@@ -61,13 +61,17 @@ export interface VoiceContextValue {
   /** Automatické namlouvání nových replik od AI / od hráče a jejich přehrání hned po namluvení */
   setAutoOption(option: 'autoAi' | 'autoPlayer' | 'autoPlay', on: boolean): Promise<void>
 
-  /** Hromadné namlouvání v aktuální scéně; null = panel zavřený */
+  /** Hromadné namlouvání v aktuální scéně (výběr, průběh); null = není rozpracované ani neběží */
   bulk: BulkState | null
+  /** Panel hromadného namlouvání je vidět – jen tehdy klik na repliku vybírá místo editace */
+  bulkOpen: boolean
   /** Repliky scény, které jde hromadně namluvit (nenamluvené nebo se změněným textem), v pořadí scény */
   eligible: readonly string[]
   /** Počet znaků k namluvení u vybraných replik (podle nich se u hlasové AI platí) */
   selectedChars: number
+  /** Ukáže panel (běžící namlouvání i rozpracovaný výběr zůstanou) */
   openBulk(): void
+  /** Skryje panel; běžící namlouvání pokračuje, jinak se výběr zahodí */
   closeBulk(): void
   selectAll(): void
   clearSelection(): void

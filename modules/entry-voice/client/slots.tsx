@@ -153,7 +153,9 @@ export function ProseToolbar({ sceneId }: SlotProps['scene.proseToolbar']) {
 function PanelButtons() {
   const voice = useVoice()
   const w = words(voice.mode)
-  const bulkOpen = !!voice.bulk
+  const bulkOpen = voice.bulkOpen
+  // Hromadné namlouvání běží i se skrytým panelem – tlačítko ukazuje průběh
+  const progress = voice.bulk?.progress ?? null
   const listenOpen = voice.listenOpen
   // Přehrávání běží i se zavřeným panelem – tlačítko to ukazuje
   const listening = !!voice.listen.entry
@@ -162,10 +164,12 @@ function PanelButtons() {
       <button
         type="button"
         onClick={() => (bulkOpen ? voice.closeBulk() : voice.openBulk())}
-        title={`Hromadné namlouvání: vyber kliknutím ${w.plural} scény a namluv je najednou`}
-        className={`${inputBarButtonClass} ${bulkOpen ? 'bg-[var(--accent)]/20' : ''}`}
+        title={progress
+          ? `Hromadné namlouvání běží (${progress.done} / ${progress.total} hotovo) – ${bulkOpen ? 'skrýt panel (namlouvání poběží dál)' : 'ukázat panel'}`
+          : `Hromadné namlouvání: vyber kliknutím ${w.plural} scény a namluv je najednou`}
+        className={`${inputBarButtonClass} ${bulkOpen || progress ? 'bg-[var(--accent)]/20' : ''} ${progress && !bulkOpen ? 'animate-pulse' : ''}`}
       >
-        🔊 Hromadně
+        🔊 {progress ? `Namlouvám ${progress.done + 1} / ${progress.total}…` : 'Hromadně'}
       </button>
       <button
         type="button"
@@ -220,7 +224,7 @@ export function VoiceOptions({ sceneId }: SlotProps['scene.inputOptions']) {
 export function VoiceDock({ sceneId }: SlotProps['scene.dock']) {
   const voice = useVoice()
   if (voice.sceneId !== sceneId || voice.mode !== 'play') return null
-  if (voice.bulk) return <BulkPanel />
+  if (voice.bulkOpen) return <BulkPanel />
   if (voice.listenOpen) return <ListenPanel />
   return null
 }
@@ -228,8 +232,8 @@ export function VoiceDock({ sceneId }: SlotProps['scene.dock']) {
 /** Slot `scene.proseDock`: totéž pod stránkou prózy */
 export function ProseDock({ sceneId }: SlotProps['scene.proseDock']) {
   const voice = useVoice()
-  if (voice.sceneId !== sceneId || voice.mode !== 'prose' || (!voice.bulk && !voice.listenOpen)) return null
-  return <div className="mx-4 mb-4">{voice.bulk ? <BulkPanel /> : <ListenPanel />}</div>
+  if (voice.sceneId !== sceneId || voice.mode !== 'prose' || (!voice.bulkOpen && !voice.listenOpen)) return null
+  return <div className="mx-4 mb-4">{voice.bulkOpen ? <BulkPanel /> : <ListenPanel />}</div>
 }
 
 /** Přehrávání scény – ovládání, pozice a opakování */
@@ -304,8 +308,13 @@ function BulkPanel() {
             ? `Namlouvám ${bulk.progress!.done + 1} / ${bulk.progress!.total}…`
             : `Vybráno ${count} z ${voice.eligible.length} ${w.unrecordedGen} · ${voice.selectedChars.toLocaleString('cs')} znaků`}
         </span>
-        <button type="button" onClick={voice.closeBulk} title="Zavřít hromadné namlouvání (běžící namlouvání se zastaví po aktuálním textu)" className={`${panelButtonClass} ml-auto`}>
-          ✕ Zavřít
+        <button
+          type="button"
+          onClick={voice.closeBulk}
+          title={running ? 'Skrýt panel – namlouvání poběží dál (zastaví ho ⏹ Zastavit, panel zase ukáže 🔊 v liště)' : 'Zavřít hromadné namlouvání'}
+          className={`${panelButtonClass} ml-auto`}
+        >
+          {running ? '✕ Skrýt' : '✕ Zavřít'}
         </button>
       </div>
       <div className="flex items-center gap-2 flex-wrap">
