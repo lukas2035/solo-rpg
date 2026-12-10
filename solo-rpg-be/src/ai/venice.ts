@@ -4,7 +4,7 @@
  * a u modelů s uvažováním necháváme odstranit bloky `<think>`, aby se nedostaly do textu příběhu.
  */
 import { AI_PROVIDER_DEFS } from './registry.js'
-import { AiError, httpErrorInfo, type ChatMessage, type ChatOptions, type ChatResult } from './types.js'
+import { AiError, emptyResponseMessage, httpErrorInfo, type ChatMessage, type ChatOptions, type ChatResult } from './types.js'
 import { parseUsage } from './usage.js'
 
 interface VeniceChatResponse {
@@ -55,7 +55,7 @@ export async function veniceChatCompletion(messages: ChatMessage[], options: Cha
   const choice = data?.choices?.[0]
   const content = choice?.message?.content
   if (typeof content !== 'string' || !content.trim()) {
-    throw new AiError(502, describeError(data, 'Venice AI vrátil prázdnou odpověď.'), { usage, responseText: text })
+    throw new AiError(502, describeError(data, emptyResponseMessage('Venice AI', choice?.finish_reason, usage, options.maxTokens)), { usage, responseText: text })
   }
   return { content, usage, finishReason: choice?.finish_reason ?? null, refusal: choice?.message?.refusal?.trim() || null }
 }

@@ -3,7 +3,7 @@
  * Bez streamování – odpověď se vrací celá, FE zatím zobrazuje jen indikátor „AI píše…“.
  */
 import { AI_PROVIDER_DEFS } from './registry.js'
-import { AiError, httpErrorInfo, type ChatMessage, type ChatOptions, type ChatResult } from './types.js'
+import { AiError, emptyResponseMessage, httpErrorInfo, type ChatMessage, type ChatOptions, type ChatResult } from './types.js'
 import { parseUsage } from './usage.js'
 
 interface ChatCompletionResponse {
@@ -56,7 +56,7 @@ export async function openRouterChatCompletion(messages: ChatMessage[], options:
   const choice = data?.choices?.[0]
   const content = choice?.message?.content
   if (typeof content !== 'string' || !content.trim()) {
-    throw new AiError(502, describeError(data, 'OpenRouter vrátil prázdnou odpověď.'), { usage, responseText: text })
+    throw new AiError(502, describeError(data, emptyResponseMessage('OpenRouter', choice?.finish_reason, usage, options.maxTokens)), { usage, responseText: text })
   }
   return { content, usage, finishReason: choice?.finish_reason ?? null, refusal: choice?.message?.refusal?.trim() || null }
 }

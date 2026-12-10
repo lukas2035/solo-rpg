@@ -11,7 +11,8 @@ const PROSE_BUDGET_CHARS = SCENE_TEXT_BUDGET_TOKENS * 3.5
 /** Okolí linky v grafu: kroky a práh hodně propojeného uzlu */
 export const NEIGHBORHOOD_DEPTH = 2
 export const HUB_THRESHOLD = 15
-export const MAX_TOKENS = 4000
+/** Jen strop – uvažovací modely spotřebují tisíce tokenů na uvažování ještě před samotnou odpovědí (JSON se změnami) */
+export const MAX_TOKENS = 16000
 
 const KIND_LABEL: Record<GraphEntity['kind'], string> = { character: 'postava', storyline: 'dějová linka', location: 'místo', other: 'ostatní' }
 
