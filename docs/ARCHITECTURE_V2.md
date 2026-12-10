@@ -2,7 +2,7 @@
 
 Vznikl jako plán přestavby z rozhovoru Lukáš ↔ Copilot 6. 10. 2026; **aktualizováno 5. 12. 2026**: přestavba úložiště
 je hotová a původní pojetí AI („AI vede kampaň“ – Director, extrakce stavu) bylo opuštěno, viz §4 a §6. Dokument teď
-popisuje **platnou architekturu jádra** a plán. Rozšíření aplikace přes moduly popisuje `docs/ARCHITECTURE_MODULES.md`.
+popisuje **platnou architekturu jádra** a plán. Graf entit s dějovými linkami je v jádru od 10. 12. 2026 (§3.4). Rozšíření aplikace přes moduly popisuje `docs/ARCHITECTURE_MODULES.md`.
 Doplňuje `COPILOT_HANDOFF.md` (podrobný popis stavu, formát exportu do vaultu); tam, kde si odporují, platí tento
 dokument. Uživatel je Lukáš (@lukas2035), komunikuje **česky**, je fullstack.
 
@@ -16,11 +16,11 @@ odpovídat stručně a upřímně, i když to znamená opravit dřívější tvr
 | Oblast | Rozhodnutí |
 |---|---|
 | Primární úložiště | **PostgreSQL v Dockeru** (image `pgvector/pgvector:pg17`), Drizzle ORM. Obsidian už **není** úložiště – jen jednosměrný export. |
-| Datový model | Jedna tabulka `entities` (společné sloupce + `fields jsonb` per typ, `schema_version`), tabulka `links` (generické hrany), tabulka `events` (log). Validace Zod per `kind`. Druhy: postava, vypravěč (jeden na kampaň), scéna, místo, sezení, poznámkový list; graf entit a dějové linky jsou další krok (`docs/ARCHITECTURE_ENTITY_GRAPH.md`). |
+| Datový model | Jedna tabulka `entities` (společné sloupce + `fields jsonb` per typ, `schema_version`), tabulka `links` (generické hrany), tabulka `events` (log). Validace Zod per `kind`. Druhy: scéna, vypravěč (jeden na kampaň), sezení, poznámkový list a **entity grafu** – postava, dějová linka, místo, ostatní (§3.4, `docs/ARCHITECTURE_ENTITY_GRAPH.md`). |
 | Identita | Všude **ID** (`npc_…`, `loc_…` + nanoid). Jméno je měnitelné pole; doplňuje se jen pro UI a do promptu. |
 | Assety | **Filesystem** (`./data/assets/<hash>`), rozhraní `AssetStore` tvarované podle S3; v cloudu `S3AssetStore` (Cloudflare R2). Žádné MinIO/RustFS/LocalStack. |
 | Záloha | Dva soubory: `pg_dump` + ZIP složky `./data/assets` → OneDrive. Aplikační export hry (JSON + assety) až později kvůli SaaS. |
-| AI | **Úzké, konkrétní úlohy na pokyn hráče** (shrnutí, próza, korekce, prompty obrázků v jádru; tah vypravěče, začátek scény, náhodná tabulka jako moduly); výstup je návrh → přijmout / odmítnout (výjimka: tah vypravěče jde rovnou do scény). Kampaň má vlastní pojmenované AI přiřazené k použitím. Stav entit spravuje hráč, ne AI. Vše širší je **modul**. |
+| AI | **Úzké, konkrétní úlohy na pokyn hráče** (shrnutí, próza, korekce, prompty obrázků v jádru; tah vypravěče, začátek scény, náhodná tabulka jako moduly); výstup je návrh → přijmout / odmítnout (výjimka: tah vypravěče jde rovnou do scény). Kampaň má vlastní pojmenované AI přiřazené k použitím. Graf entit (stav, vazby) plní hráč; AI ho bude doplňovat modulem `graph-update` rovnou, s historií a vrácením (`docs/TASK_GRAPH_3_MODULES.md`). Vše širší je **modul**. |
 | Rozšíření | **Moduly** zapínané per kampaň (`docs/ARCHITECTURE_MODULES.md`); jádro funguje i bez nich. |
 | Nasazení | Lokálně. SaaS je vzdálený cíl – drží se jen připravenost (`tenant_id` ve schématu, `AssetStore` podle S3). |
 | Zůstává | Fastify 5 + TS, Vite + React 19 SPA, `packages/shared` + Zod, npm workspaces, Windows/PowerShell 5 (`npm.cmd`, bez `&&`). |
@@ -31,7 +31,8 @@ odpovídat stručně a upřímně, i když to znamená opravit dřívější tvr
 
 ### 1.1 Cíle (platné od 5. 12. 2026)
 - **Správce sólového hraní RPG** nezávislý na herním systému: kampaň, scény (hrané repliky i próza), postavy,
-  vypravěč, místa, poznámky, herní sezení; graf entit s dějovými linkami je další krok (`ARCHITECTURE_ENTITY_GRAPH.md`).
+  vypravěč, poznámky, herní sezení a graf entit – postavy, dějové linky, místa a ostatní, vazby s větami a historie
+  změn (`ARCHITECTURE_ENTITY_GRAPH.md`).
 - **Hráč má kampaň v rukou.** Entity a jejich stav spravuje sám; AI je nástroj pro konkrétní úkoly (§4), ne autonomní
   vypravěč celé kampaně.
 - **Rozšiřitelnost přes moduly**, které jdou v kampani kdykoli zapnout a vypnout (pomůcky pro konkrétní pravidla,
@@ -118,11 +119,11 @@ services:
 games     ( id, tenant_id, name, settings jsonb, created_at, updated_at, deleted_at )
 entities  ( id, tenant_id, game_id, kind, name, aliases text[],
             fields jsonb, schema_version int,
-            ai_state text,          -- stav místa (`StoryLocation.state`); u ostatních druhů prázdné
+            ai_state text,          -- stav entity grafu (v API `state`); u ostatních druhů prázdné
             notes text,             -- text vlastněný uživatelem, AI nesahá
             created_at, updated_at, deleted_at )
-links     ( id, game_id, from_id, to_id, kind, note, created_at )      -- generické hrany
-events    ( id, tenant_id, game_id, scene_id, kind, payload jsonb, created_at )  -- neměnný log
+links     ( id, game_id, from_id, to_id, kind, position, data jsonb, created_at )  -- generické hrany
+events    ( id, tenant_id, game_id, scene_id, kind, payload jsonb, created_at )  -- neměnný log (i historie grafu)
 assets    ( … viz 2.3 )
 scene_entries ( id, game_id, scene_id, order, speaker_id, text, markdown bool, created_at )  -- repliky
 scene_documents ( scene_id PK, game_id, doc jsonb, updated_at )  -- próza: text scény v režimu „textový editor“
@@ -164,17 +165,17 @@ Entity {
   id: string            // 'npc_V1StGXR8', 'loc_…', 'scn_…', 'nar_…', …
   kind: EntityKind
   name: string
-  aliases: string[]     // nevyužito (původně pro resolver jmen z výstupu AI)
+  aliases: string[]     // další jména entity grafu (přezdívky, „hlídač“); hledá se i podle nich
   fields: unknown       // validuje Zod schéma per kind, verze schema_version
   notes: string         // uživatel
-  aiState: string       // sloupec ai_state – stav místa
+  aiState: string       // sloupec ai_state – stav entity grafu
   links: Link[]         // { to, kind?, note? } – dopočítané backlinky ve FE / dotazem
 }
 ```
 - Čitelné prefixy + nanoid: modelům se s nimi pracuje spolehlivěji než s UUID, snadný debug.
 - Duplicitní jména se nezakazují (jen FE varování). Přejmenování = update jednoho řádku.
 - Typovaná pole nechat jen tam, kde mají sémantiku (nadřazené místo, postavy scény); zbytek přes `links.kind`.
-  Návrh grafu entit (druhy, vazby, dějové linky) je v `ARCHITECTURE_ENTITY_GRAPH.md` §3.
+  Graf entit (druhy, vazby, dějové linky) popisuje §3.4.
 
 ### 3.3 Verzování a migrace `fields`
 - Každé `kind` má `CURRENT_VERSION` a řetězec čistých funkcí `migrations[v]: (old) => new` (v → v+1).
@@ -185,6 +186,39 @@ Entity {
 - Disciplína: změna Zod schématu = `CURRENT++` + migrace **ve stejném commitu** + fixture `kind.vN.json` + test průchodu řetězcem.
   Během lokálního vývoje bez rozehrané kampaně je přípustné „smazat DB a reimportovat“.
 - **Nikdy nečíst `fields` bez průchodu Zodem.**
+
+### 3.4 Graf entit
+Návrh a důvody jsou v `ARCHITECTURE_ENTITY_GRAPH.md`, zadání jádra v `TASK_GRAPH_2_CORE.md`. Implementace
+(10. 12. 2026): `storage/graph.ts`, `storage/kinds.ts`, `PostgresProvider` (API grafu), `routes/graph.ts`, FE
+`components/graph/`.
+
+- **Druhy:** `character` (postava, fields v4), `storyline` (dějová linka, `fields.status` `active` / `closed`),
+  `location` (místo, v3), `other` (ostatní). Druh je jen štítek – všechny mají jméno, další jména (`aliases`), stav
+  (`ai_state`), poznámky hráče (`notes`), obrázek a tajemství (`fields.secret`). `fields.stateSceneId` /
+  `secretSceneId` = scéna, ze které hodnota pochází. Jméno je jedinečné v rámci druhu – duplicita vrátí `409`
+  s `existingId`.
+- **Vazby** (`links.kind`): `related` mezi libovolnými entitami grafu, nejvýš jedna na dvojici, čte se oběma směry;
+  `data` = `{ note, by: 'player' | 'ai', sceneId }`. `parent` = nadřazená linka / nadřazené místo (bez cyklů).
+  Scéna patří nejvýš do jedné linky (`storyline`) a nejvýš k jednomu místu (`location`). API scény mluví jmény,
+  `SceneMeta.storylineId` je id.
+- **Aktuální dějová linka** kampaně je v `GameSettings.preferences.currentStorylineId`. Nová scéna do ní patří
+  automaticky; uzavřená nebo smazaná linka se jako aktuální nebere.
+- **Historie:** každá změna grafu (i ruční, i linka a místo scény) je událost `graph.change` v `events` s hodnotou
+  před a po, autorem, scénou, během a modulem. Nemaže se. Vrácení je nová změna; jde vrátit změnu, celý běh
+  a „obnovit tuto verzi“ (hodnota, kterou změna zapsala). Tajemství je v grafu i v historii skryté, text vrací jen
+  `GET …/graph/entities/:id/secret` a historie s `?reveal=1`.
+- **Ochrana před návratem děje a pravidla pro AI** vynucuje jádro: změna od AI ze scény starší, než ze které pochází
+  dosavadní hodnota, se přeskočí (`skipped: 'newer'`); větu vazby od hráče AI nepřepíše (`skipped: 'player'`); AI
+  nemaže, neslučuje, neodebírá vazby ani nemění poznámky.
+- **API:** `GET /api/games/:game/graph` (snímek bez tajemství), `POST|PATCH|DELETE …/graph/entities[/:id]`,
+  `POST …/entities/:id/merge`, `PUT|DELETE …/graph/links/:a/:b`, `PUT …/graph/scenes/storyline` (hromadně),
+  `GET …/graph/changes`, `POST …/changes/:id/revert|restore`, `POST …/runs/:run/revert`. Moduly mají totéž přes
+  `storage` (`ARCHITECTURE_MODULES.md` §6.2) a hook `onSceneSummarized`.
+- **UI:** prohlížeč grafu (🧵, záložky podle druhu, linky a místa jako strom), detail entity s historií, přepínač
+  aktuální linky a 🧩 „Entita do scény“ na pásu scény, linka a nové místo v dialogu scény, hromadné přiřazení linky
+  v přehledu scén, historie kampaně (🕘). Výběr postav do scény nabízí nejdřív postavy linky scény.
+- Místa mají vedle API grafu i starší `…/locations` (název, nadřazené místo, obrázek, stav) a stejné metody
+  v `storage` modulů; FE ho už nepoužívá. Obojí pracuje nad týmiž entitami a zapisuje do historie grafu jen API grafu.
 
 ---
 
@@ -265,8 +299,8 @@ modules/<id>/               moduly zapínané per kampaň (registrace v modules/
 solo-rpg-be/src/
   ai/         provideři, AI kampaně, shrnutí, próza, korekce, prompty obrázků, historie požadavků
   moduleHost/ načtení modulů, běh generování, routy a úložiště modulů
-  routes/     games.ts, ai.ts, vault.ts
-  storage/    Postgres (Drizzle schéma, PostgresProvider, kinds.ts), AssetStore, VaultImporter, ObsidianExporter
+  routes/     games.ts, graph.ts (graf entit), ai.ts, vault.ts
+  storage/    Postgres (Drizzle schéma, PostgresProvider, kinds.ts, graph.ts), AssetStore, VaultImporter, ObsidianExporter
   vault/      StorageProvider (interface), zbytky v1: VaultManager, ObsidianVaultProvider (čtečka pro import / zapisovač exportu)
   system/     nativní dialogy Windows
 solo-rpg-fe/src/            pages/StoryEditor.tsx (editor kampaně), components/, moduleHost/ (sloty, okna), utils/api.ts
@@ -300,17 +334,20 @@ solo-rpg-fe/src/            pages/StoryEditor.tsx (editor kampaně), components/
 - **Úklid před grafem entit** (`docs/TASK_GRAPH_1_CLEANUP.md`, 9. 12. 2026): pryč modul „Experimentální AI vypravěč“,
   vestavěný AI vypravěč, více vypravěčů v kampani, nitě, frakce, questy a lore; místo zjednodušené na název, nadřazené
   místo, obrázek a stav.
+- **Graf entit v jádru** (`docs/TASK_GRAPH_2_CORE.md`, 10. 12. 2026): druhy postava, dějová linka, místo, ostatní;
+  stav, další jména, tajemství, vazby s větami; linka u scény a aktuální linka kampaně; historie změn s vrácením
+  a ochranou před návratem děje; API grafu pro hráče i moduly; prohlížeč a detail entity v UI (§3.4).
 
 ### Zrušeno
 - Director a automatický kontext kampaně (modul „Experimentální AI vypravěč“ smazán 9. 12. 2026).
 - Vestavěný AI vypravěč hraných scén a smyčka návrh → přijetí (nahrazeno modulem „Tah vypravěče“).
 - Více vypravěčů v kampani; nitě, frakce, questy a lore (nahradí je graf entit).
 - Extrakce stavu → `Patch` → diff UI, resolver jmen z výstupu AI, důvod odmítnutí jako constraint entity.
-  Sloupec `entities.aliases` zůstává ve schématu nevyužitý; `entities.ai_state` dnes nese stav místa.
+  Sloupce `entities.aliases` a `entities.ai_state` dnes nesou další jména a stav entit grafu (§3.4).
 
 ### Plán
-1. **Graf entit a kontext z dějových linek** (`docs/ARCHITECTURE_ENTITY_GRAPH.md` §9) – úklid (krok 1) hotový, dál
-   `docs/TASK_GRAPH_2_CORE.md` a `docs/TASK_GRAPH_3_MODULES.md`.
+1. **Graf entit a kontext z dějových linek** (`docs/ARCHITECTURE_ENTITY_GRAPH.md` §9) – úklid (krok 1) a graf v jádru
+   (krok 2) hotové, dál moduly `graph-update` a `context-graph` (`docs/TASK_GRAPH_3_MODULES.md`).
 2. **Jednotlivé moduly** podle potřeby (D&D 5.5 – `docs/TASK_MODULE_DND.md`, generátor místností dungeonu, narativní
    generátor scén, Mythic GME 2e…); každý nový rozšiřující bod se nejdřív doplní do kontraktu (`ARCHITECTURE_MODULES.md` §8.6).
 3. **Přechod API a FE na ID + úklid v1** – samostatný krok až po modulech (odstraní technický dluh z §5; rozhodnuto

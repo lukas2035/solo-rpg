@@ -15,7 +15,8 @@ Správce sólového hraní RPG (kampaně, scény, postavy, AI vypravěč), běž
    scény).
 4. `docs/ARCHITECTURE_ENTITY_GRAPH.md` – graf entit, dějové linky a kontext z nich (odsouhlasený návrh).
    **Aktuální zadání**, v tomto pořadí: `docs/TASK_GRAPH_1_CLEANUP.md` → `docs/TASK_GRAPH_2_CORE.md` →
-   `docs/TASK_GRAPH_3_MODULES.md`. Úklid (zadání 1) je hotový (9. 12. 2026); starší dokumenty můžou ještě zmiňovat
+   `docs/TASK_GRAPH_3_MODULES.md`. Úklid (zadání 1) je hotový (9. 12. 2026), graf v jádru (zadání 2) také
+   (10. 12. 2026), na řadě je zadání 3; starší dokumenty můžou ještě zmiňovat
    zrušené věci (vestavěný AI vypravěč, nitě, frakce, questy, lore) – při rozporu platí zadání.
    Starší zadání: `docs/TASK_AI_GENERATION_PHASE1.md` (AI generování), `docs/TASK_MODULES_PHASE1.md` (framework
    modulů), `docs/TASK_MODULE_DND.md` (modul D&D 5.5).

@@ -415,7 +415,7 @@ export interface ModuleServerContext {
   Parametr `:game` je dostupný v `request.params`.
 
 ### 6.3 Hooky
-Serverové hooky modulu jsou dnes jen `lifecycle` (§6.1, §4.3). Hooky vestavěného AI vypravěče (`NarratorHooks`:
+Serverové hooky modulu jsou `lifecycle` (§6.1, §4.3) a `onSceneSummarized` (pro moduly nad grafem entit). Hooky vestavěného AI vypravěče (`NarratorHooks`:
 `beforeGenerate`, `onSuggestionAccepted`, …) byly odstraněny spolu s vypravěčem a modulem `experimental-narrator`
 (úklid, `docs/TASK_GRAPH_1_CLEANUP.md`). Další hooky se přidávají obecně postupem z §8.6 a zapisují se sem.
 
@@ -580,7 +580,7 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
 | `scene.proseBlockBadges` | `ProseEditor` – u každého textového bloku prózy s id a textem (§8.4 Id bloků prózy), v pravém okraji stránky u začátku bloku, mimo editovatelný text; vidět pořád | `{ sceneId, blockId }` | malá trvalá značka stavu bloku (▶️ namluveno u `entry-voice`) – drobná, okraj stránky je úzký |
 | `scene.form` | `SceneModal` – formulář scény | `{ sceneId \| null }` + `form` | pole modulu u scény (dnes ho žádný modul nepoužívá) |
 | `entity.form` | formuláře entit – `CharacterModal` otevřený z editoru (ne rychlé založení postavy z výběru) a detail entity grafu `GraphEntityModal` (`kind`: `character`, `storyline`, `location`, `other`; postava tak může mít sekci modulu na obou místech) | `{ kind, entityId \| null }` + `form` | rozšíření parametrů entity (D&D: úroveň, XP) |
-| `sidePanel.tab` *(zatím nevloženo)* | `SidePanel` – vedle záložky Místa | – | vlastní záložka modulu |
+| `sidePanel.tab` *(zatím nevloženo)* | `SidePanel` – vedle záložek prohlížeče grafu | – | vlastní záložka modulu |
 
 - Tlačítka: SDK dodá `ToolbarButton` (ikona, title, aktivní stav, tečka „něco čeká“) ve stylu stávajících tlačítek, aby
   moduly vypadaly jako aplikace. Styl = Tailwind + CSS proměnné aplikace (`var(--accent)`). Pro horní řádek u psaní

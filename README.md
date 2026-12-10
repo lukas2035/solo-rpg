@@ -170,13 +170,25 @@ Pořadí scén určuje frontmatter `order` (= prefix `001 - ` v názvu souboru).
 novou scénu vložit před libovolnou stávající nebo existující scénu přesunout; následující scény se automaticky přečíslují
 (přepíší se jejich soubory, `id` zůstává). Po smazání scény se mezera v číslování také zaplní.
 
-### Místa (locations)
+### Graf entit a dějové linky
 
-Místo je fyzické místo ve světě (město, čtvrť, budova…); scéna se k němu může vázat. Postranní panel má jedinou
-záložku 📍 Místa: strom podle nadřazeného místa, hledání podle názvu. Místo má jen název, nadřazené místo, obrázek
-a **stav** – víceřádkový text o tom, jak to tam teď vypadá; čtou ho generátory modulů (Tah vypravěče, Začátek scény,
-Náhodná tabulka). Typ, stav ze seznamu, popis a tajemství místa byly v úklidu 9. 12. 2026 zrušeny (popis se převedl do
-stavu, tajemství do poznámek entity). Dějové nitě, frakce, questy a lore byly odstraněny úplně.
+Kampaň vede **graf entit** čtyř druhů: postava, **dějová linka**, místo a ostatní (firma, klan, předmět…). Každá
+entita má jméno, další jména, **stav** (jak na tom teď je – čte ho AI), poznámky hráče, obrázek a **tajemství**
+(co ví jen vypravěč, skryté za „Odkrýt“). Entity spojují **vazby s větou** („zadal Markovi práci“); linka a místo
+mohou mít nadřazenou linku / místo. Scéna patří nejvýš do jedné linky a k jednomu místu. Návrh:
+`docs/ARCHITECTURE_ENTITY_GRAPH.md`, popis jádra: `docs/ARCHITECTURE_V2.md` §3.4.
+
+- **Prohlížeč grafu** (🧵 v liště postav): záložky Dějové linky / Postavy / Místa / Ostatní, hledání i podle dalších
+  jmen, linky a místa jako strom. Detail entity: pole, vazby, dílčí linky / podřízená místa, scény, Smazat, Sloučit
+  s…, záložka **Historie** (Vrátit, Obnovit tuto verzi). 🕘 otevře historii změn celé kampaně.
+- **Aktuální dějová linka** (přepínač 🧵 na pásu scény): nová scéna do ní patří automaticky. Linku jde uzavřít.
+- **🧩 Entita do scény:** založí postavu, místo nebo ostatní (nebo připojí existující) rovnou k lince scény s větou.
+- **Dialog scény:** výběr linky a „＋ Nové místo…“; výběr postav nabízí nejdřív postavy linky scény.
+- **Přehled shrnutí scén:** u scény její linka, filtr „jen bez linky“, zaškrtávání (Shift = úsek) a „Přiřadit linku“.
+
+Každá změna grafu (i ruční) se zapisuje do historie a jde vrátit. Graf sám nic nevynucuje – kampaň bez entit se hraje
+jako dřív. Dějové nitě, frakce, questy a lore byly v úklidu 9. 12. 2026 odstraněny; místo z nich má název, nadřazené
+místo, obrázek, stav a nově i další jména, tajemství a vazby. Do vaultu se místa exportují takto:
 
 ```yaml
 ---
@@ -200,7 +212,13 @@ GET/PATCH/DEL /api/games/:game
 PUT           /api/games/:game/setup
 POST/PUT/DEL  /api/games/:game/characters[/:id]
 PUT           /api/games/:game/narrator          ({ description?, image? } – jediný vypravěč kampaně; jméno = narratorName v nastavení)
-GET/POST/PUT/DEL /api/games/:game/locations[/:id] ({ title, parentLocation?, image?, state? } – state = stav místa, čte ho AI)
+GET/POST/PUT/DEL /api/games/:game/locations[/:id] ({ title, parentLocation?, image?, state? } – starší API míst; UI používá API grafu)
+GET           /api/games/:game/graph             (snímek grafu: entity bez textu tajemství, vazby)
+POST/PATCH/DEL /api/games/:game/graph/entities[/:id] (+ GET …/:id/secret, POST …/:id/merge { removeId }; duplicitní jméno → 409 + existingId)
+PUT/DEL       /api/games/:game/graph/links/:a/:b ({ note } – vazba s větou)
+PUT           /api/games/:game/graph/scenes/storyline ({ sceneIds, storylineId | null } – hromadné přiřazení linky)
+GET           /api/games/:game/graph/changes     (historie; ?entityId&sceneId&runId&beforeId&limit&reveal=1)
+POST          /api/games/:game/graph/changes/:id/revert | …/restore { side } | …/graph/runs/:run/revert
 GET/POST/PUT/DEL /api/games/:game/notes[/:id]    (poznámkové listy; obsah GET/PUT …/notes/:id/doc)
 GET/POST/PUT/DEL /api/games/:game/sessions[/:id] ({ startedAt, durationSeconds, fun (0–10 po 0,5), description? }) – herní sezení
 POST          /api/games/:game/assets            (multipart: kind portrait|narrator|location|background|scene|illustration|texture, ownerName?, file)
@@ -224,6 +242,6 @@ GET           /vault/<Hra>/<cesta>                (statické soubory z aktuáln�
 
 ## Další kroky (plán)
 
-- Graf entit a dějové linky, kontext pro generátory z grafu – [`docs/ARCHITECTURE_ENTITY_GRAPH.md`](docs/ARCHITECTURE_ENTITY_GRAPH.md),
-  zadání `docs/TASK_GRAPH_2_CORE.md` a `docs/TASK_GRAPH_3_MODULES.md`
+- Moduly nad grafem entit: aktualizace grafu pomocí AI a kontext pro generátory z dějových linek –
+  [`docs/ARCHITECTURE_ENTITY_GRAPH.md`](docs/ARCHITECTURE_ENTITY_GRAPH.md), zadání `docs/TASK_GRAPH_3_MODULES.md`
 - Cloudový `StorageProvider` (databáze/S3) a účty uživatelů

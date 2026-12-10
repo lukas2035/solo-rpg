@@ -1,6 +1,8 @@
 # Solo RPG – Graf entit a kontext z dějových linek
 
-> **Stav: odsouhlasený návrh** (9. 12. 2026, z rozhovoru s Lukášem). Nic z toho není implementováno.
+> **Stav: odsouhlasený návrh** (9. 12. 2026, z rozhovoru s Lukášem). **Jádro je implementované** (10. 12. 2026:
+> §3, §7 bez vizuálního prohlížeče; upřesnění z implementace v §9.0). Moduly `graph-update` a `context-graph`
+> (§5, §6) a vizuální prohlížeč (§7.1) zatím ne.
 > Navazuje na `ARCHITECTURE_V2.md` (datový model) a `ARCHITECTURE_AI_GENERATION.md` (sestavovač kontextu, §5).
 > Co je označeno „Rozhodl Lukáš“, je dané; zbylé otevřené body jsou v §10.
 >
@@ -77,10 +79,10 @@ Společné všem druhům, žádná pole podle druhu navíc:
 | Údaj | Kde | Kdo píše |
 |---|---|---|
 | jméno | `entities.name` | AI při založení, hráč |
-| další jména (přezdívky, „hlídač“, „ten z kanceláře“) | `entities.aliases` (existuje, nevyužito) | AI, hráč |
-| stav | `entities.ai_state` (existuje, nevyužito; v API `state`) | AI, hráč |
+| další jména (přezdívky, „hlídač“, „ten z kanceláře“) | `entities.aliases` | AI, hráč |
+| stav | `entities.ai_state` (v API `state`) | AI, hráč |
 | poznámky hráče | `entities.notes` | jen hráč |
-| tajemství | návrh: `fields.secret` u všech čtyř druhů (zvýšení verze `fields`) | AI; hráč po odkrytí |
+| tajemství | `fields.secret` u všech čtyř druhů (postava v4, místo v3) | AI; hráč po odkrytí |
 | obrázek | stávající sloupce obrázku entity | hráč |
 
 Stav je záměrně krátký (návrh: do ~80 slov). Při aktualizaci ho AI **přepisuje celý**, nepřipisuje na konec – tím se
@@ -113,7 +115,7 @@ tímto návrhem **padá**. Technicky zůstávají uložené jako dosud (druh `no
 
 ### 3.3 Vazby
 Tabulka `links (from_id, to_id, kind, position, data jsonb)` už existuje (ověřeno v `storage/schema.ts`; sloupec
-`note` nemá). Věta vazby a její autor se ukládají do `data`: `{ note, by: 'player' | 'ai' }`. Sloupec „`note`“
+`note` nemá). Věta vazby, její autor a scéna původu se ukládají do `data`: `{ note, by: 'player' | 'ai', sceneId }`. Sloupec „`note`“
 v tabulce níže znamená `data.note`.
 
 Jména entit jsou v kampani **jedinečná v rámci druhu** (unikátní index `(game_id, kind, lower(name))`). Druhý
@@ -121,7 +123,7 @@ Jména entit jsou v kampani **jedinečná v rámci druhu** (unikátní index `(g
 
 | `links.kind` | Odkud → kam | `note` |
 |---|---|---|
-| `related` | libovolná entita grafu → libovolná jiná | věta o vztahu, vždy vyplněná |
+| `related` | libovolná entita grafu → libovolná jiná | věta o vztahu (od hráče smí zůstat prázdná – doplní ji AI) |
 | `parent` | linka → nadřazená linka; místo → nadřazené místo (nejvýš jedna) | – |
 | `storyline` | scéna → linka (**nejvýš jedna**) | – |
 | `location`, `characters`, `aiCharacters`, `notes` | scéna → … (stávající) | – |
@@ -472,11 +474,35 @@ vůbec.
 
 1. ~~**Úklid** (§4): odstranění `experimental-narrator`, vestavěného vypravěče a starých entit. Před tím záloha.~~
    **Hotovo 9. 12. 2026.**
-2. **Graf v jádru** (§3, §7): druhy, stav, vazby, linka u scény, prohlížeč, záznam změn.
+2. ~~**Graf v jádru** (§3, §7): druhy, stav, vazby, linka u scény, prohlížeč, záznam změn.~~
+   **Hotovo 10. 12. 2026** (`TASK_GRAPH_2_CORE.md`), upřesnění v §9.0.
 3. **Modul `graph-update`** (§6) – aby se graf začal plnit při hraní.
 4. **Modul `context-graph`** (§5) + náhled kontextu před generováním (`context-preview`, už ve výhledu).
 5. **Vizuální prohlížeč grafu** (§7.1).
 6. **Ladění podle hraní:** práh pro hodně propojené uzly, délka stavu, kdy pouštět aktualizaci.
+
+### 9.0 Upřesnění z implementace jádra (krok 2)
+Co se při implementaci rozhodlo podrobněji nebo jinak, než říká návrh (platí kód a `ARCHITECTURE_V2.md` §3.4):
+
+- **Původ hodnoty:** `fields.stateSceneId` a `fields.secretSceneId` (a `data.sceneId` u vazby) drží scénu, ze které
+  stav, tajemství nebo věta pochází – podle nich jádro vynucuje ochranu před návratem děje (§6.5c). Přeskočená změna
+  se zapíše s důvodem `newer` (hodnota je z pozdější scény) nebo `player` (větu vazby napsal hráč).
+- **Historie zahrnuje i scénu:** přiřazení linky a místa scéně jsou změny `scene.storyline` / `scene.location`,
+  vratné jako ostatní. Ruční úpravy nemají `runId`, v historii kampaně je tedy pohromadě jen běh AI.
+- **„Obnovit tuto verzi“** nastaví hodnotu, kterou daná změna zapsala; „Vrátit“ hodnotu před ní.
+- **Aktuální linka** je předvolba kampaně (`preferences.currentStorylineId`). Uzavření nebo smazání linky ji
+  vynuluje; nová scéna do uzavřené linky nepatří.
+- **Duplicitní jméno** v rámci druhu vrátí `409` s `existingId`; UI nabídne otevřít nebo připojit existující entitu.
+- **Postava:** jméno a portrét se dál upravují v dialogu postavy (jméno skládá jméno, příjmení a přezdívku);
+  detail v grafu na něj odkazuje. Slot modulů `entity.form` je v detailu všech čtyř druhů.
+- **Scény u entity** jsou v detailu seznam názvů (linka = scény v ní, místo = scény na něm, postava = scény s ní);
+  dlaždice a seskupení přehledu scén podle linek se nedělaly. Přehled scén má místo toho u scény její linku,
+  filtr „jen bez linky“ a hromadné přiřazení.
+- **Výběr postav** řadí postavy linky scény (a nadřazených) dopředu i u výběru z pásu postav; v dialogu výběru jde
+  řazení „linka nahoře“ vypnout.
+- **Pro moduly připraveno:** API grafu v `storage`, hook `onSceneSummarized`, `BuiltContext.secret` (běh se
+  stopou obsahující tajemství je tajný) a čistá funkce `graphNeighborhood` v `@solo-rpg/module-sdk`
+  (`ARCHITECTURE_MODULES.md` §6.2–6.3, `ARCHITECTURE_AI_GENERATION.md`).
 
 ### 9.1 Výhled – co na grafu postaví další moduly
 Není součástí tohoto návrhu; graf a kontext jsou navržené tak, aby to šlo.

@@ -96,7 +96,7 @@ export const links = pgTable(
     kind: text('kind').notNull(),
     /** Pořadí v rámci (from, kind) – seznamy postav scény apod. */
     position: integer('position').notNull().default(0),
-    /** Doplňková data hrany (zatím je žádná hrana nepoužívá) */
+    /** Doplňková data hrany – věta vazby `related` (`RelatedLinkData` v `kinds.ts`) */
     data: jsonb('data'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
