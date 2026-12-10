@@ -44,7 +44,8 @@ jen uzavře (bez AI).
 
 ## Data
 - **U scény** (`scene`, v1): kdy a s jakou linkou byla zpracována, otisk zdroje (text + shrnutí), poslední běh,
-  zahozené položky a návrhy.
+  zahozené položky a návrhy. Otisk (`v2:…`) se počítá z obsahu scény bez zobrazovaných jmen – přejmenování vypravěče
+  ani přezdívka postavy scénu nezmění; starší otisk z přepisu se jmény se při zjišťování stavu převede, pokud sedí.
 - **Kampaň** (`job`, v1): poslední chyba fronty.
 - **Záznamy běhů:** `update` (vstup `{ storylineId }`, výstup `{ changes, dropped }`) a `close`; oba tajné.
 - **Použití AI:** `update` a `update-adult` (scény 🔞); bez nastavení AI shrnutí scén.

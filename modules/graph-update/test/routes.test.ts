@@ -17,6 +17,7 @@ import { ModuleRepository } from '../../../solo-rpg-be/src/storage/ModuleReposit
 import { PostgresProvider } from '../../../solo-rpg-be/src/storage/PostgresProvider.js'
 import { DEFAULT_SETTINGS, MODULE_ID, type GraphUpdateSettings, type ScenePendingProposals, type UpdateResult, type UpdateStatus } from '../shared/index.js'
 import graphUpdate, { graphUpdateService } from '../server/index.js'
+import { legacySceneSourceHash } from '../server/messages.js'
 
 const log = { warn() {}, info() {}, error() {}, debug() {}, trace() {}, fatal() {}, child: () => log } as unknown as FastifyBaseLogger
 const DATABASE_URL = loadConfig().databaseUrl
@@ -39,6 +40,7 @@ let tmp: string
 let storage: PostgresProvider
 let generation: GenerationRepository
 let host: ModuleHost
+let repo: ModuleRepository
 let app: FastifyInstance
 let G: string
 let counter = 0
@@ -94,9 +96,10 @@ beforeAll(async () => {
   tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'solo-rpg-graph-update-'))
   storage = new PostgresProvider(database.db, new FsAssetStore(path.join(tmp, 'assets')))
   generation = new GenerationRepository(database.db, name => storage.getGameRow(name))
+  repo = new ModuleRepository(database.db, name => storage.getGameRow(name))
   host = new ModuleHost([graphUpdate], {
     storage,
-    repo: new ModuleRepository(database.db, name => storage.getGameRow(name)),
+    repo,
     generation,
     config,
     log,
@@ -393,6 +396,37 @@ describe('kdy běží', () => {
     const created = (await storage.listGraphChanges(G, { limit: 50 })).filter(c => c.op === 'entity.create' && c.by === 'ai').reverse()
     expect(created.map(c => c.sceneId)).toEqual([scene.id, free.id])
     expect((await status()).unprocessed).toEqual([])
+  })
+
+  it('přejmenování vypravěče ani přezdívka postavy scénu nezmění, změna textu ano', async () => {
+    respond([])
+    await update(scene)
+    expect((await status()).unprocessed).toEqual([])
+    const setup = (await storage.getGame(G))!.setup
+    await storage.saveSetup(G, { backgroundImage: setup.backgroundImage, narratorName: 'Storyteller', rules: setup.rules, proseFonts: setup.proseFonts, preferences: setup.preferences })
+    const marekCharacter = setup.characters.find(c => c.name === 'Marek Sýkora')!
+    await storage.updateCharacter(G, marekCharacter.id, { firstName: 'Marek', lastName: 'Sýkora', nickname: 'Márty' })
+    expect((await status()).unprocessed).toEqual([])
+    await storage.saveSceneEntries(G, scene.id, [
+      { id: `${scene.id}-1`, characterName: null, text: 'Ve skladu je tma, u vrat nikdo nestojí.', timestamp: 1 },
+    ])
+    expect((await status()).unprocessed).toEqual([scene.id])
+  })
+
+  it('starý otisk z přepisu, který sedí, se převede na nový; nesedící scénu ohlásí', async () => {
+    respond([])
+    await update(scene)
+    const gameId = await repo.gameId(G)
+    const row = (await repo.getData(gameId, MODULE_ID, 'scene', scene.id))!
+    const transcript = '**Vypravěč**: Ve skladu je tma, u vrat stojí hlídač.\n\n**Marek**: Dobrý večer, hledám Adélu.'
+    const legacy = { ...(row.data as object), sourceHash: legacySceneSourceHash(transcript, '') }
+    await repo.setData(gameId, MODULE_ID, 'scene', scene.id, legacy, row.schemaVersion)
+    expect((await status()).unprocessed).toEqual([])
+    const upgraded = (await repo.getData(gameId, MODULE_ID, 'scene', scene.id))!.data as { sourceHash: string }
+    expect(upgraded.sourceHash).toMatch(/^v2:/)
+
+    await repo.setData(gameId, MODULE_ID, 'scene', scene.id, { ...legacy, sourceHash: legacySceneSourceHash(transcript.replace('Vypravěč', 'Storyteller'), '') }, row.schemaVersion)
+    expect((await status()).unprocessed).toEqual([scene.id])
   })
 
   it('chyba AI se zapíše do stavu a fronta pokračuje', async () => {

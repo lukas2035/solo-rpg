@@ -40,9 +40,27 @@ export function sceneTextFromProse(doc: ProseDoc | null): SceneText | null {
   return { text: (paragraph >= 0 ? tail.slice(paragraph) : tail).trim(), omitted: true }
 }
 
-/** Otisk textu a shrnutí scény – podle něj modul pozná, že se scéna od zpracování změnila */
-export function sceneSourceHash(fullText: string, summary: string): string {
+/** Starý otisk (bez prefixu): z přepisu scény se jmény mluvčích – mění se i přejmenováním vypravěče nebo přezdívkou postavy */
+export function legacySceneSourceHash(fullText: string, summary: string): string {
   return createHash('sha256').update(fullText).update('\u0000').update(summary.trim()).digest('hex').slice(0, 32)
+}
+
+const HASH_PREFIX = 'v2:'
+
+/**
+ * Otisk obsahu a shrnutí scény – podle něj modul pozná, že se scéna od zpracování změnila. Nezávisí na jménech, pod
+ * kterými se mluvčí v přepisu zobrazují (vypravěč, přezdívky postav): `content` je obsah scény bez nich
+ * (`sceneContentFromEntries`, u prózy její markdown).
+ */
+export function sceneSourceHash(content: string, summary: string): string {
+  return HASH_PREFIX + createHash('sha256').update(content).update('\u0000').update(summary.trim()).digest('hex').slice(0, 32)
+}
+
+export const isLegacySceneHash = (hash: string) => !hash.startsWith(HASH_PREFIX)
+
+/** Obsah hrané scény pro otisk: mluvčí tak, jak je uložený v replice (vypravěč = null), a text */
+export function sceneContentFromEntries(entries: StoryEntry[]): string {
+  return JSON.stringify(storyEntries(entries).map(e => [e.characterName, e.markdown === true, e.text]))
 }
 
 /** Entity grafu, kterých se scéna týká */
