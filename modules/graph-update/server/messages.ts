@@ -199,7 +199,7 @@ export function changeLabel(raw: unknown): string {
 }
 
 /** Najde v textu JSON objekt odpovědi (blok ```json, jinak od první `{` po poslední `}`) */
-function extractJson(content: string): unknown {
+export function extractJson(content: string): unknown {
   const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(content)
   const candidates = [fenced?.[1], content.slice(content.indexOf('{'), content.lastIndexOf('}') + 1)]
   for (const candidate of candidates) {

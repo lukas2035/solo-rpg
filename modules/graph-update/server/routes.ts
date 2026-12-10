@@ -1,11 +1,12 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { AcceptProposalSchema, type UpdateResult, type UpdateStatus } from '../shared/index.js'
+import { AcceptProposalSchema, type CloseResult, type UpdateResult, type UpdateStatus } from '../shared/index.js'
 import type { GraphUpdateService } from './service.js'
 
 const GameParams = z.object({ game: z.string().min(1) })
 const SceneParams = GameParams.extend({ scene: z.string().min(1) })
 const ProposalParams = SceneParams.extend({ proposal: z.string().min(1) })
+const StorylineParams = GameParams.extend({ storyline: z.string().min(1) })
 
 /** Routy modulu; prefix `/api/games/:game/modules/graph-update` doplní host */
 export function registerRoutes(app: FastifyInstance, service: GraphUpdateService): void {
@@ -41,5 +42,11 @@ export function registerRoutes(app: FastifyInstance, service: GraphUpdateService
   app.post('/scenes/:scene/proposals/:proposal/reject', async (request): Promise<UpdateResult> => {
     const { game, scene, proposal } = ProposalParams.parse(request.params)
     return service.rejectProposal(game, scene, proposal)
+  })
+
+  /** Shrnout a uzavřít dějovou linku */
+  app.post('/storylines/:storyline/close', async (request): Promise<CloseResult> => {
+    const { game, storyline } = StorylineParams.parse(request.params)
+    return service.closeStoryline(game, storyline)
   })
 }

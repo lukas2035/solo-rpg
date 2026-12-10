@@ -2,7 +2,10 @@ import fs from 'node:fs/promises'
 import { AiError, NotFoundError, ValidationError, formatTranscript, storyEntries, type ModuleServerContext } from '@solo-rpg/module-sdk/server'
 import { campaignNarratorName, proseDocToMarkdown, type GameDetail, type GraphOrigin, type SceneMeta } from '@solo-rpg/shared'
 import {
+  CLOSE_GENERATOR_ID,
   GENERATOR_ID,
+  type CloseOutput,
+  type CloseResult,
   type AcceptProposal,
   type GraphUpdateSettings,
   type JobData,
@@ -14,6 +17,7 @@ import {
   type UpdateStatus,
 } from '../shared/index.js'
 import { applyChanges } from './apply.js'
+import { buildCloseMessages, parseCloseResponse } from './close.js'
 import { MAX_TOKENS, buildUpdateMessages, fillPrompt, parseUpdateResponse, sceneSourceHash, sceneTextFromEntries, sceneTextFromProse, type SceneText } from './messages.js'
 
 async function readPrompt(file: string): Promise<string> {
@@ -220,6 +224,50 @@ export class GraphUpdateService {
       dropped: data.dropped,
       proposals: data.proposals,
     }
+  }
+
+  // ---------- uzavření linky ----------
+
+  /**
+   * Shrnout a uzavřít linku (architektura grafu §6.6): AI ze shrnutí scén linky napíše celkové shrnutí (nový stav
+   * linky) a u dílčí linky nový stav nadřazené; pak se linka uzavře. Vše jedním během – „vrátit běh“ linku znovu
+   * otevře. Běh je vázaný na poslední scénu linky; linka bez scén se jen uzavře.
+   */
+  async closeStoryline(game: string, storylineId: string): Promise<CloseResult> {
+    const detail = await this.ctx.storage.getGame(game)
+    if (!detail) throw new NotFoundError(`Hra „${game}“ neexistuje.`)
+    const graph = await this.ctx.storage.getGraph(game)
+    const storyline = graph.entities.find(e => e.id === storylineId && e.kind === 'storyline')
+    if (!storyline) throw new NotFoundError('Dějová linka neexistuje.')
+    if (storyline.status === 'closed') throw new ValidationError('Linka už je uzavřená.')
+    const scenes = detail.scenes.filter(s => s.storylineId === storylineId).sort((a, b) => a.order - b.order)
+    const last = scenes[scenes.length - 1]
+    if (!last) {
+      const result = await this.ctx.storage.updateGraphEntity(game, storylineId, { status: 'closed' }, { by: 'player', moduleId: this.ctx.moduleId })
+      return { runId: null, applied: result.applied, skipped: result.skipped }
+    }
+
+    const settings = await this.ctx.settings<GraphUpdateSettings>(game)
+    const ids = [storyline.id, ...(storyline.parentId ? [storyline.parentId] : [])]
+    const secrets = await this.ctx.storage.getGraphSecrets(game, graph.entities.filter(e => ids.includes(e.id) && e.hasSecret).map(e => e.id))
+    const prompt = fillPrompt(await readPrompt('close.md'), { storylineStateWords: settings.storylineStateWords })
+    const { runId, output } = await this.ctx.generation.run<CloseOutput>({
+      game,
+      sceneId: last.id,
+      generatorId: CLOSE_GENERATOR_ID,
+      input: { storylineId },
+      secret: true,
+      buildMessages: material => buildCloseMessages(material, { prompt, graph, secrets, storyline, scenes }),
+      parse: result => parseCloseResponse(result.content),
+      options: { context: false, memory: true, maxTokens: MAX_TOKENS },
+    })
+
+    const origin: GraphOrigin = { by: 'ai', sceneId: last.id, runId, moduleId: this.ctx.moduleId }
+    await this.ctx.storage.updateGraphEntity(game, storylineId, { state: output.summary, ...(output.secret ? { secret: output.secret } : {}) }, origin)
+    if (storyline.parentId && output.parentState) await this.ctx.storage.updateGraphEntity(game, storyline.parentId, { state: output.parentState }, origin)
+    await this.ctx.storage.updateGraphEntity(game, storylineId, { status: 'closed' }, origin)
+    const changes = await this.ctx.storage.listGraphChanges(game, { runId, limit: 500 })
+    return { runId, applied: changes.filter(c => !c.skipped), skipped: changes.filter(c => c.skipped) }
   }
 
   // ---------- návrhy ----------

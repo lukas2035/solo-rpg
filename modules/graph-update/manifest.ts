@@ -1,5 +1,5 @@
 import { defineManifest } from '@solo-rpg/module-sdk'
-import { DEFAULT_SETTINGS, GENERATOR_ID, GraphUpdateSettingsSchema, JobDataSchema, MODULE_ID, SceneUpdateDataSchema, type GraphUpdateSettings } from './shared/index.js'
+import { CLOSE_GENERATOR_ID, DEFAULT_SETTINGS, GENERATOR_ID, GraphUpdateSettingsSchema, JobDataSchema, MODULE_ID, SceneUpdateDataSchema, type GraphUpdateSettings } from './shared/index.js'
 
 export const manifest = defineManifest<GraphUpdateSettings>({
   id: MODULE_ID,
@@ -22,6 +22,15 @@ export const manifest = defineManifest<GraphUpdateSettings>({
       label: 'Aktualizace grafu',
       icon: '🕸',
       hint: 'Zapíše do grafu kampaně, co se ve scéně stalo.',
+      sceneModes: ['play', 'prose'],
+      aiUsage: 'update',
+      aiUsageAdult: 'update-adult',
+    },
+    {
+      id: CLOSE_GENERATOR_ID,
+      label: 'Uzavření dějové linky',
+      icon: '🏁',
+      hint: 'Ze shrnutí scén linky napíše její celkové shrnutí a linku uzavře.',
       sceneModes: ['play', 'prose'],
       aiUsage: 'update',
       aiUsageAdult: 'update-adult',

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useModule, type HttpMethod } from '@solo-rpg/module-sdk/client'
-import type { AcceptProposal, GraphUpdateSettings, UpdateResult, UpdateStatus } from '../shared/index.js'
+import type { AcceptProposal, CloseResult, GraphUpdateSettings, UpdateResult, UpdateStatus } from '../shared/index.js'
 
 const scenePath = (sceneId: string) => `/scenes/${encodeURIComponent(sceneId)}`
 
@@ -18,6 +18,7 @@ export function useUpdateApi() {
       result: (sceneId: string) => request<UpdateResult>('GET', `${scenePath(sceneId)}/result`),
       accept: (sceneId: string, id: string, edit: AcceptProposal) =>
         request<UpdateResult>('POST', `${scenePath(sceneId)}/proposals/${encodeURIComponent(id)}/accept`, edit),
+      close: (storylineId: string) => request<CloseResult>('POST', `/storylines/${encodeURIComponent(storylineId)}/close`),
       reject: (sceneId: string, id: string) => request<UpdateResult>('POST', `${scenePath(sceneId)}/proposals/${encodeURIComponent(id)}/reject`),
     }
   }, [])

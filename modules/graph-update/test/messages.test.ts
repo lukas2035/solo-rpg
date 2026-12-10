@@ -158,3 +158,27 @@ describe('pomocné funkce', () => {
     expect(sceneSourceHash('text', 'jiné')).not.toBe(a)
   })
 })
+
+describe('uzavření linky', () => {
+  it('zprávy: linka, nadřazená, uzavřené a rozehrané dílčí linky, shrnutí scén', async () => {
+    const { buildCloseMessages, parseCloseResponse } = await import('../server/close.js')
+    const graph: GraphSnapshot = {
+      entities: [
+        ...GRAPH.entities,
+        entity('stl_hala', 'storyline', 'Hala', { parentId: 'stl_sklad', status: 'closed', state: 'V hale našel bednu.' }),
+        entity('stl_kancl', 'storyline', 'Kancelář', { parentId: 'stl_sklad', state: 'Ještě nevyřešeno.' }),
+      ],
+      links: [],
+    }
+    const scenes = [scene('s1', 1, { storylineId: 'stl_sklad', summary: 'Příjezd.' }), scene('s2', 2, { storylineId: 'stl_sklad' })]
+    const storyline = graph.entities.find(e => e.id === 'stl_sklad')!
+    const messages = buildCloseMessages(material(scenes[1], scenes), { prompt: 'POKYNY', graph, secrets: { stl_sklad: 'Sklad patří upírům.' }, storyline, scenes })
+    expect(messages).toMatchSnapshot()
+    const user = messages[1].content
+    expect(user).toContain('## Nadřazená linka: Práce od Vectra Logistics')
+    expect(user).toContain('### Hala\nV hale našel bednu.')
+    expect(user).toContain('### 2. Scéna 2\n(scéna nemá shrnutí)')
+    expect(parseCloseResponse('```json\n{"summary": "Konec.", "secret": ""}\n```')).toEqual({ summary: 'Konec.' })
+    expect(() => parseCloseResponse('{"summary": ""}')).toThrow(/summary/)
+  })
+})

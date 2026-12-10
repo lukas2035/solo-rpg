@@ -4,6 +4,8 @@ import type { GraphChange } from '@solo-rpg/shared'
 
 export const MODULE_ID = 'graph-update'
 export const GENERATOR_ID = 'update'
+/** Generátor „Shrnout a uzavřít linku“ */
+export const CLOSE_GENERATOR_ID = 'close'
 
 // ---------- nastavení ----------
 
@@ -168,3 +170,19 @@ export const AcceptProposalSchema = z.object({
   state: z.string().trim().max(20000).optional(),
 })
 export type AcceptProposal = z.infer<typeof AcceptProposalSchema>
+
+/** Odpověď AI při uzavření linky */
+export const CloseOutputSchema = z.object({
+  summary: z.string().trim().min(1),
+  secret: z.string().trim().min(1).optional().catch(undefined),
+  parentState: z.string().trim().min(1).optional().catch(undefined),
+})
+export type CloseOutput = z.infer<typeof CloseOutputSchema>
+
+/** POST /storylines/:id/close */
+export interface CloseResult {
+  /** Běh AI (null = linka bez scén se jen uzavřela) */
+  runId: string | null
+  applied: GraphChange[]
+  skipped: GraphChange[]
+}

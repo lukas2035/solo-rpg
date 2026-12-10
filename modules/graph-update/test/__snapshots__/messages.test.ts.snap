@@ -69,3 +69,48 @@ Porovnej scénu s grafem a vrať JSON se změnami podle pokynů. Když není co 
   },
 ]
 `;
+
+exports[`uzavření linky > zprávy: linka, nadřazená, uzavřené a rozehrané dílčí linky, shrnutí scén 1`] = `
+[
+  {
+    "content": "POKYNY",
+    "role": "system",
+  },
+  {
+    "content": "## Zadání kampaně
+Noir v Praze.
+
+## Co ví jen vypravěč
+Hlídač je ghúl.
+
+## Uzavíraná linka: První návštěva skladu
+Stav:
+  Marek jede do skladu.
+Tajemství:
+  Sklad patří upírům.
+
+## Nadřazená linka: Práce od Vectra Logistics
+Stav:
+  Marek dostal zakázku.
+
+## Uzavřené dílčí linky (celková shrnutí)
+### Hala
+V hale našel bednu.
+
+## Dílčí linky, které zůstaly rozehrané
+### Kancelář
+Ještě nevyřešeno.
+
+## Scény linky v pořadí děje
+### 1. Scéna 1
+Příjezd.
+
+### 2. Scéna 2
+(scéna nemá shrnutí)
+
+## Úkol
+Napiš celkové shrnutí linky a nový stav nadřazené linky a vrať JSON podle pokynů.",
+    "role": "user",
+  },
+]
+`;

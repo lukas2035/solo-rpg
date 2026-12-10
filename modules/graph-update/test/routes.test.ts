@@ -367,3 +367,50 @@ describe('kdy běží', () => {
     expect(s.unprocessed).toContain(scene.id)
   })
 })
+
+describe('uzavření linky', () => {
+  const close = (id: string) => app.inject({ method: 'POST', url: `${base()}/storylines/${id}/close` })
+
+  it('AI napíše shrnutí linky a stav nadřazené, linka se uzavře; vše jedním během, který jde vrátit', async () => {
+    const parent = (await storage.createGraphEntity(G, { kind: 'storyline', name: 'Práce pro Vectru', state: 'Marek pracuje pro firmu.' }, PLAYER)).entityId!
+    await storage.updateGraphEntity(G, stl, { parentId: parent }, PLAYER)
+    await storage.updateScene(G, scene.id, { title: scene.title, summary: 'Marek ve skladu potkal hlídače.' })
+    const fetch = mockAi('```json\n{ "summary": "Marek prošel sklady a našel stopu.", "parentState": "Marek našel ve skladu stopu." }\n```')
+    const res = await close(stl)
+    expect(res.statusCode).toBe(200)
+    const body = res.json<{ runId: string; applied: { op: string; field?: string }[] }>()
+    const prompt = JSON.parse(fetch.mock.calls[0][1]!.body as string).messages[1].content as string
+    expect(prompt).toContain('## Uzavíraná linka: Noční sklady')
+    expect(prompt).toContain('## Nadřazená linka: Práce pro Vectru')
+    expect(prompt).toContain('Marek ve skladu potkal hlídače.')
+
+    let g = await graph()
+    expect(byName(g, 'Noční sklady')).toMatchObject({ state: 'Marek prošel sklady a našel stopu.', status: 'closed' })
+    expect(byName(g, 'Práce pro Vectru')?.state).toBe('Marek našel ve skladu stopu.')
+    expect(body.applied.map(c => c.field).sort()).toEqual(['state', 'state', 'status'])
+    const run = await generation.getRun(await generation.gameId(G), body.runId)
+    expect(run).toMatchObject({ generatorId: 'close', status: 'ok', secret: true, sceneId: scene.id })
+
+    expect((await close(stl)).statusCode).toBe(400)
+    await storage.revertGraphRun(G, body.runId, PLAYER)
+    g = await graph()
+    expect(byName(g, 'Noční sklady')).toMatchObject({ state: '', status: 'active' })
+    expect(byName(g, 'Práce pro Vectru')?.state).toBe('Marek pracuje pro firmu.')
+  })
+
+  it('linka bez scén se jen uzavře, bez AI', async () => {
+    const empty = (await storage.createGraphEntity(G, { kind: 'storyline', name: 'Prázdná linka' }, PLAYER)).entityId!
+    const fetch = mockAi('{}')
+    const res = await close(empty)
+    expect(res.json()).toMatchObject({ runId: null })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(byName(await graph(), 'Prázdná linka')?.status).toBe('closed')
+  })
+
+  it('odpověď bez shrnutí linku neuzavře', async () => {
+    mockAi('{ "parentState": "x" }')
+    const res = await close(stl)
+    expect(res.statusCode).toBeGreaterThanOrEqual(400)
+    expect(byName(await graph(), 'Noční sklady')?.status).toBe('active')
+  })
+})
