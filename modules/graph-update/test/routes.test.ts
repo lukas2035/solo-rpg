@@ -1,0 +1,356 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify'
+import type { GraphOrigin, GraphSnapshot, SceneMeta } from '@solo-rpg/shared'
+// Výjimka §3.4 pravidlo 6: testy modulu smějí sáhnout do jádra, aby ho spustily nad skutečným Postgresem
+import type { Config } from '../../../solo-rpg-be/src/config.js'
+import { loadConfig } from '../../../solo-rpg-be/src/config.js'
+import { ModuleHost } from '../../../solo-rpg-be/src/moduleHost/host.js'
+import { registerModuleRoutes } from '../../../solo-rpg-be/src/moduleHost/routes.js'
+import { sendError } from '../../../solo-rpg-be/src/routes/games.js'
+import { FsAssetStore } from '../../../solo-rpg-be/src/storage/AssetStore.js'
+import { openDatabase, type Database } from '../../../solo-rpg-be/src/storage/db.js'
+import { GenerationRepository } from '../../../solo-rpg-be/src/storage/GenerationRepository.js'
+import { ModuleRepository } from '../../../solo-rpg-be/src/storage/ModuleRepository.js'
+import { PostgresProvider } from '../../../solo-rpg-be/src/storage/PostgresProvider.js'
+import { DEFAULT_SETTINGS, MODULE_ID, type GraphUpdateSettings, type UpdateResult, type UpdateStatus } from '../shared/index.js'
+import graphUpdate, { graphUpdateService } from '../server/index.js'
+
+const log = { warn() {}, info() {}, error() {}, debug() {}, trace() {}, fatal() {}, child: () => log } as unknown as FastifyBaseLogger
+const DATABASE_URL = loadConfig().databaseUrl
+const PREFIX = 'Test aktualizace grafu '
+const PLAYER: GraphOrigin = { by: 'player' }
+
+const config = {
+  dataDir: path.join(os.tmpdir(), 'solo-rpg-graph-update-test'),
+  ai: {
+    providers: { openrouter: { apiKey: 'or-key' }, mistral: { apiKey: null }, venice: { apiKey: 'venice-key' } },
+    maxTokens: 100,
+    temperature: 0.5,
+    contextTokens: 1000,
+    generationRunsKept: 200,
+  },
+} as unknown as Config
+
+let database: Database
+let tmp: string
+let storage: PostgresProvider
+let generation: GenerationRepository
+let host: ModuleHost
+let app: FastifyInstance
+let G: string
+let counter = 0
+/** Linka, scéna v ní a id postav */
+let stl: string
+let scene: SceneMeta
+let marek: string
+let adela: string
+
+/** Stub AI: odpovědi postupně podle pořadí volání, poslední se opakuje */
+const mockAi = (...contents: string[]) => {
+  let call = 0
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    const content = contents[Math.min(call++, contents.length - 1)]
+    return new Response(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5 } }), { status: 200 })
+  })
+}
+const respond = (...responses: object[][]) => mockAi(...responses.map(changes => JSON.stringify({ changes })))
+
+const base = () => `/api/games/${encodeURIComponent(G)}/modules/${MODULE_ID}`
+const idle = () => graphUpdateService()!.idle(G)
+const status = async () => (await app.inject({ method: 'GET', url: `${base()}/status` })).json<UpdateStatus>()
+const result = async (s: SceneMeta) => (await app.inject({ method: 'GET', url: `${base()}/scenes/${s.id}/result` })).json<UpdateResult>()
+const update = async (s: SceneMeta) => {
+  const res = await app.inject({ method: 'POST', url: `${base()}/scenes/${s.id}/update` })
+  expect(res.statusCode).toBe(200)
+  await idle()
+  return result(s)
+}
+const graph = () => storage.getGraph(G)
+const byName = (g: GraphSnapshot, name: string) => g.entities.find(e => e.name === name)
+const linkBetween = (g: GraphSnapshot, a: string, b: string) => g.links.find(l => (l.fromId === a && l.toId === b) || (l.fromId === b && l.toId === a))
+const setSettings = (settings: Partial<GraphUpdateSettings>) => host.update(G, MODULE_ID, { settings: { ...DEFAULT_SETTINGS, ...settings } })
+const sceneNow = async (s: SceneMeta) => (await storage.getGame(G))!.scenes.find(x => x.id === s.id)!
+
+/** Scéna s pár replikami */
+async function playScene(title: string, storylineId: string | null): Promise<SceneMeta> {
+  const created = await storage.createScene(G, {
+    title,
+    characters: ['Marek Sýkora', 'Adéla Novotná'],
+    aiCharacters: ['Adéla Novotná'],
+    storylineId,
+  })
+  await storage.saveSceneEntries(G, created.id, [
+    { id: `${created.id}-1`, characterName: null, text: 'Ve skladu je tma, u vrat stojí hlídač.', timestamp: 1 },
+    { id: `${created.id}-2`, characterName: 'Marek Sýkora', text: 'Dobrý večer, hledám Adélu.', timestamp: 2 },
+  ])
+  return created
+}
+
+beforeAll(async () => {
+  database = await openDatabase(DATABASE_URL)
+  tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'solo-rpg-graph-update-'))
+  storage = new PostgresProvider(database.db, new FsAssetStore(path.join(tmp, 'assets')))
+  generation = new GenerationRepository(database.db, name => storage.getGameRow(name))
+  host = new ModuleHost([graphUpdate], {
+    storage,
+    repo: new ModuleRepository(database.db, name => storage.getGameRow(name)),
+    generation,
+    config,
+    log,
+  })
+  await host.setup()
+  app = Fastify({ logger: false })
+  app.setErrorHandler((error, _request, reply) => sendError(reply, error))
+  await registerModuleRoutes(app, host)
+  await app.ready()
+})
+
+beforeEach(async () => {
+  G = `${PREFIX}${Date.now()} ${++counter}`
+  await storage.createGame(G)
+  await host.update(G, MODULE_ID, { enabled: true })
+  await storage.createCharacter(G, { firstName: 'Marek', lastName: 'Sýkora', nickname: 'Marek' })
+  await storage.createCharacter(G, { firstName: 'Adéla', lastName: 'Novotná', nickname: 'Adéla' })
+  stl = (await storage.createGraphEntity(G, { kind: 'storyline', name: 'Noční sklady' }, PLAYER)).entityId!
+  scene = await playScene('Ve skladu', stl)
+  const g = await graph()
+  marek = byName(g, 'Marek Sýkora')!.id
+  adela = byName(g, 'Adéla Novotná')!.id
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+afterAll(async () => {
+  await app?.close()
+  for (const g of await storage.listGames()) if (g.name.startsWith(PREFIX)) await storage.deleteGame(g.name)
+  await database.close()
+  await fs.rm(tmp, { recursive: true, force: true })
+})
+
+describe('běh aktualizace', () => {
+  it('založí entity, připojí je k lince, nastaví stavy a místo scény; historie nese runId; běh je tajný', async () => {
+    await setSettings({ create: { character: 'auto', location: 'auto', other: 'auto' } })
+    respond([
+      { op: 'createEntity', ref: 'new1', kind: 'character', name: 'Hlídač', aliases: ['noční hlídač'], state: 'Hlídá vrata.', secret: 'Je ghúl.' },
+      { op: 'createEntity', ref: 'new2', kind: 'location', name: 'Sklady u lesa', state: 'Tmavé haly.' },
+      { op: 'link', a: stl, b: 'new1', note: 'hlídá sklady v noci' },
+      { op: 'link', a: stl, b: adela, note: 'pracuje ve skladu' },
+      { op: 'updateState', id: adela, state: 'Bojí se.' },
+      { op: 'updateStoryline', state: 'Marek je poprvé ve skladu.' },
+      { op: 'setLocation', ref: 'new2' },
+    ])
+    const res = await update(scene)
+    const g = await graph()
+    const hlidac = byName(g, 'Hlídač')!
+    expect(hlidac).toMatchObject({ kind: 'character', aliases: ['noční hlídač'], state: 'Hlídá vrata.', hasSecret: true, stateSceneId: scene.id })
+    expect(byName(g, 'Sklady u lesa')).toMatchObject({ kind: 'location', state: 'Tmavé haly.' })
+    expect(linkBetween(g, stl, hlidac.id)).toMatchObject({ note: 'hlídá sklady v noci', by: 'ai' })
+    expect(linkBetween(g, stl, adela)?.note).toBe('pracuje ve skladu')
+    expect(byName(g, 'Adéla Novotná')?.state).toBe('Bojí se.')
+    expect(byName(g, 'Noční sklady')?.state).toBe('Marek je poprvé ve skladu.')
+    expect((await sceneNow(scene)).location).toBe('Sklady u lesa')
+
+    expect(res.state).toBe('processed')
+    expect(res.dropped).toEqual([])
+    // 2× založení, 2× vazba, stav Adély, stav linky, místo scény
+    expect(res.applied.map(c => c.op).sort()).toEqual(['entity.create', 'entity.create', 'entity.update', 'entity.update', 'link.set', 'link.set', 'scene.location'])
+    expect(res.applied.every(c => c.runId === res.runId && c.by === 'ai' && c.moduleId === MODULE_ID && c.sceneId === scene.id)).toBe(true)
+    const run = await generation.getRun(await generation.gameId(G), res.runId!)
+    expect(run).toMatchObject({ secret: true, status: 'ok', generatorId: 'update' })
+  })
+
+  it('opakovatelnost: druhý běh se stejnou odpovědí nic nezdvojí', async () => {
+    const changes = [
+      { op: 'createEntity', ref: 'new1', kind: 'character', name: 'Hlídač', state: 'Hlídá vrata.' },
+      { op: 'link', a: stl, b: 'new1', note: 'hlídá sklady v noci' },
+      { op: 'addAlias', id: adela, alias: 'skladnice' },
+      { op: 'updateState', id: adela, state: 'Bojí se.' },
+    ]
+    respond(changes)
+    await update(scene)
+    const first = await graph()
+    respond(changes)
+    const second = await update(scene)
+    const g = await graph()
+    expect(g.entities).toHaveLength(first.entities.length)
+    expect(g.links).toHaveLength(first.links.length)
+    expect(byName(g, 'Adéla Novotná')?.aliases).toEqual(['skladnice'])
+    expect(second.applied).toEqual([])
+  })
+
+  it('hráčská postava se k lince nepřipojí, její stav se změní', async () => {
+    respond([
+      { op: 'link', a: stl, b: marek, note: 'vyšetřuje sklady' },
+      { op: 'updateState', id: marek, state: 'Unavený.' },
+    ])
+    const res = await update(scene)
+    const g = await graph()
+    expect(linkBetween(g, stl, marek)).toBeUndefined()
+    expect(byName(g, 'Marek Sýkora')?.state).toBe('Unavený.')
+    expect(res.dropped).toEqual([expect.objectContaining({ op: 'link', reason: 'postava hráče se k lince nepřipojuje' })])
+  })
+
+  it('scéna bez linky: entity a vazby mezi nimi vzniknou, k lince nic; po přiřazení linky ji druhý běh připojí', async () => {
+    const free = await playScene('Mimo linku', null)
+    respond([
+      { op: 'createEntity', ref: 'new1', kind: 'character', name: 'Hlídač', state: 'Hlídá vrata.' },
+      { op: 'link', a: 'new1', b: adela, note: 'kolega z noční směny' },
+      { op: 'link', a: stl, b: 'new1', note: 'hlídá sklady' },
+      { op: 'updateStoryline', state: 'Něco.' },
+    ])
+    const res = await update(free)
+    let g = await graph()
+    const hlidac = byName(g, 'Hlídač')!.id
+    expect(linkBetween(g, hlidac, adela)?.note).toBe('kolega z noční směny')
+    expect(linkBetween(g, stl, hlidac)).toBeUndefined()
+    expect(byName(g, 'Noční sklady')?.state).toBe('')
+    expect(res.dropped.map(d => d.reason)).toEqual(['scéna nepatří do žádné dějové linky', 'scéna nepatří do žádné dějové linky'])
+    expect((await status()).unprocessed).not.toContain(free.id)
+
+    await storage.setScenesStoryline(G, [free.id], stl, PLAYER)
+    expect((await status()).unprocessed).toContain(free.id)
+    respond([
+      { op: 'createEntity', ref: 'new1', kind: 'character', name: 'Hlídač', state: 'Hlídá vrata.' },
+      { op: 'link', a: stl, b: 'new1', note: 'hlídá sklady' },
+    ])
+    await update(await sceneNow(free))
+    g = await graph()
+    expect(g.entities.filter(e => e.name === 'Hlídač')).toHaveLength(1)
+    expect(linkBetween(g, stl, hlidac)?.note).toBe('hlídá sklady')
+    expect((await status()).unprocessed).not.toContain(free.id)
+  })
+
+  it('starší scéna nezmění novější stav (hlášeno jako přeskočené), nová vazba vznikne', async () => {
+    const later = await playScene('Později', stl)
+    await storage.updateGraphEntity(G, adela, { state: 'Zemřela.' }, { by: 'ai', sceneId: later.id })
+    respond([
+      { op: 'updateState', id: adela, state: 'Žije a bojí se.' },
+      { op: 'createEntity', ref: 'new1', kind: 'other', name: 'Vectra Logistics', state: 'Firma.' },
+      { op: 'link', a: adela, b: 'new1', note: 'pracuje pro ni' },
+    ])
+    const res = await update(scene)
+    const g = await graph()
+    expect(byName(g, 'Adéla Novotná')?.state).toBe('Zemřela.')
+    expect(res.skipped).toEqual([expect.objectContaining({ op: 'entity.update', field: 'state', skipped: 'newer', entityId: adela })])
+    expect(linkBetween(g, adela, byName(g, 'Vectra Logistics')!.id)?.note).toBe('pracuje pro ni')
+  })
+
+  it('místa „zeptat se“: návrh místo založení; přijetí založí i s vazbami a místem scény, odmítnutí ne', async () => {
+    respond([
+      { op: 'createEntity', ref: 'new1', kind: 'location', name: 'Vrátnice', state: 'Malá budka.' },
+      { op: 'createEntity', ref: 'new2', kind: 'location', name: 'Hala', state: 'Velká hala.', parentRef: 'new1' },
+      { op: 'link', a: stl, b: 'new1', note: 'vchod do skladu' },
+      { op: 'setLocation', ref: 'new1' },
+    ])
+    const res = await update(scene)
+    expect(byName(await graph(), 'Vrátnice')).toBeUndefined()
+    expect(res.proposals.map(p => [p.name, p.status])).toEqual([
+      ['Vrátnice', 'pending'],
+      ['Hala', 'pending'],
+    ])
+    const [vratnice, hala] = res.proposals
+    expect(vratnice).toMatchObject({ sceneLocation: true, links: [{ otherId: stl, note: 'vchod do skladu' }] })
+    expect(hala.parentProposalId).toBe(vratnice.id)
+
+    const accepted = await app.inject({ method: 'POST', url: `${base()}/scenes/${scene.id}/proposals/${vratnice.id}/accept`, payload: { name: 'Vrátnice u brány' } })
+    expect(accepted.statusCode).toBe(200)
+    const g = await graph()
+    const created = byName(g, 'Vrátnice u brány')!
+    expect(created).toMatchObject({ kind: 'location', state: 'Malá budka.' })
+    expect(linkBetween(g, stl, created.id)?.note).toBe('vchod do skladu')
+    expect((await sceneNow(scene)).location).toBe('Vrátnice u brány')
+
+    const rejected = await app.inject({ method: 'POST', url: `${base()}/scenes/${scene.id}/proposals/${hala.id}/reject` })
+    expect(rejected.json<UpdateResult>().proposals.map(p => p.status)).toEqual(['accepted', 'rejected'])
+    expect(byName(await graph(), 'Hala')).toBeUndefined()
+    const again = await app.inject({ method: 'POST', url: `${base()}/scenes/${scene.id}/proposals/${hala.id}/accept` })
+    expect(again.statusCode).toBe(400)
+  })
+
+  it('kolize jména použije existující entitu a nezmění její stav', async () => {
+    await storage.createGraphEntity(G, { kind: 'character', name: 'Hlídač', state: 'Starý stav.' }, PLAYER)
+    respond([
+      { op: 'createEntity', ref: 'new1', kind: 'character', name: 'hlídač', state: 'Nový stav.' },
+      { op: 'link', a: stl, b: 'new1', note: 'hlídá sklady' },
+    ])
+    await update(scene)
+    const g = await graph()
+    const all = g.entities.filter(e => e.name.toLowerCase() === 'hlídač')
+    expect(all).toHaveLength(1)
+    expect(all[0].state).toBe('Starý stav.')
+    expect(linkBetween(g, stl, all[0].id)?.note).toBe('hlídá sklady')
+  })
+
+  it('věta vazby od hráče zůstane', async () => {
+    await storage.setGraphLink(G, stl, adela, { note: 'hráčova věta' }, PLAYER)
+    respond([{ op: 'link', a: adela, b: stl, note: 'jiná věta' }])
+    const res = await update(scene)
+    expect(linkBetween(await graph(), stl, adela)).toMatchObject({ note: 'hráčova věta', by: 'player' })
+    expect(res.dropped).toEqual([expect.objectContaining({ reason: 'větu vazby napsal hráč' })])
+  })
+
+  it('AI nezaloží dějovou linku a nezná neexistující id', async () => {
+    respond([
+      { op: 'createEntity', ref: 'new1', kind: 'storyline', name: 'Nová linka', state: '' },
+      { op: 'updateState', id: 'chr_neexistuje', state: 'x' },
+    ])
+    const res = await update(scene)
+    expect(byName(await graph(), 'Nová linka')).toBeUndefined()
+    expect(res.dropped.map(d => d.reason)).toEqual(['dějové linky zakládá hráč', 'entita neexistuje'])
+  })
+
+  it('prázdnou scénu tlačítko odmítne', async () => {
+    const empty = await storage.createScene(G, { title: 'Prázdná', storylineId: stl })
+    const res = await app.inject({ method: 'POST', url: `${base()}/scenes/${empty.id}/update` })
+    expect(res.statusCode).toBe(400)
+    expect((await status()).unprocessed).not.toContain(empty.id)
+  })
+})
+
+describe('kdy běží', () => {
+  it('hook po shrnutí zařadí scénu; dvě shrnutí se zpracují v pořadí; bez automatiky se nezařadí', async () => {
+    const second = await playScene('Druhá', stl)
+    respond(
+      [{ op: 'createEntity', ref: 'new1', kind: 'other', name: 'První', state: '' }],
+      [{ op: 'createEntity', ref: 'new1', kind: 'other', name: 'Druhá věc', state: '' }],
+    )
+    await Promise.all([host.sceneSaved(G, scene.id, '', 'Shrnutí 1'), host.sceneSaved(G, second.id, '', 'Shrnutí 2')])
+    await idle()
+    const created = (await storage.listGraphChanges(G, { limit: 50 })).filter(c => c.op === 'entity.create' && c.by === 'ai').reverse()
+    expect(created.map(c => c.sceneId)).toEqual([scene.id, second.id])
+
+    await setSettings({ autoOnSummary: false })
+    const fetch = respond([])
+    fetch.mockClear()
+    await host.sceneSaved(G, scene.id, 'Shrnutí 1', 'Nové shrnutí')
+    await idle()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('dohnání zpracuje nezpracované scény v pořadí děje', async () => {
+    const free = await playScene('Bez linky', null)
+    const before = await status()
+    expect(before.unprocessed).toEqual([scene.id, free.id])
+    expect(before.unprocessedWithoutStoryline).toBe(1)
+    respond([{ op: 'createEntity', ref: 'a', kind: 'other', name: 'Věc A', state: '' }], [{ op: 'createEntity', ref: 'b', kind: 'other', name: 'Věc B', state: '' }])
+    const res = await app.inject({ method: 'POST', url: `${base()}/catch-up` })
+    expect(res.json<UpdateStatus>().queued.length + (res.json<UpdateStatus>().running ? 1 : 0)).toBe(2)
+    await idle()
+    const created = (await storage.listGraphChanges(G, { limit: 50 })).filter(c => c.op === 'entity.create' && c.by === 'ai').reverse()
+    expect(created.map(c => c.sceneId)).toEqual([scene.id, free.id])
+    expect((await status()).unprocessed).toEqual([])
+  })
+
+  it('chyba AI se zapíše do stavu a fronta pokračuje', async () => {
+    mockAi('tohle není JSON')
+    await update(scene)
+    const s = await status()
+    expect(s.lastError).toMatchObject({ sceneId: scene.id, sceneTitle: 'Ve skladu' })
+    expect(s.unprocessed).toContain(scene.id)
+  })
+})

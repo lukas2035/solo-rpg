@@ -1,0 +1,271 @@
+import fs from 'node:fs/promises'
+import { AiError, NotFoundError, ValidationError, formatTranscript, storyEntries, type ModuleServerContext } from '@solo-rpg/module-sdk/server'
+import { campaignNarratorName, proseDocToMarkdown, type GameDetail, type GraphOrigin, type SceneMeta } from '@solo-rpg/shared'
+import {
+  GENERATOR_ID,
+  type AcceptProposal,
+  type GraphUpdateSettings,
+  type JobData,
+  type Proposal,
+  type SceneUpdateData,
+  type SceneUpdateState,
+  type UpdateOutput,
+  type UpdateResult,
+  type UpdateStatus,
+} from '../shared/index.js'
+import { applyChanges } from './apply.js'
+import { MAX_TOKENS, buildUpdateMessages, fillPrompt, parseUpdateResponse, sceneSourceHash, sceneTextFromEntries, sceneTextFromProse, type SceneText } from './messages.js'
+
+async function readPrompt(file: string): Promise<string> {
+  const url = new URL(`./prompts/${file}`, import.meta.url)
+  try {
+    return await fs.readFile(url, 'utf8')
+  } catch {
+    throw new AiError(500, `Soubor s promptem modulu Aktualizace grafu nenalezen: ${url.pathname}`)
+  }
+}
+
+/** Text scény: celý (pro otisk) a oříznutý pro AI; null = scéna nemá text */
+interface SceneSource {
+  full: string
+  text: SceneText
+}
+
+/** Fronta kampaně – žije jen v paměti; po restartu se nezpracované scény poznají z dat */
+interface Queue {
+  running: string | null
+  queued: string[]
+  loop: Promise<void> | null
+}
+
+/** Chyba, po které nemá smysl pokračovat dalšími scénami (AI nenastavená, neplatný klíč, došel kredit) */
+const stopsQueue = (error: unknown) => error instanceof AiError && (error.status === 503 || [401, 402, 403].includes(error.httpStatus ?? 0))
+
+export class GraphUpdateService {
+  private readonly queues = new Map<string, Queue>()
+
+  constructor(private readonly ctx: ModuleServerContext) {}
+
+  // ---------- fronta ----------
+
+  /** Zařadí scény na konec fronty kampaně (scéna, která ve frontě už čeká, se nezařadí podruhé) */
+  enqueue(game: string, sceneIds: readonly string[]): void {
+    let queue = this.queues.get(game)
+    if (!queue) {
+      queue = { running: null, queued: [], loop: null }
+      this.queues.set(game, queue)
+    }
+    for (const id of sceneIds) if (!queue.queued.includes(id)) queue.queued.push(id)
+    if (!queue.loop && queue.queued.length) queue.loop = this.drain(game, queue)
+  }
+
+  /** Dokončení fronty kampaně (testy) */
+  idle(game: string): Promise<void> {
+    return this.queues.get(game)?.loop ?? Promise.resolve()
+  }
+
+  private async drain(game: string, queue: Queue): Promise<void> {
+    while (queue.queued.length) {
+      const sceneId = queue.queued.shift()!
+      queue.running = sceneId
+      try {
+        await this.process(game, sceneId)
+        await this.setJob(game, { lastError: null })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        this.ctx.log.warn(`[graph-update] scéna ${sceneId}: ${message}`)
+        const title = (await this.ctx.storage.getGame(game).catch(() => null))?.scenes.find(s => s.id === sceneId)?.title ?? sceneId
+        await this.setJob(game, { lastError: { sceneId, sceneTitle: title, message, at: Date.now() } }).catch(() => undefined)
+        if (stopsQueue(error)) queue.queued = []
+      } finally {
+        queue.running = null
+      }
+    }
+    queue.loop = null
+  }
+
+  private async setJob(game: string, job: JobData): Promise<void> {
+    const current = await this.ctx.data.get<JobData>(game, 'job')
+    if (!current?.lastError && !job.lastError) return
+    await this.ctx.data.set(game, 'job', job)
+  }
+
+  /** Hook po shrnutí scény */
+  async onSummarized(game: string, sceneId: string): Promise<void> {
+    const settings = await this.ctx.settings<GraphUpdateSettings>(game)
+    if (settings.autoOnSummary) this.enqueue(game, [sceneId])
+  }
+
+  // ---------- jeden běh ----------
+
+  private async sceneOf(game: string, sceneId: string): Promise<{ detail: GameDetail; scene: SceneMeta }> {
+    const detail = await this.ctx.storage.getGame(game)
+    if (!detail) throw new NotFoundError(`Hra „${game}“ neexistuje.`)
+    const scene = detail.scenes.find(s => s.id === sceneId)
+    if (!scene) throw new NotFoundError(`Scéna „${sceneId}“ neexistuje.`)
+    return { detail, scene }
+  }
+
+  private async source(game: string, detail: GameDetail, scene: SceneMeta): Promise<SceneSource | null> {
+    if (scene.mode === 'prose') {
+      const doc = await this.ctx.storage.getSceneDocument(game, scene.id)
+      const text = sceneTextFromProse(doc)
+      return text && doc ? { full: proseDocToMarkdown(doc, () => null).trim(), text } : null
+    }
+    const entries = (await this.ctx.storage.getSceneEntries(game, scene.id)) ?? []
+    const narrator = campaignNarratorName(detail.setup.narratorName)
+    const text = sceneTextFromEntries(entries, detail.setup.characters, narrator)
+    return text ? { full: formatTranscript(storyEntries(entries), detail.setup.characters, narrator), text } : null
+  }
+
+  /** Zpracuje scénu: běh AI → změny v grafu → data scény. Prázdnou scénu přeskočí. */
+  async process(game: string, sceneId: string): Promise<void> {
+    if (!(await this.ctx.enabled(game))) return
+    const { detail, scene } = await this.sceneOf(game, sceneId)
+    const source = await this.source(game, detail, scene)
+    if (!source) return
+    const settings = await this.ctx.settings<GraphUpdateSettings>(game)
+    const graph = await this.ctx.storage.getGraph(game)
+    const secrets = await this.ctx.storage.getGraphSecrets(game, graph.entities.filter(e => e.hasSecret).map(e => e.id))
+    const prompt = fillPrompt(await readPrompt('update.md'), { stateWords: settings.stateWords, storylineStateWords: settings.storylineStateWords })
+    const sourceHash = sceneSourceHash(source.full, scene.summary)
+
+    const { runId, output } = await this.ctx.generation.run<UpdateOutput>({
+      game,
+      sceneId: scene.id,
+      generatorId: GENERATOR_ID,
+      input: { storylineId: scene.storylineId },
+      secret: true,
+      buildMessages: material => buildUpdateMessages(material, { prompt, graph, secrets, sceneText: source.text }),
+      parse: result => parseUpdateResponse(result.content),
+      options: { context: false, memory: true, maxTokens: MAX_TOKENS },
+    })
+
+    // Během volání AI mohl hráč scénu změnit – zápis jde nad jejím současným stavem
+    const { scene: current } = await this.sceneOf(game, sceneId)
+    const origin: GraphOrigin = { by: 'ai', sceneId: scene.id, runId, moduleId: this.ctx.moduleId }
+    const result = await applyChanges({ storage: this.ctx.storage, game, scene: current, origin, settings, changes: output.changes, newId: () => this.ctx.newId('prp') })
+    const data: SceneUpdateData = {
+      processedAt: Date.now(),
+      storylineId: scene.storylineId,
+      sourceHash,
+      lastRunId: runId,
+      dropped: [...output.dropped, ...result.dropped],
+      proposals: result.proposals,
+    }
+    await this.ctx.data.set(game, 'scene', data, scene.id)
+  }
+
+  // ---------- stav ----------
+
+  private stateOf(scene: SceneMeta, data: SceneUpdateData | null | undefined, source: SceneSource | null): SceneUpdateState {
+    if (!source) return 'empty'
+    if (!data) return 'never'
+    if (data.storylineId !== scene.storylineId || data.sourceHash !== sceneSourceHash(source.full, scene.summary)) return 'changed'
+    return 'processed'
+  }
+
+  async status(game: string): Promise<UpdateStatus> {
+    const detail = await this.ctx.storage.getGame(game)
+    if (!detail) throw new NotFoundError(`Hra „${game}“ neexistuje.`)
+    const all = await this.ctx.data.byEntity<SceneUpdateData>(game, 'scene')
+    const unprocessed: SceneMeta[] = []
+    for (const scene of [...detail.scenes].sort((a, b) => a.order - b.order)) {
+      const state = this.stateOf(scene, all[scene.id], await this.source(game, detail, scene))
+      if (state === 'never' || state === 'changed') unprocessed.push(scene)
+    }
+    const queue = this.queues.get(game)
+    const job = await this.ctx.data.get<JobData>(game, 'job')
+    return {
+      running: queue?.running ?? null,
+      queued: [...(queue?.queued ?? [])],
+      unprocessed: unprocessed.map(s => s.id),
+      unprocessedWithoutStoryline: unprocessed.filter(s => !s.storylineId).length,
+      lastError: job?.lastError ?? null,
+    }
+  }
+
+  /** Tlačítko u scény: zařadit (prázdnou scénu odmítne) */
+  async requestUpdate(game: string, sceneId: string): Promise<UpdateStatus> {
+    const { detail, scene } = await this.sceneOf(game, sceneId)
+    if (!(await this.source(game, detail, scene))) throw new ValidationError('Scéna je prázdná – není co zapsat do grafu.')
+    this.enqueue(game, [sceneId])
+    return this.status(game)
+  }
+
+  /** Dohnání: všechny nezpracované scény v pořadí děje */
+  async catchUp(game: string): Promise<UpdateStatus> {
+    const before = await this.status(game)
+    this.enqueue(game, before.unprocessed)
+    return this.status(game)
+  }
+
+  async result(game: string, sceneId: string): Promise<UpdateResult> {
+    const { detail, scene } = await this.sceneOf(game, sceneId)
+    const data = await this.ctx.data.get<SceneUpdateData>(game, 'scene', sceneId)
+    const state = this.stateOf(scene, data, await this.source(game, detail, scene))
+    if (!data) return { state, processedAt: null, runId: null, applied: [], skipped: [], dropped: [], proposals: [] }
+    const changes = await this.ctx.storage.listGraphChanges(game, { runId: data.lastRunId, limit: 500 })
+    return {
+      state,
+      processedAt: data.processedAt,
+      runId: data.lastRunId,
+      applied: changes.filter(c => !c.skipped),
+      skipped: changes.filter(c => c.skipped),
+      dropped: data.dropped,
+      proposals: data.proposals,
+    }
+  }
+
+  // ---------- návrhy ----------
+
+  private async proposalOf(game: string, sceneId: string, proposalId: string): Promise<{ data: SceneUpdateData; proposal: Proposal }> {
+    const data = await this.ctx.data.get<SceneUpdateData>(game, 'scene', sceneId)
+    const proposal = data?.proposals.find(p => p.id === proposalId)
+    if (!data || !proposal) throw new NotFoundError('Návrh neexistuje – scéna se mezitím zpracovala znovu?')
+    if (proposal.status !== 'pending') throw new ValidationError('O návrhu už je rozhodnuto.')
+    return { data, proposal }
+  }
+
+  async acceptProposal(game: string, sceneId: string, proposalId: string, edit: AcceptProposal): Promise<UpdateResult> {
+    await this.sceneOf(game, sceneId)
+    const { data, proposal } = await this.proposalOf(game, sceneId, proposalId)
+    const origin: GraphOrigin = { by: 'ai', sceneId, runId: data.lastRunId, moduleId: this.ctx.moduleId }
+    const accepted = (id: string | undefined) => (id ? data.proposals.find(p => p.id === id && p.status === 'accepted')?.entityId : undefined)
+    const parentId = proposal.parentId ?? accepted(proposal.parentProposalId)
+    const created = await this.ctx.storage.createGraphEntity(
+      game,
+      {
+        kind: proposal.kind,
+        name: edit.name ?? proposal.name,
+        aliases: proposal.aliases,
+        state: edit.state ?? proposal.state,
+        ...(proposal.secret ? { secret: proposal.secret } : {}),
+        ...(parentId && proposal.kind === 'location' ? { parentId } : {}),
+      },
+      origin,
+    )
+    const entityId = created.entityId!
+    // Vazby návrhu a vazby dřív přijatých návrhů, které na tento odkazují
+    for (const link of proposal.links) {
+      const other = link.otherId ?? accepted(link.otherProposalId)
+      if (other) await this.ctx.storage.setGraphLink(game, entityId, other, { note: link.note }, origin)
+    }
+    for (const p of data.proposals) {
+      if (p.status !== 'accepted' || !p.entityId) continue
+      for (const link of p.links) if (link.otherProposalId === proposal.id) await this.ctx.storage.setGraphLink(game, p.entityId, entityId, { note: link.note }, origin)
+      if (p.parentProposalId === proposal.id && p.kind === 'location' && proposal.kind === 'location') await this.ctx.storage.updateGraphEntity(game, p.entityId, { parentId: entityId }, origin)
+    }
+    if (proposal.sceneLocation) await this.ctx.storage.setSceneLocation(game, sceneId, entityId, origin)
+    const proposals = data.proposals.map(p => (p.id === proposal.id ? { ...p, status: 'accepted' as const, entityId } : p))
+    await this.ctx.data.set(game, 'scene', { ...data, proposals }, sceneId)
+    return this.result(game, sceneId)
+  }
+
+  async rejectProposal(game: string, sceneId: string, proposalId: string): Promise<UpdateResult> {
+    const { data, proposal } = await this.proposalOf(game, sceneId, proposalId)
+    const proposals = data.proposals.map(p => (p.id === proposal.id ? { ...p, status: 'rejected' as const } : p))
+    await this.ctx.data.set(game, 'scene', { ...data, proposals }, sceneId)
+    return this.result(game, sceneId)
+  }
+}

@@ -1,0 +1,71 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`buildUpdateMessages > scéna s linkou: linka a nadřazená, okolí s id, rejstřík, postava hráče, text a shrnutí 1`] = `
+[
+  {
+    "content": "POKYNY",
+    "role": "system",
+  },
+  {
+    "content": "## Zadání kampaně
+Noir v Praze.
+
+## Co ví jen vypravěč
+Hlídač je ghúl.
+
+## Dějová linka scény
+- \`stl_sklad\` **První návštěva skladu** (dějová linka)
+  Stav:
+  Marek jede do skladu.
+
+### Nadřazené linky
+- \`stl_prace\` **Práce od Vectra Logistics** (dějová linka)
+  Stav:
+  Marek dostal zakázku.
+
+## Okolí scény v grafu
+- \`chr_marek\` **Marek Sýkora** (postava) – postava hráče
+  Stav: (zatím žádný)
+- \`chr_adela\` **Adéla Novotná** (postava) – **stav novější – neměnit**
+  Stav:
+  Pracuje v noci.
+  Tajemství:
+  Je upírka.
+- \`loc_sklady\` **Sklady u lesa** (místo)
+  Stav: (zatím žádný)
+- \`chr_martin\` **Martin** (postava; další jména: zadavatel)
+  Stav: (zatím žádný)
+
+## Vazby
+- \`stl_sklad\` První návštěva skladu → \`chr_adela\` Adéla Novotná: v noci pracuje ve skladech _(napsal hráč)_
+- \`stl_prace\` Práce od Vectra Logistics → \`chr_martin\` Martin: zadal Markovi práci
+
+## Rejstřík všech entit kampaně
+- \`chr_adela\` postava: Adéla Novotná
+- \`chr_marek\` postava: Marek Sýkora
+- \`chr_martin\` postava: Martin (zadavatel)
+- \`loc_sklady\` místo: Sklady u lesa
+- \`oth_firma\` ostatní: Vectra Logistics
+- \`stl_prace\` dějová linka: Práce od Vectra Logistics
+- \`stl_sklad\` dějová linka: První návštěva skladu
+
+## Scéna: Scéna 12
+Zpracováváš **starší scénu** – po ní následuje ještě 1 scéna. Stav entit označených „stav novější“ neměň.
+Místo: \`loc_sklady\` Sklady u lesa
+Postavy scény:
+- \`chr_marek\` Marek Sýkora – postava hráče (k lince ji nepřipojuj)
+- \`chr_adela\` Adéla Novotná – hraje vypravěč
+- Hlídač (v grafu není)
+
+## Shrnutí scény
+Marek potkal hlídače.
+
+## Text scény
+**Marek**: Dobrý večer.
+
+## Úkol
+Porovnej scénu s grafem a vrať JSON se změnami podle pokynů. Když není co měnit, vrať \`{ "changes": [] }\`.",
+    "role": "user",
+  },
+]
+`;
