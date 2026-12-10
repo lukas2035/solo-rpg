@@ -204,14 +204,19 @@ export class GraphUpdateService {
     const { detail, scene } = await this.sceneOf(game, sceneId)
     const data = await this.ctx.data.get<SceneUpdateData>(game, 'scene', sceneId)
     const state = this.stateOf(scene, data, await this.source(game, detail, scene))
-    if (!data) return { state, processedAt: null, runId: null, applied: [], skipped: [], dropped: [], proposals: [] }
+    if (!data) return { state, processedAt: null, runId: null, applied: [], skipped: [], reverted: [], dropped: [], proposals: [] }
     const changes = await this.ctx.storage.listGraphChanges(game, { runId: data.lastRunId, limit: 500 })
+    // Vrácení jde přes historii jádra bez runId – hledá se mezi posledními změnami kampaně
+    const ids = new Set(changes.map(c => c.id))
+    const recent = await this.ctx.storage.listGraphChanges(game, { limit: 500 })
+    const reverted = [...new Set(recent.filter(c => c.revertOf !== undefined && ids.has(c.revertOf)).map(c => c.revertOf!))]
     return {
       state,
       processedAt: data.processedAt,
       runId: data.lastRunId,
       applied: changes.filter(c => !c.skipped),
       skipped: changes.filter(c => c.skipped),
+      reverted,
       dropped: data.dropped,
       proposals: data.proposals,
     }

@@ -183,6 +183,19 @@ describe('běh aktualizace', () => {
     expect(second.applied).toEqual([])
   })
 
+  it('výsledek označí změny, které hráč vrátil přes historii jádra', async () => {
+    respond([
+      { op: 'updateState', id: adela, state: 'Bojí se.' },
+      { op: 'addAlias', id: adela, alias: 'skladnice' },
+    ])
+    const res = await update(scene)
+    const state = res.applied.find(c => c.field === 'state')!
+    await storage.revertGraphChange(G, state.id, PLAYER)
+    const after = await result(scene)
+    expect(after.reverted).toEqual([state.id])
+    expect(byName(await graph(), 'Adéla Novotná')?.state).toBe('')
+  })
+
   it('hráčská postava se k lince nepřipojí, její stav se změní', async () => {
     respond([
       { op: 'link', a: stl, b: marek, note: 'vyšetřuje sklady' },

@@ -155,6 +155,8 @@ export interface UpdateResult {
   applied: GraphChange[]
   /** Změny, které jádro přeskočilo (ochrana před návratem děje, věta od hráče) */
   skipped: GraphChange[]
+  /** Id provedených změn, které už hráč vrátil (hledá se mezi posledními 500 změnami kampaně) */
+  reverted: number[]
   /** Položky odpovědi AI, které modul zahodil */
   dropped: DroppedChange[]
   proposals: Proposal[]
