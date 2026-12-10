@@ -14,6 +14,8 @@ interface GraphPanelProps {
   onCreate: (kind: GraphEntityKind) => void
   /** Otevře historii změn celé kampaně */
   onHistory: () => void
+  /** Otevře vizuální mapu grafu */
+  onMap: () => void
 }
 
 const EMPTY_TEXT: Record<GraphEntityKind, string> = {
@@ -24,7 +26,7 @@ const EMPTY_TEXT: Record<GraphEntityKind, string> = {
 }
 
 /** Obsah záložky prohlížeče grafu: linky a místa jako strom, postavy a ostatní podle jména; hledání i v dalších jménech */
-export default function GraphPanel({ kind, graph, scenes, currentStorylineId, imageUrl, onOpen, onCreate, onHistory }: GraphPanelProps) {
+export default function GraphPanel({ kind, graph, scenes, currentStorylineId, imageUrl, onOpen, onCreate, onHistory, onMap }: GraphPanelProps) {
   const [query, setQuery] = useState('')
   const meta = GRAPH_KIND_META[kind]
   const ofKind = useMemo(() => graph.entities.filter(e => e.kind === kind), [graph, kind])
@@ -46,6 +48,9 @@ export default function GraphPanel({ kind, graph, scenes, currentStorylineId, im
         <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Hledat podle jména…" className={`${inputClass} py-1.5 text-sm flex-1`} />
         <button type="button" onClick={() => onCreate(kind)} title={meta.newLabel} className="px-3 py-1 rounded-lg bg-[var(--accent)] text-white text-sm font-semibold hover:opacity-80 transition-opacity whitespace-nowrap">
           + Nová
+        </button>
+        <button type="button" onClick={onMap} title="Mapa – dějové linky jako strom s jejich postavami, místy a scénami" className="px-2 rounded-lg border border-[var(--accent)]/40 text-sm hover:border-[var(--accent)] transition-colors">
+          🗺️
         </button>
         <button type="button" onClick={onHistory} title="Historie změn grafu za celou kampaň – běhy AI i ruční úpravy, vrácení" className="px-2 rounded-lg border border-[var(--accent)]/40 text-sm hover:border-[var(--accent)] transition-colors">
           🕘

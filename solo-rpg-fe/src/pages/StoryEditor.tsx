@@ -38,6 +38,7 @@ import SceneBar from '../components/SceneBar'
 import { needsSummary } from '../utils/scenes'
 import GraphPanel from '../components/graph/GraphPanel'
 import GraphHistoryModal from '../components/graph/GraphHistoryModal'
+import GraphMapModal from '../components/graph/GraphMapModal'
 import { storylineCharacterNames } from '../utils/graph'
 import GraphEntityModal from '../components/graph/GraphEntityModal'
 import SceneEntityModal from '../components/graph/SceneEntityModal'
@@ -150,6 +151,7 @@ export default function StoryEditor() {
   const [showSceneSummaries, setShowSceneSummaries] = useState(false)
   /** Historie změn grafu za kampaň (🕘 v prohlížeči grafu) */
   const [graphHistoryOpen, setGraphHistoryOpen] = useState(false)
+  const [graphMapOpen, setGraphMapOpen] = useState(false)
   // Dialog 🎨 pro prompt obrázku; zadání se pamatuje mezi otevřeními
   const [showImagePrompt, setShowImagePrompt] = useState(false)
   const [imagePromptRequest, setImagePromptRequest] = useState('')
@@ -1534,6 +1536,7 @@ export default function StoryEditor() {
               onOpen={openGraphEntity}
               onCreate={(kind) => setGraphModal({ mode: 'create', kind })}
               onHistory={() => setGraphHistoryOpen(true)}
+              onMap={() => setGraphMapOpen(true)}
             />
           </SidePanel>
         )}
@@ -1680,6 +1683,20 @@ export default function StoryEditor() {
           onConfirm={handleCharacterPickerConfirm}
           onCreateCharacter={createCharacterFromSceneModal}
           onClose={() => setCharacterPickerOpen(false)}
+        />
+      )}
+      {graphMapOpen && (
+        <GraphMapModal
+          graph={graph}
+          scenes={scenes}
+          currentStorylineId={activeStorylineId}
+          currentSceneId={currentSceneId}
+          imageUrl={graphEntityImage}
+          sceneImageUrl={(scene) => assetUrl(gameName, scene.image, assetVersion)}
+          onOpenEntity={openGraphEntity}
+          onOpenScene={(scene) => { setGraphMapOpen(false); void handleSelectScene(scene.id) }}
+          escapeActive={!graphModal && !sceneModal && !characterModal}
+          onClose={() => setGraphMapOpen(false)}
         />
       )}
       {graphHistoryOpen && (
