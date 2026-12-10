@@ -14,7 +14,6 @@ import FloatingPortrait from '../components/FloatingPortrait'
 import FloatingWindow from '../components/FloatingWindow'
 import NotesView from '../components/NotesView'
 import NotesPinModal from '../components/NotesPinModal'
-import NarratorModal from '../components/NarratorModal'
 import AiSettingsModal from '../components/AiSettingsModal'
 import ProseImageLibraryModal from '../components/ProseImageLibraryModal'
 import ProseSoundLibraryModal from '../components/ProseSoundLibraryModal'
@@ -116,7 +115,6 @@ export default function StoryEditor() {
   /** ID postav otevřených v plovoucích oknech (poslední v poli je nahoře); `BACKGROUND_FLOAT_ID` = obrázek pozadí */
   const [floatingPortraitIds, setFloatingPortraitIds] = useState<string[]>([])
   const [backgroundImage, setBackgroundImage] = useState<ImageRef>(null)
-  const [showNarratorModal, setShowNarratorModal] = useState(false)
   const [showRulesModal, setShowRulesModal] = useState(false)
   const [showAiProvidersModal, setShowAiProvidersModal] = useState(false)
   const [showExportModal, setShowExportModal] = useState(false)
@@ -886,6 +884,7 @@ export default function StoryEditor() {
     lastSavedSetupRef.current = JSON.stringify(next)
     setCampaignNarrator(values.narratorName)
     setPreferences(values.preferences)
+    if (values.narratorImage !== undefined) await handleNarratorPortrait(values.narratorImage)
   }
 
   const handleExportMarkdown = () =>
@@ -981,20 +980,10 @@ export default function StoryEditor() {
     }
   }
 
-  const handleRenameGame = async (): Promise<boolean> => {
-    const input = window.prompt('Nové jméno hry (přejmenuje se i složka ve vaultu):', gameName)
-    if (input === null) return false
-    const newName = input.trim()
-    if (!newName || newName === gameName) return false
-    try {
-      await api.renameGame(gameName, newName)
-      navigate(`/story/${encodeURIComponent(newName)}`, { replace: true })
-      return true
-    } catch (error) {
-      console.error('Přejmenování hry selhalo:', error)
-      window.alert(error instanceof Error ? error.message : 'Přejmenování hry selhalo.')
-      return false
-    }
+  /** Přejmenování kampaně z nastavení kampaně (přejmenuje i složku ve vaultu); chyba se ukáže v dialogu */
+  const handleRenameGame = async (newName: string) => {
+    await api.renameGame(gameName, newName)
+    navigate(`/story/${encodeURIComponent(newName)}`, { replace: true })
   }
 
   const handleClearStory = async (): Promise<boolean> => {
@@ -1307,9 +1296,6 @@ export default function StoryEditor() {
         onCharacterRemoveFromScene={(id) => void removeCharacterFromCurrentScene(id).catch(error => console.error('Odebrání postavy ze scény selhalo:', error))}
         onExportMarkdown={handleExportMarkdown}
         onExportGame={() => setShowExportModal(true)}
-        onRenameGame={handleRenameGame}
-        onEditNarrator={() => setShowNarratorModal(true)}
-        onOpenRules={() => setShowRulesModal(true)}
         onOpenCampaignSettings={() => setShowCampaignSettings(true)}
         onOpenAiProviders={() => setShowAiProvidersModal(true)}
         onOpenBackground={currentScene ? () => setSceneBackgroundOpen(true) : undefined}
@@ -1605,19 +1591,12 @@ export default function StoryEditor() {
         />
       )}
 
-      {/* Portrét vypravěče kampaně */}
-      {showNarratorModal && (
-        <NarratorModal
-          name={narratorLabel}
-          image={assetUrl(gameName, narratorImage, assetVersion)}
-          onSubmit={handleNarratorPortrait}
-          onClose={() => setShowNarratorModal(false)}
-        />
-      )}
-
       {/* Nastavení kampaně – přehled všeho, co se ukládá pro celou kampaň; pravidla a AI se otevírají nad ním */}
       {showCampaignSettings && (
         <CampaignSettingsModal
+          gameName={gameName}
+          onRename={handleRenameGame}
+          narratorImageUrl={assetUrl(gameName, narratorImage, assetVersion)}
           settings={currentSettings}
           backgroundImageUrl={assetUrl(gameName, backgroundImage, assetVersion)}
           onSubmit={handleCampaignSettingsSave}

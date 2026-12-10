@@ -2,16 +2,25 @@ import { useEffect, useState } from 'react'
 import { CORRECTION_MODES, DEFAULT_NARRATOR_NAME, INTERACTIVE_TEXT_WIDTH_DEFAULT, INTERACTIVE_TEXT_WIDTH_MIN } from '@solo-rpg/shared'
 import type { CampaignPreferences, CorrectionMode, GameSettings } from '@solo-rpg/shared'
 import { useModuleHostInternal } from '../moduleHost/context'
+import ImageDropField from './ImageDropField'
 import { inputClass } from '../utils/forms'
 import { clampInteractiveTextWidth, maxInteractiveTextWidth, useViewportWidth } from '../utils/interactiveView'
 
-/** Hodnoty, které se v dialogu přímo upravují (pravidla, písma a AI mají vlastní dialogy) */
+/** Hodnoty, které se v dialogu přímo upravují (pravidla, písma a AI mají vlastní dialogy; přejmenování kampaně se ukládá hned) */
 export interface CampaignSettingsValues {
   narratorName: string
   preferences: CampaignPreferences
+  /** Nový portrét vypravěče (data:/http URL, null = odebrat); chybí = beze změny */
+  narratorImage?: string | null
 }
 
 interface CampaignSettingsModalProps {
+  /** Název kampaně (hry) */
+  gameName: string
+  /** Přejmenuje kampaň hned (i složku ve vaultu); při chybě vyhodí výjimku s hláškou pro uživatele */
+  onRename: (name: string) => Promise<void>
+  /** Portrét vypravěče kampaně jako URL použitelná v <img> */
+  narratorImageUrl: string | null
   /** Aktuální nastavení kampaně (stejný objekt, který se ukládá do `game.md` / tabulky `games`) */
   settings: GameSettings
   /** Pozadí hry (záložní obrázek, když scéna nemá vlastní) jako URL použitelná v <img> */
@@ -63,11 +72,13 @@ function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange
  * Dialog ⚙️ Nastavení kampaně: přehled všeho, co se ukládá pro celou kampaň (ne pro jednotlivou scénu) – předvolby
  * zobrazení, vypravěč, pravidla, knihovna písem, pozadí hry, odkaz na nastavení AI a přehled zapnutých modulů. Uloží se hned tlačítkem Uložit.
  */
-export default function CampaignSettingsModal({ settings, backgroundImageUrl, onSubmit, onOpenRules, onOpenAi, covered: coveredByEditor = false, onClose }: CampaignSettingsModalProps) {
+export default function CampaignSettingsModal({ gameName, onRename, narratorImageUrl, settings, backgroundImageUrl, onSubmit, onOpenRules, onOpenAi, covered: coveredByEditor = false, onClose }: CampaignSettingsModalProps) {
   const moduleHost = useModuleHostInternal()
   // Dialog „Moduly“ se otevírá nad tímto dialogem – Esc patří jemu
   const covered = coveredByEditor || (moduleHost?.modulesModalOpen ?? false)
   const [narratorName, setNarratorName] = useState(settings.narratorName)
+  const [narratorImage, setNarratorImage] = useState<string | null>(narratorImageUrl)
+  const [narratorImageChanged, setNarratorImageChanged] = useState(false)
   const [preferences, setPreferences] = useState<CampaignPreferences>(settings.preferences)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -92,7 +103,11 @@ export default function CampaignSettingsModal({ settings, backgroundImageUrl, on
     setSaving(true)
     setError(null)
     try {
-      await onSubmit({ narratorName: narratorName.trim(), preferences: { ...preferences, interactiveTextWidth: clampInteractiveTextWidth(preferences.interactiveTextWidth) } })
+      await onSubmit({
+        narratorName: narratorName.trim(),
+        preferences: { ...preferences, interactiveTextWidth: clampInteractiveTextWidth(preferences.interactiveTextWidth) },
+        ...(narratorImageChanged ? { narratorImage } : {}),
+      })
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Uložení nastavení kampaně selhalo.')
@@ -114,6 +129,45 @@ export default function CampaignSettingsModal({ settings, backgroundImageUrl, on
         <p className="text-sm text-[var(--text)] opacity-80">
           Vše, co se ukládá pro celou kampaň (ne pro jednotlivou scénu). Nastavení jednotlivých scén najdeš v dialogu scény a 🤖 AI.
         </p>
+
+        <CampaignNameSection gameName={gameName} onRename={onRename} />
+
+        <section className={sectionClass}>
+          <h3 className={headingClass}>🎙️ Vypravěč</h3>
+          <label className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">
+            <span>
+              <span className="font-semibold">Název vypravěče kampaně</span>
+              <span className="block opacity-70">Jak vypravěč vystupuje ve scéně a v exportech (Storyteller, GM…); prázdné = „{DEFAULT_NARRATOR_NAME}“.</span>
+            </span>
+            <input
+              value={narratorName}
+              maxLength={60}
+              onChange={e => setNarratorName(e.target.value)}
+              placeholder={DEFAULT_NARRATOR_NAME}
+              className={inputClass}
+            />
+          </label>
+          <ImageDropField
+            label="Portrét"
+            value={narratorImage}
+            onChange={image => { setNarratorImage(image); setNarratorImageChanged(true) }}
+            removeLabel="Odebrat portrét"
+            className="w-56"
+          />
+        </section>
+
+        <section className={sectionClass}>
+          <div className="flex items-center gap-3">
+            <h3 className={headingClass}>🎲 Kostky a pravidla pod příběhem</h3>
+            <button type="button" onClick={onOpenRules} className={`${secondaryButton} ml-auto`}>Upravit pravidla…</button>
+          </div>
+          <div className="text-left text-sm text-[var(--text)]">
+            <span className="font-semibold">Popis pravidel:</span>{' '}
+            {rulesPreview
+              ? <span className="block mt-1 max-h-20 overflow-hidden whitespace-pre-wrap font-mono text-xs opacity-70">{rulesPreview}</span>
+              : <span className="opacity-60">nevyplněn</span>}
+          </div>
+        </section>
 
         <section className={sectionClass}>
           <h3 className={headingClass}>📺 Interaktivní pohled</h3>
@@ -210,36 +264,6 @@ export default function CampaignSettingsModal({ settings, backgroundImageUrl, on
         </section>
 
         <section className={sectionClass}>
-          <h3 className={headingClass}>🎙️ Vypravěč</h3>
-          <label className="flex flex-col gap-1 text-left text-sm text-[var(--text)]">
-            <span>
-              <span className="font-semibold">Název vypravěče kampaně</span>
-              <span className="block opacity-70">Jak vypravěč vystupuje ve scéně a v exportech (Storyteller, GM…); prázdné = „{DEFAULT_NARRATOR_NAME}“.</span>
-            </span>
-            <input
-              value={narratorName}
-              maxLength={60}
-              onChange={e => setNarratorName(e.target.value)}
-              placeholder={DEFAULT_NARRATOR_NAME}
-              className={inputClass}
-            />
-          </label>
-        </section>
-
-        <section className={sectionClass}>
-          <div className="flex items-center gap-3">
-            <h3 className={headingClass}>🎲 Pravidla pod příběhem</h3>
-            <button type="button" onClick={onOpenRules} className={`${secondaryButton} ml-auto`}>Upravit pravidla…</button>
-          </div>
-          <div className="text-left text-sm text-[var(--text)]">
-            <span className="font-semibold">Popis pravidel:</span>{' '}
-            {rulesPreview
-              ? <span className="block mt-1 max-h-20 overflow-hidden whitespace-pre-wrap font-mono text-xs opacity-70">{rulesPreview}</span>
-              : <span className="opacity-60">nevyplněn</span>}
-          </div>
-        </section>
-
-        <section className={sectionClass}>
           <h3 className={headingClass}>🔤 Knihovna písem prózy</h3>
           <div className="text-left text-sm text-[var(--text)]">
             {settings.proseFonts.length > 0
@@ -330,5 +354,70 @@ export default function CampaignSettingsModal({ settings, backgroundImageUrl, on
         </div>
       </form>
     </div>
+  )
+}
+
+/**
+ * Sekce s názvem kampaně: běžně jen text, tlačítko Přejmenovat ho vymění za pole s potvrzením. Přejmenování se
+ * provede hned (přejmenuje i složku ve vaultu), nezávisle na tlačítku Uložit.
+ */
+function CampaignNameSection({ gameName, onRename }: { gameName: string; onRename: (name: string) => Promise<void> }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(gameName)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const trimmed = draft.trim()
+  const canConfirm = !busy && trimmed !== '' && trimmed !== gameName
+
+  const start = () => { setDraft(gameName); setError(null); setEditing(true) }
+  const cancel = () => { setEditing(false); setError(null) }
+  const confirm = async () => {
+    if (!canConfirm) return
+    setBusy(true)
+    setError(null)
+    try {
+      await onRename(trimmed)
+      setEditing(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Přejmenování kampaně selhalo.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className={sectionClass}>
+      <h3 className={headingClass}>📛 Název kampaně</h3>
+      {editing ? (
+        <div className="flex flex-col gap-2 text-left text-sm text-[var(--text)]">
+          <div className="flex items-center gap-2">
+            <input
+              autoFocus
+              value={draft}
+              maxLength={120}
+              onChange={e => setDraft(e.target.value)}
+              onKeyDown={e => {
+                // Enter neodešle celý formulář nastavení a Escape zruší jen přejmenování, ne dialog
+                if (e.key === 'Enter') { e.preventDefault(); void confirm() }
+                if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel() }
+              }}
+              aria-label="Nový název kampaně"
+              className={`${inputClass} flex-1`}
+            />
+            <button type="button" onClick={() => void confirm()} disabled={!canConfirm} className="px-3 py-1.5 rounded-lg bg-[var(--accent)] text-white text-sm font-semibold hover:opacity-80 transition-opacity disabled:opacity-40">
+              {busy ? 'Přejmenovávám…' : 'Přejmenovat'}
+            </button>
+            <button type="button" onClick={cancel} disabled={busy} className={secondaryButton}>Zrušit</button>
+          </div>
+          <span className="text-xs opacity-60">Přejmenuje se i složka ve vaultu. Provede se hned, nezávisle na tlačítku Uložit.</span>
+        </div>
+      ) : (
+        <div className="flex items-center gap-3 text-left text-[var(--text)]">
+          <span className="text-lg font-semibold break-all">{gameName}</span>
+          <button type="button" onClick={start} title="Změnit název kampaně" className={`${secondaryButton} ml-auto shrink-0`}>✏️ Přejmenovat</button>
+        </div>
+      )}
+      {error && <p className="text-left text-sm text-red-300">{error}</p>}
+    </section>
   )
 }

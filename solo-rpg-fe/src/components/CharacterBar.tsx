@@ -35,13 +35,8 @@ interface CharacterBarProps {
   onExportMarkdown?: () => string
   /** Otevře dialog exportu hry (celá hra nebo vybrané scény) do jednoho textového Markdown souboru */
   onExportGame?: () => void
-  onRenameGame?: () => Promise<boolean>
-  /** Otevře dialog vypravěče kampaně (portrét) */
-  onEditNarrator?: () => void
   /** Otevře dialog AI providerů (přes koho a jakým modelem se AI volá; společné pro všechny hry) */
   onOpenAiProviders?: () => void
-  /** Otevře dialog pravidel pod příběhem (popis systému + systém pro režii) */
-  onOpenRules?: () => void
   /** Otevře dialog nastavení kampaně (přehled všech parametrů ukládaných pro celou kampaň) */
   onOpenCampaignSettings?: () => void
   /** Otevře dialog herního sezení (stopky, hodnocení) */
@@ -86,10 +81,7 @@ export default function CharacterBar({
   onCharacterRemoveFromScene,
   onExportMarkdown,
   onExportGame,
-  onRenameGame,
-  onEditNarrator,
   onOpenAiProviders,
-  onOpenRules,
   onOpenCampaignSettings,
   onOpenSession,
   sessionRunning = false,
@@ -112,16 +104,11 @@ export default function CharacterBar({
   const navigate = useNavigate()
   const [aspectRatios, setAspectRatios] = useState<Record<string, number>>({})
   const [copied, setCopied] = useState(false)
-  const [feedback, setFeedback] = useState<'story-cleared' | 'story-clear-failed' | 'renamed' | 'rename-failed' | null>(null)
+  const [feedback, setFeedback] = useState<'story-cleared' | 'story-clear-failed' | null>(null)
 
   const showFeedback = (value: NonNullable<typeof feedback>) => {
     setFeedback(value)
     setTimeout(() => setFeedback(null), 1500)
-  }
-
-  const handleRenameGame = async () => {
-    if (!onRenameGame) return
-    showFeedback((await onRenameGame()) ? 'renamed' : 'rename-failed')
   }
 
   const handleClearStory = async () => {
@@ -321,22 +308,6 @@ export default function CharacterBar({
               📤
             </button>
           )}
-          <button
-            type="button"
-            onClick={handleRenameGame}
-            title="Přejmenovat aktuální hru"
-            className="w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
-          >
-            {feedback === 'renamed' ? '✓' : feedback === 'rename-failed' ? '✗' : '✏️'}
-          </button>
-          <button
-            type="button"
-            onClick={() => onEditNarrator?.()}
-            title="Vypravěč kampaně – portrét"
-            className="w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
-          >
-            🎭
-          </button>
           {onOpenAiProviders && (
             <button
               type="button"
@@ -345,16 +316,6 @@ export default function CharacterBar({
               className="w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
             >
               🧠
-            </button>
-          )}
-          {onOpenRules && (
-            <button
-              type="button"
-              onClick={onOpenRules}
-              title="Kostky a pravidla pod příběhem"
-              className="w-8 h-8 rounded-md border bg-black/50 flex items-center justify-center cursor-pointer text-sm hover:bg-black/80 transition-all border-[var(--accent)]/60 text-[var(--accent)] hover:border-[var(--accent)]"
-            >
-              🎲
             </button>
           )}
           {onOpenCampaignSettings && (

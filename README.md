@@ -95,14 +95,14 @@ Jádro žádného AI vypravěče nemá (vestavěný vypravěč 🤖 byl odstran�
   do scény a repliku tahu jde přegenerovat 🔁. Podrobnosti v [README modulu](modules/narrator-turn/README.md).
 - Další generátory jsou v nabídce ✨ v liště scény (🌅 Začátek scény, Náhodná tabulka…).
 - Kampaň má **jediného vypravěče**. Jeho jméno (Storyteller, GM…; výchozí „Vypravěč“) se nastavuje v ⚙️ Nastavení
-  kampaně a pod ním jde vypravěč do AI, do Obsidianu i do všech exportů; 🎭 v pásu kampaně otevře jeho portrét.
+  kampaně a pod ním jde vypravěč do AI, do Obsidianu i do všech exportů; tamtéž je i jeho portrét.
 - Kdo z postav scény hraje AI, se volí v dialogu scény (✏️) – 🤖 u vybrané postavy. Tamtéž je **zadání scény pro AI**
   (atmosféra a typ scény), které dostane každý generátor v té scéně. Texty od AI mají značku 🤖 AI.
 - **Shrnutí děje scény**: dialog scény (✏️) má víceřádkové markdown pole „Shrnutí děje scény“ – rychlý kontext pro tebe
   i AI. Tlačítko „🤖 Shrnout pomocí AI“ pošle přepis scény AI přiřazené shrnutí (u 🔞 scén shrnutí pro dospělé)
   s promptem `prompts/scene-summary-prompt.md` (`AI_SUMMARY_PROMPT_PATH`) a výsledek vloží do pole (scéně s výchozím
   názvem „Scéna N“ navrhne i název); uloží se až tlačítkem „Uložit“ (v exportu do Obsidianu za značkou `<!-- summary -->` v souboru scény).
-- **Kostky a pravidla pod příběhem**: tlačítko 🎲 v horní liště otevře dialog s markdown popisem pravidlového systému,
+- **Kostky a pravidla pod příběhem**: v ⚙️ Nastavení kampaně (Upravit pravidla…) se otevře dialog s markdown popisem pravidlového systému,
   který pod příběhem používáš (VtM 5e, D&D 5e, Fate…, případně vlastní tabulka pro výklad orákula). Ke shrnutí scény
   i do textového exportu hry (📤) jdou pravidla vždy spolu s promptem `prompts/rules-prompt.md` (`AI_RULES_PROMPT_PATH`),
   který vysvětluje, že si házíš kostkami jako orákulem. Zda je dostane i generátor modulu, je nastavení modulu
