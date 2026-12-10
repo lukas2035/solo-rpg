@@ -32,6 +32,11 @@ export default function SceneBar({ scenes, currentSceneId, onSelect, onCreate, o
   const openStorylines = storylines.filter(s => s.status !== 'closed' || s.id === currentStorylineId).sort((a, b) => a.name.localeCompare(b.name, 'cs'))
   const sceneStoryline = current?.storylineId ? storylines.find(s => s.id === current.storylineId) ?? null : null
   const missingSummaries = scenes.filter(needsSummary).length
+  // Předchozí / následující v pořadí rozbalovacího seznamu
+  const index = current ? scenes.indexOf(current) : -1
+  const previous = index > 0 ? scenes[index - 1] : null
+  const next = index >= 0 && index < scenes.length - 1 ? scenes[index + 1] : null
+  const stepButton = 'shrink-0 w-7 h-7 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all disabled:opacity-30 disabled:hover:bg-black/50 disabled:hover:border-[var(--accent)]/60 disabled:cursor-default'
 
   return (
     <div className="relative z-10 flex items-center gap-2 px-4 py-1.5 bg-black/60 border-b border-[var(--accent)]/40 text-sm">
@@ -48,6 +53,26 @@ export default function SceneBar({ scenes, currentSceneId, onSelect, onCreate, o
           </option>
         ))}
       </select>
+      <button
+        type="button"
+        onClick={() => previous && onSelect(previous.id)}
+        disabled={!previous}
+        title={previous ? `Předchozí scéna: ${previous.title}` : 'Žádná předchozí scéna'}
+        aria-label="Předchozí scéna"
+        className={stepButton}
+      >
+        ◀
+      </button>
+      <button
+        type="button"
+        onClick={() => next && onSelect(next.id)}
+        disabled={!next}
+        title={next ? `Následující scéna: ${next.title}` : 'Žádná následující scéna'}
+        aria-label="Následující scéna"
+        className={stepButton}
+      >
+        ▶
+      </button>
       <button
         type="button"
         onClick={onCreate}
