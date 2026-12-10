@@ -3,6 +3,7 @@ import type {
   EntityKind,
   GameSetup,
   GraphSnapshot,
+  GraphWriteResult,
   ImageRef,
   ProseDoc,
   SceneMeta,
@@ -175,6 +176,14 @@ export interface CampaignActions {
    * nejdřív přestat id vyžadovat, jinak je editor při další úpravě rozdá znovu. Mimo prózu nic neudělá.
    */
   clearProseBlockIds(): Promise<void>
+  /** Znovu načte graf entit a scény (po zápisu modulu do grafu přes jeho server); ohlásí `graph.changed` */
+  refreshGraph(): Promise<void>
+  /**
+   * Vrátí jednu změnu grafu, resp. všechny změny jednoho běhu generování, přes historii grafu jádra
+   * (docs/ARCHITECTURE_ENTITY_GRAPH.md §6.5) – jako hráč tlačítkem v historii. Pak graf znovu načte.
+   */
+  revertGraphChange(changeId: number): Promise<GraphWriteResult>
+  revertGraphRun(runId: string): Promise<GraphWriteResult>
   /** Otevře prohlížeč stopy běhu generování (§8.3) */
   showGenerationRun(runId: string): void
   /** Otevře okno modulů na panelu tohoto modulu (nebo vynese odtržený panel do popředí) */
@@ -239,7 +248,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 export interface ModuleHostBridge {
   gameName: string
-  actions: Pick<CampaignActions, 'reload' | 'notify' | 'insertIntoScene' | 'updateSceneEntry' | 'saveProse' | 'clearProseBlockIds' | 'showGenerationRun'>
+  actions: Omit<CampaignActions, 'openPanel' | 'closePanel'>
   openPanel(moduleId: string, panelId: string): void
   closePanel(moduleId: string, panelId: string): void
   saveSettings(moduleId: string, settings: unknown): Promise<void>

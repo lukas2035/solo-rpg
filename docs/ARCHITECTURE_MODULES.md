@@ -507,6 +507,11 @@ export interface CampaignActions {
   saveProse(): Promise<void>
   /** Odstraní z prózy aktuální scény id textových bloků a uloží ji (modul má nejdřív přestat id vyžadovat) */
   clearProseBlockIds(): Promise<void>
+  /** Znovu načte graf entit a scény (po zápisu modulu do grafu přes jeho server); ohlásí `graph.changed` */
+  refreshGraph(): Promise<void>
+  /** Vrátí změnu grafu / všechny změny běhu přes historii grafu jádra (docs/ARCHITECTURE_ENTITY_GRAPH.md §6.5) a graf znovu načte */
+  revertGraphChange(changeId: number): Promise<GraphWriteResult>
+  revertGraphRun(runId: string): Promise<GraphWriteResult>
   /** Otevře prohlížeč stopy běhu generování (docs/ARCHITECTURE_AI_GENERATION.md §8.3) */
   showGenerationRun(runId: string): void
   /** Otevře okno modulů na daném panelu (nebo vynese odtržený panel do popředí) */

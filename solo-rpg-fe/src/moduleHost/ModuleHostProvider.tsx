@@ -40,7 +40,7 @@ interface ModuleHostProviderProps {
   modules: GameModulesState
   onModulesChange: (modules: GameModulesState) => void
   snapshot: CampaignSnapshot
-  actions: Pick<CampaignActions, 'reload' | 'notify' | 'insertIntoScene' | 'updateSceneEntry' | 'saveProse' | 'clearProseBlockIds'>
+  actions: Omit<CampaignActions, 'openPanel' | 'closePanel' | 'showGenerationRun'>
   runtime: ModuleRuntime
   children: ReactNode
 }
@@ -108,6 +108,9 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
       updateSceneEntry: (entryId, change) => latest.current.actions.updateSceneEntry(entryId, change),
       saveProse: () => latest.current.actions.saveProse(),
       clearProseBlockIds: () => latest.current.actions.clearProseBlockIds(),
+      refreshGraph: () => latest.current.actions.refreshGraph(),
+      revertGraphChange: changeId => latest.current.actions.revertGraphChange(changeId),
+      revertGraphRun: runId => latest.current.actions.revertGraphRun(runId),
       showGenerationRun: runId => setRunModal({ game: gameName, runId }),
     },
     openPanel(moduleId, panelId) {

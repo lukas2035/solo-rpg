@@ -1170,7 +1170,7 @@ export default function StoryEditor() {
 
   useEffect(() => { moduleRuntime.emit('scene.changed', { sceneId: currentSceneId }) }, [moduleRuntime, currentSceneId])
 
-  const moduleActions: Pick<CampaignActions, 'reload' | 'notify' | 'insertIntoScene' | 'updateSceneEntry' | 'saveProse' | 'clearProseBlockIds'> = {
+  const moduleActions: Omit<CampaignActions, 'openPanel' | 'closePanel' | 'showGenerationRun'> = {
     reload: async () => {
       if (!(await reloadFromVault())) throw new Error('Kampaň se nepodařilo znovu načíst.')
     },
@@ -1179,6 +1179,17 @@ export default function StoryEditor() {
     updateSceneEntry: (entryId, change) => updateSceneEntry(entryId, change),
     saveProse: async () => { if (isProse) await proseEditorRef.current?.save() },
     clearProseBlockIds: async () => { if (isProse) await proseEditorRef.current?.clearBlockIds() },
+    refreshGraph: () => refreshGraph(),
+    revertGraphChange: async changeId => {
+      const result = await api.revertGraphChange(gameName, changeId)
+      await refreshGraph()
+      return result
+    },
+    revertGraphRun: async runId => {
+      const result = await api.revertGraphRun(gameName, runId)
+      await refreshGraph()
+      return result
+    },
   }
 
   /** Vložení textu od generátoru modulu do aktuální scény (docs/ARCHITECTURE_AI_GENERATION.md §8.2) */
