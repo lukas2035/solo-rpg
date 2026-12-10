@@ -18,18 +18,15 @@ interface SceneBarProps {
   summaryProgress?: { done: number; total: number; title: string } | null
   /** Otevře dialog pro přípravu promptu obrázku (Midjourney) k aktuální scéně */
   onImagePrompt?: () => void
-  /** Dějové linky kampaně (přepínač aktuální linky nabízí neuzavřené) */
+  /** Dějové linky kampaně (kvůli lince aktuální scény) */
   storylines?: GraphEntity[]
-  currentStorylineId?: string | null
-  onCurrentStorylineChange?: (id: string | null) => void
   /** „Entita do scény“ – založit / připojit entitu k lince scény */
   onAddEntity?: () => void
 }
 
 /** Tenký pás pro přepínání scén (každá scéna = samostatný .md soubor ve vaultu) */
-export default function SceneBar({ scenes, currentSceneId, onSelect, onCreate, onEdit, onShowSummaries, onFillSummaries, summaryProgress = null, onImagePrompt, storylines = [], currentStorylineId = null, onCurrentStorylineChange, onAddEntity }: SceneBarProps) {
+export default function SceneBar({ scenes, currentSceneId, onSelect, onCreate, onEdit, onShowSummaries, onFillSummaries, summaryProgress = null, onImagePrompt, storylines = [], onAddEntity }: SceneBarProps) {
   const current = scenes.find(s => s.id === currentSceneId) ?? null
-  const openStorylines = storylines.filter(s => s.status !== 'closed' || s.id === currentStorylineId).sort((a, b) => a.name.localeCompare(b.name, 'cs'))
   const sceneStoryline = current?.storylineId ? storylines.find(s => s.id === current.storylineId) ?? null : null
   const missingSummaries = scenes.filter(needsSummary).length
   // Předchozí / následující v pořadí rozbalovacího seznamu
@@ -135,19 +132,6 @@ export default function SceneBar({ scenes, currentSceneId, onSelect, onCreate, o
         >
           🤖 {summaryProgress ? `Shrnutí ${summaryProgress.done + 1}/${summaryProgress.total}…` : `Doplnit shrnutí (${missingSummaries})`}
         </button>
-      )}
-      {onCurrentStorylineChange && (
-        <label className="shrink-0 flex items-center gap-1.5" title="Aktuální dějová linka kampaně – nové scény do ní patří automaticky">
-          <span className="text-[var(--accent)] font-semibold">🧵</span>
-          <select
-            value={currentStorylineId ?? ''}
-            onChange={(e) => onCurrentStorylineChange(e.target.value || null)}
-            className="bg-black/60 border border-[var(--accent)]/60 rounded-md px-2 py-1 text-[var(--text)] focus:outline-none focus:border-[var(--accent)] max-w-[14rem]"
-          >
-            <option value="">— žádná linka —</option>
-            {openStorylines.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        </label>
       )}
       {current?.description && (
         <span className="text-xs text-[var(--text)] opacity-70 truncate min-w-0 flex-1 max-w-md" title={current.description}>

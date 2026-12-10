@@ -18,8 +18,8 @@ interface GraphEntityModalProps {
   /** Předvyplněná nadřazená linka / místo u nové entity */
   createParentId?: string | null
   imageUrl: (entity: GraphEntity) => string | null
+  /** Linka aktuální scény (detail linky ji označí) */
   currentStorylineId: string | null
-  onSetCurrentStoryline: (id: string | null) => void
   /** Graf se změnil – znovu načíst (graf, místa, scény, postavy) */
   onChanged: () => Promise<void>
   /** Po založení nové entity (přepne dialog na její detail) */
@@ -42,7 +42,7 @@ const smallButton = 'px-2 py-1 rounded-md border border-[var(--accent)]/40 text-
 
 /** Detail entity grafu (jeden dialog pro všechny druhy): pole, tajemství, vazby, scény, historie, sloučení */
 export default function GraphEntityModal(props: GraphEntityModalProps) {
-  const { game, graph, scenes, entity, createKind, createParentId = null, imageUrl, currentStorylineId, onSetCurrentStoryline, onChanged, onCreated, onOpenEntity, onOpenScene, onCreateChild, onEditCharacter, moduleForm, onModuleErrors, onClose } = props
+  const { game, graph, scenes, entity, createKind, createParentId = null, imageUrl, currentStorylineId, onChanged, onCreated, onOpenEntity, onOpenScene, onCreateChild, onEditCharacter, moduleForm, onModuleErrors, onClose } = props
   const kind = entity?.kind ?? createKind
   const meta = GRAPH_KIND_META[kind]
   const isEdit = entity !== null
@@ -189,7 +189,6 @@ export default function GraphEntityModal(props: GraphEntityModalProps) {
     setBusy(true)
     try {
       await api.deleteGraphEntity(game, entity.id)
-      if (entity.id === currentStorylineId) onSetCurrentStoryline(null)
       await onChanged()
       onClose()
     } catch (err) {
@@ -246,17 +245,11 @@ export default function GraphEntityModal(props: GraphEntityModalProps) {
                   {entity.status === 'closed' ? 'Uzavřená' : 'Rozehraná'}
                 </span>
                 <button type="button" disabled={busy} onClick={() => void act(async () => {
-                  const closing = entity.status !== 'closed'
-                  await api.updateGraphEntity(game, entity.id, { status: closing ? 'closed' : 'active' })
-                  if (closing && entity.id === currentStorylineId) onSetCurrentStoryline(null)
+                  await api.updateGraphEntity(game, entity.id, { status: entity.status !== 'closed' ? 'closed' : 'active' })
                 })} className={smallButton}>
                   {entity.status === 'closed' ? 'Znovu otevřít' : 'Uzavřít linku'}
                 </button>
-                {entity.status !== 'closed' && (
-                  entity.id === currentStorylineId
-                    ? <span className="text-xs text-[var(--accent)]">★ Aktuální linka kampaně</span>
-                    : <button type="button" onClick={() => onSetCurrentStoryline(entity.id)} className={smallButton} title="Nové scény budou patřit do této linky">☆ Nastavit jako aktuální</button>
-                )}
+                {entity.id === currentStorylineId && <span className="text-xs text-[var(--accent)]">★ Linka aktuální scény</span>}
               </div>
             )}
 

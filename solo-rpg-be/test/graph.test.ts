@@ -50,11 +50,6 @@ async function entity(id: string) {
   return graph.entities.find(e => e.id === id)
 }
 
-async function setCurrentStoryline(id: string | null): Promise<void> {
-  const setup = (await storage.getGame(G))!.setup
-  await storage.saveSetup(G, { ...setup, preferences: { ...setup.preferences, currentStorylineId: id } })
-}
-
 describe('entity grafu', () => {
   it('založí, upraví a smaže entitu každého druhu', async () => {
     const storyline = await create({ kind: 'storyline', name: 'Noční sklady', state: 'Marek má zjistit, co se děje.' })
@@ -127,31 +122,34 @@ describe('vazby', () => {
 })
 
 describe('scény a dějové linky', () => {
-  it('přiřazení, hromadné přiřazení, aktuální linka u nové scény', async () => {
+  it('přiřazení, hromadné přiřazení, linka předchozí scény u nové scény', async () => {
     const line = await create({ kind: 'storyline', name: 'Linka scén' })
     const s1 = await storage.createScene(G, { title: 'Linka 1' })
     expect(s1.storylineId).toBeNull()
 
-    await setCurrentStoryline(line)
+    // Nová scéna převezme linku scény, za kterou se vkládá
+    await storage.setScenesStoryline(G, [s1.id], line, player)
     const s2 = await storage.createScene(G, { title: 'Linka 2' })
     expect(s2.storylineId).toBe(line)
-    // Výslovné null má přednost před aktuální linkou
+    // Výslovné null má přednost
     const s3 = await storage.createScene(G, { title: 'Linka 3', storylineId: null })
     expect(s3.storylineId).toBeNull()
+    // Předchozí scéna bez linky → žádná
+    const s4 = await storage.createScene(G, { title: 'Linka 4' })
+    expect(s4.storylineId).toBeNull()
 
-    await storage.setScenesStoryline(G, [s1.id, s3.id], line, player)
+    await storage.setScenesStoryline(G, [s3.id, s4.id], line, player)
     const scenes = await storage.listScenes(G)
-    expect(scenes.filter(s => [s1.id, s2.id, s3.id].includes(s.id)).map(s => s.storylineId)).toEqual([line, line, line])
+    expect(scenes.filter(s => [s1.id, s2.id, s3.id, s4.id].includes(s.id)).map(s => s.storylineId)).toEqual([line, line, line, line])
 
-    // Uzavřená aktuální linka se nové scéně nepřiřadí
+    // Uzavřená linka předchozí scény se nové scéně nepřiřadí
     await storage.updateGraphEntity(G, line, { status: 'closed' }, player)
-    expect((await storage.createScene(G, { title: 'Linka 4' })).storylineId).toBeNull()
+    expect((await storage.createScene(G, { title: 'Linka 5' })).storylineId).toBeNull()
 
-    // Bez aktuální linky nic; smazání linky aktuální linku vynuluje
+    // Smazání linky ji odebere i scénám
     await storage.updateGraphEntity(G, line, { status: 'active' }, player)
     await storage.deleteGraphEntity(G, line, player)
-    expect((await storage.getGame(G))!.setup.preferences.currentStorylineId).toBeNull()
-    expect((await storage.createScene(G, { title: 'Linka 5' })).storylineId).toBeNull()
+    expect((await storage.createScene(G, { title: 'Linka 6' })).storylineId).toBeNull()
     expect((await storage.listScenes(G)).find(s => s.id === s1.id)?.storylineId).toBeNull()
   })
 

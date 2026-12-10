@@ -59,7 +59,7 @@ linky. Dvě věci to mohou rozbít a návrh s nimi počítá:
 - **Graf entit** – entity kampaně a vazby mezi nimi (tabulky `entities` a `links`, existují).
 - **Dějová linka** (`storyline`) – děj, do kterého patří scény; může obsahovat dílčí linky. V tomto dokumentu
   „linka“ znamená vždy dějovou linku; spojení dvou entit je „vazba“ (v kódu `link`).
-- **Aktuální dějová linka** – linka kampaně, ve které se právě hraje. Nová scéna do ní patří automaticky.
+- **Aktuální dějová linka** – linka aktuální scény. Nová scéna přebírá neuzavřenou linku předchozí scény.
 - **Stav entity** – krátký text „jak to s ní je teď“. Vlastní ho AI, hráč ho může přepsat.
 - **Poznámky entity** – text hráče (stávající sloupec `notes`). AI ho čte, nikdy nepřepisuje.
 - **Tajemství entity** – text, který ví jen vypravěč (kdo je napojený na Kindred). Hráči je skrytý, dokud si ho neodkryje.
@@ -389,8 +389,9 @@ shrnutí scény → shrnutí dílčí linky → stav nadřazené linky. (Postup 
   s hledáním; detail entity = jméno, další jména, stav, poznámky, vazby s větami, scény. Hlavně na čtení; vše jde
   přepsat nebo smazat. Žádné formuláře s parametry. Otevírá se jako dialog (🧵 v liště postav; Escape zavře) – při čtení
   textu se nepoužívá, takže nemá ubírat místo scéně (rozhodl Lukáš 10. 12. 2026; původně panel vpravo).
-- **Aktuální dějová linka kampaně:** přepínač, ve které lince se právě hraje. **Nová scéna do ní patří
-  automaticky.** Hráč linku přeruší přepnutím jinam a později se do ní vrátí; rozehrané linky jsou po ruce. U scény
+- **Aktuální dějová linka** je linka aktuální scény. **Nová scéna převezme neuzavřenou linku předchozí scény**
+  (přepínač aktuální linky kampaně na pásu scény byl 11. 12. 2026 zrušen). Hráč linku přeruší tím, že nové scéně
+  vybere jinou, a později se do ní vrátí; rozehrané linky jsou po ruce. U scény
   jde linka změnit; přehled scén může být seskupený podle linek. Linku (i dílčí) zakládá hráč a může ji kdykoli
   přejmenovat – vše se váže přes id.
 - **Výběr postav do scény** nabízí nejdřív postavy aktuální linky (a jejích nadřazených), teprve pak ostatní.
@@ -491,8 +492,9 @@ Co se při implementaci rozhodlo podrobněji nebo jinak, než říká návrh (pl
 - **Historie zahrnuje i scénu:** přiřazení linky a místa scéně jsou změny `scene.storyline` / `scene.location`,
   vratné jako ostatní. Ruční úpravy nemají `runId`, v historii kampaně je tedy pohromadě jen běh AI.
 - **„Obnovit tuto verzi“** nastaví hodnotu, kterou daná změna zapsala; „Vrátit“ hodnotu před ní.
-- **Aktuální linka** je předvolba kampaně (`preferences.currentStorylineId`). Uzavření nebo smazání linky ji
-  vynuluje; nová scéna do uzavřené linky nepatří.
+- **Aktuální linka** je linka aktuální scény (`ModuleCampaign.currentStorylineId`). Předvolba
+  `preferences.currentStorylineId` se už nečte. Nová scéna bez výslovné linky převezme neuzavřenou linku scény, za
+  kterou se vkládá (i na serveru); do uzavřené linky nepatří.
 - **Duplicitní jméno** v rámci druhu vrátí `409` s `existingId`; UI nabídne otevřít nebo připojit existující entitu.
 - **Postava:** jméno a portrét se dál upravují v dialogu postavy (jméno skládá jméno, příjmení a přezdívku);
   detail v grafu na něj odkazuje. Slot modulů `entity.form` je v detailu všech čtyř druhů.

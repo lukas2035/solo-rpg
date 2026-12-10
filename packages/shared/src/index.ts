@@ -266,7 +266,10 @@ export const CampaignPreferencesSchema = z.object({
   newSceneAdult: z.boolean().default(false),
   /** Druh ruční korekce celé scény (🩹) – určuje prompt korektora */
   correctionMode: CorrectionModeSchema.default('language'),
-  /** Aktuální dějová linka kampaně – nová scéna do ní patří automaticky; null = žádná */
+  /**
+   * Bývalá „aktuální dějová linka kampaně“ (přepínač na pásu scény, zrušeno 11. 12. 2026) – nečte se; nová scéna přebírá
+   * linku předchozí scény, za aktuální linku se bere linka aktuální scény. Zůstává kvůli uloženým předvolbám
+   */
   currentStorylineId: z.string().min(1).nullable().default(null),
 })
 export type CampaignPreferences = z.infer<typeof CampaignPreferencesSchema>

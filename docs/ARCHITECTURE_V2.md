@@ -201,8 +201,8 @@ Návrh a důvody jsou v `ARCHITECTURE_ENTITY_GRAPH.md`, zadání jádra v `TASK_
   `data` = `{ note, by: 'player' | 'ai', sceneId }`. `parent` = nadřazená linka / nadřazené místo (bez cyklů).
   Scéna patří nejvýš do jedné linky (`storyline`) a nejvýš k jednomu místu (`location`). API scény mluví jmény,
   `SceneMeta.storylineId` je id.
-- **Aktuální dějová linka** kampaně je v `GameSettings.preferences.currentStorylineId`. Nová scéna do ní patří
-  automaticky; uzavřená nebo smazaná linka se jako aktuální nebere.
+- **Aktuální dějová linka** je linka aktuální scény. Nová scéna převezme neuzavřenou linku předchozí scény
+  (přepínač aktuální linky kampaně zrušen 11. 12. 2026).
 - **Historie:** každá změna grafu (i ruční, i linka a místo scény) je událost `graph.change` v `events` s hodnotou
   před a po, autorem, scénou, během a modulem. Nemaže se. Vrácení je nová změna; jde vrátit změnu, celý běh
   a „obnovit tuto verzi“ (hodnota, kterou změna zapsala). Tajemství je v grafu i v historii skryté, text vrací jen
@@ -214,8 +214,8 @@ Návrh a důvody jsou v `ARCHITECTURE_ENTITY_GRAPH.md`, zadání jádra v `TASK_
   `POST …/entities/:id/merge`, `PUT|DELETE …/graph/links/:a/:b`, `PUT …/graph/scenes/storyline` (hromadně),
   `GET …/graph/changes`, `POST …/changes/:id/revert|restore`, `POST …/runs/:run/revert`. Moduly mají totéž přes
   `storage` (`ARCHITECTURE_MODULES.md` §6.2) a hook `onSceneSummarized`.
-- **UI:** prohlížeč grafu (🧵, záložky podle druhu, linky a místa jako strom), detail entity s historií, přepínač
-  aktuální linky a 🧩 „Entita do scény“ na pásu scény, linka a nové místo v dialogu scény, hromadné přiřazení linky
+- **UI:** prohlížeč grafu (🧵, záložky podle druhu, linky a místa jako strom), detail entity s historií,
+  🧩 „Entita do scény“ na pásu scény, linka a nové místo v dialogu scény, hromadné přiřazení linky
   v přehledu scén, historie kampaně (🕘). Výběr postav do scény nabízí nejdřív postavy linky scény.
 - Místa mají vedle API grafu i starší `…/locations` (název, nadřazené místo, obrázek, stav) a stejné metody
   v `storage` modulů; FE ho už nepoužívá. Obojí pracuje nad týmiž entitami a zapisuje do historie grafu jen API grafu.

@@ -386,8 +386,11 @@ export default function StoryEditor() {
     [graphModal, graph]
   )
   const storylines = useMemo(() => graph.entities.filter(e => e.kind === 'storyline'), [graph])
-  /** Aktuální linka kampaně, jen pokud existuje a není uzavřená (výchozí linka nové scény) */
-  const activeStorylineId = storylines.some(s => s.id === preferences.currentStorylineId && s.status !== 'closed') ? preferences.currentStorylineId : null
+  /** Aktuální linka = linka aktuální scény (graf a mapa ji zvýrazní) */
+  const activeStorylineId = currentScene?.storylineId ?? null
+  // Nová scéna navazuje na poslední: převezme její linku, není‑li uzavřená
+  const lastSceneStorylineId = scenes.length > 0 ? scenes[scenes.length - 1].storylineId : null
+  const newSceneStorylineId = lastSceneStorylineId && storylines.some(s => s.id === lastSceneStorylineId && s.status !== 'closed') ? lastSceneStorylineId : null
   /**
    * Interaktivní pohled: obrázek celý vlevo, scéna ve sloupci vpravo, horní lišty skryté. Hraná scéna ukazuje pozadí,
    * próza obrázek z textu (podle scrollování, nebo na který autor klikl).
@@ -1123,16 +1126,11 @@ export default function StoryEditor() {
     setLocations(detail.locations)
     setScenes(detail.scenes)
     setCharacters(prev => [...detail.setup.characters, ...prev.filter(c => isEphemeral(c) && !detail.setup.characters.some(d => d.name === c.name))])
-    // Smazaná linka už není aktuální (BE ji vynuloval i v uložených předvolbách)
-    setPreferences(prev => (prev.currentStorylineId && !loadedGraph.entities.some(e => e.id === prev.currentStorylineId) ? { ...prev, currentStorylineId: null } : prev))
     moduleRuntime.emit('graph.changed', {})
   }
 
   /** Jen graf – po změnách postav mimo graf (jméno, portrét, smazání); chyba se jen zaloguje */
   const refreshGraphSilently = () => api.getGraph(gameName).then(g => { setGraph(g); moduleRuntime.emit('graph.changed', {}) }).catch(error => console.error('Načtení grafu selhalo:', error))
-
-  /** Aktuální dějová linka kampaně – předvolba, uloží se autosavem nastavení */
-  const setCurrentStoryline = (id: string | null) => setPreferences(prev => ({ ...prev, currentStorylineId: id }))
 
   /** Nové místo z dialogu scény; vrací jeho název (scéna se na místo odkazuje názvem) */
   const createLocationFromSceneModal = async (name: string): Promise<string> => {
@@ -1157,8 +1155,8 @@ export default function StoryEditor() {
     currentEntries: toApiEntries(storyEntries),
     currentProse: isProse && proseDoc?.sceneId === currentSceneId ? proseDoc.doc : null,
     graph,
-    currentStorylineId: preferences.currentStorylineId,
-  }), [gameName, currentSettings, characters, setupNarrator, modules, scenes, locations, currentScene, storyEntries, isProse, proseDoc, currentSceneId, graph, preferences.currentStorylineId])
+    currentStorylineId: currentScene?.storylineId ?? null,
+  }), [gameName, currentSettings, characters, setupNarrator, modules, scenes, locations, currentScene, storyEntries, isProse, proseDoc, currentSceneId, graph])
 
   useEffect(() => { moduleRuntime.emit('scene.changed', { sceneId: currentSceneId }) }, [moduleRuntime, currentSceneId])
 
@@ -1334,8 +1332,6 @@ export default function StoryEditor() {
         summaryProgress={bulkSummary}
         onImagePrompt={() => setShowImagePrompt(true)}
         storylines={storylines}
-        currentStorylineId={activeStorylineId}
-        onCurrentStorylineChange={setCurrentStoryline}
         onAddEntity={() => setSceneEntityOpen(true)}
       />
       )}
@@ -1695,7 +1691,6 @@ export default function StoryEditor() {
           createParentId={graphModal.mode === 'create' ? graphModal.parentId ?? null : null}
           imageUrl={graphEntityImage}
           currentStorylineId={activeStorylineId}
-          onSetCurrentStoryline={setCurrentStoryline}
           onChanged={refreshGraph}
           onCreated={(id) => setGraphModal({ mode: 'edit', id })}
           onOpenEntity={openGraphEntity}
@@ -1755,7 +1750,7 @@ export default function StoryEditor() {
           allLocations={locations}
           onCreateLocation={createLocationFromSceneModal}
           storylines={storylines}
-          defaultStorylineId={activeStorylineId}
+          defaultStorylineId={newSceneStorylineId}
           storylineCharacters={(id) => storylineCharacterNames(graph, id)}
           allNotes={notes}
           defaultNotes={scenes.length > 0 ? scenes[scenes.length - 1].notes : []}

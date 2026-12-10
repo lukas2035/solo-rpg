@@ -1073,12 +1073,12 @@ export class PostgresProvider implements StorageProvider {
       // Připnuté poznámkové listy se dědí ze sousední scény
       const noteIds = input.notes ? snap.resolveMany('note', input.notes) : neighbor ? snap.many(neighbor, 'notes').map(n => n.row.id) : []
       await this.setLinks(tx, snap.game.id, id, 'notes', noteIds)
-      // Bez výslovné linky patří nová scéna do aktuální linky kampaně (není‑li uzavřená)
+      // Bez výslovné linky převezme neuzavřenou linku scény, za kterou se vkládá (na začátku žádnou)
       let storylineId: string | null
       if (input.storylineId === undefined) {
-        const currentId = campaignPreferencesFrom(snap.game.preferences).currentStorylineId
-        const current = currentId ? snap.get('storyline', currentId) : undefined
-        storylineId = current && current.fields.status !== 'closed' ? current.row.id : null
+        const previousId = position > 1 && neighbor ? snap.one(neighbor, 'storyline')?.row.id : undefined
+        const previous = previousId ? snap.get('storyline', previousId) : undefined
+        storylineId = previous && previous.fields.status !== 'closed' ? previous.row.id : null
       } else storylineId = input.storylineId === null ? null : snap.require('storyline', input.storylineId).row.id
       await this.setLink(tx, snap.game.id, id, 'storyline', storylineId)
 

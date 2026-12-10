@@ -146,7 +146,7 @@ export interface CampaignSnapshot {
   currentProse: ProseDoc | null
   /** Graf entit kampaně bez textů tajemství (docs/ARCHITECTURE_ENTITY_GRAPH.md) */
   graph: GraphSnapshot
-  /** Aktuální dějová linka kampaně (`setup.preferences.currentStorylineId`) */
+  /** Dějová linka aktuální scény; null = žádná scéna nebo scéna bez linky */
   currentStorylineId: string | null
 }
 

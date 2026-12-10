@@ -184,7 +184,9 @@ mohou mít nadřazenou linku / místo. Scéna patří nejvýš do jedné linky a
 - **Prohlížeč grafu** (🧵 v liště postav): záložky Dějové linky / Postavy / Místa / Ostatní, hledání i podle dalších
   jmen, linky a místa jako strom. Detail entity: pole, vazby, dílčí linky / podřízená místa, scény, Smazat, Sloučit
   s…, záložka **Historie** (Vrátit, Obnovit tuto verzi). 🕘 otevře historii změn celé kampaně.
-- **Aktuální dějová linka** (přepínač 🧵 na pásu scény): nová scéna do ní patří automaticky. Linku jde uzavřít.
+- **Linka nové scény**: nová scéna (dialog ✏️) přebírá linku poslední scény, pokud není uzavřená (jinak žádnou);
+  místo a postavy přebírá z poslední scény taky. Za aktuální linku (zvýrazněnou v grafu a na mapě) se bere linka
+  aktuální scény. Linku jde uzavřít.
 - **🧩 Entita do scény:** založí postavu, místo nebo ostatní (nebo připojí existující) rovnou k lince scény s větou.
 - **Dialog scény:** výběr linky a „＋ Nové místo…“; výběr postav nabízí nejdřív postavy linky scény.
 - **Přehled shrnutí scén:** u scény její linka, filtr „jen bez linky“, zaškrtávání (Shift = úsek) a „Přiřadit linku“.

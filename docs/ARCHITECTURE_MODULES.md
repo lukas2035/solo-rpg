@@ -490,7 +490,7 @@ export interface CampaignSnapshot {
   currentProse: ProseDoc | null
   /** Graf entit bez textů tajemství (docs/ARCHITECTURE_ENTITY_GRAPH.md); tajemství jen přes server */
   graph: GraphSnapshot
-  /** Aktuální dějová linka kampaně */
+  /** Dějová linka aktuální scény */
   currentStorylineId: string | null
 }
 
