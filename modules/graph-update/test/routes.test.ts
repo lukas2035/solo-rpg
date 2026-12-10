@@ -15,7 +15,7 @@ import { openDatabase, type Database } from '../../../solo-rpg-be/src/storage/db
 import { GenerationRepository } from '../../../solo-rpg-be/src/storage/GenerationRepository.js'
 import { ModuleRepository } from '../../../solo-rpg-be/src/storage/ModuleRepository.js'
 import { PostgresProvider } from '../../../solo-rpg-be/src/storage/PostgresProvider.js'
-import { DEFAULT_SETTINGS, MODULE_ID, type GraphUpdateSettings, type UpdateResult, type UpdateStatus } from '../shared/index.js'
+import { DEFAULT_SETTINGS, MODULE_ID, type GraphUpdateSettings, type ScenePendingProposals, type UpdateResult, type UpdateStatus } from '../shared/index.js'
 import graphUpdate, { graphUpdateService } from '../server/index.js'
 
 const log = { warn() {}, info() {}, error() {}, debug() {}, trace() {}, fatal() {}, child: () => log } as unknown as FastifyBaseLogger
@@ -253,7 +253,12 @@ describe('běh aktualizace', () => {
     expect(linkBetween(g, adela, byName(g, 'Vectra Logistics')!.id)?.note).toBe('pracuje pro ni')
   })
 
+  it('místa jsou výchozí „rovnou“', () => {
+    expect(DEFAULT_SETTINGS.create.location).toBe('auto')
+  })
+
   it('místa „zeptat se“: návrh místo založení; přijetí založí i s vazbami a místem scény, odmítnutí ne', async () => {
+    await setSettings({ create: { character: 'auto', location: 'ask', other: 'auto' } })
     respond([
       { op: 'createEntity', ref: 'new1', kind: 'location', name: 'Vrátnice', state: 'Malá budka.' },
       { op: 'createEntity', ref: 'new2', kind: 'location', name: 'Hala', state: 'Velká hala.', parentRef: 'new1' },
@@ -269,6 +274,9 @@ describe('běh aktualizace', () => {
     const [vratnice, hala] = res.proposals
     expect(vratnice).toMatchObject({ sceneLocation: true, links: [{ otherId: stl, note: 'vchod do skladu' }] })
     expect(hala.parentProposalId).toBe(vratnice.id)
+    expect((await status()).pendingProposals).toBe(2)
+    const list = await app.inject({ method: 'GET', url: `${base()}/proposals` })
+    expect(list.json<ScenePendingProposals[]>().map(g => [g.sceneId, g.proposals.map(p => p.name)])).toEqual([[scene.id, ['Vrátnice', 'Hala']]])
 
     const accepted = await app.inject({ method: 'POST', url: `${base()}/scenes/${scene.id}/proposals/${vratnice.id}/accept`, payload: { name: 'Vrátnice u brány' } })
     expect(accepted.statusCode).toBe(200)
@@ -283,6 +291,34 @@ describe('běh aktualizace', () => {
     expect(byName(await graph(), 'Hala')).toBeUndefined()
     const again = await app.inject({ method: 'POST', url: `${base()}/scenes/${scene.id}/proposals/${hala.id}/accept` })
     expect(again.statusCode).toBe(400)
+    expect((await status()).pendingProposals).toBe(0)
+    expect((await app.inject({ method: 'GET', url: `${base()}/proposals` })).json()).toEqual([])
+  })
+
+  it('stejný návrh ze dvou scén: druhé přijetí použije entitu z prvního a doplní jen místo scény', async () => {
+    await setSettings({ create: { character: 'auto', location: 'ask', other: 'auto' } })
+    const second = await playScene('Zase ve skladu', stl)
+    const proposeBar = () => respond([
+      { op: 'createEntity', ref: 'new1', kind: 'location', name: 'Markův byt', state: 'Malý byt.' },
+      { op: 'setLocation', ref: 'new1' },
+    ])
+    proposeBar()
+    const [first] = (await update(scene)).proposals
+    proposeBar()
+    const [again] = (await update(second)).proposals
+    expect((await status()).pendingProposals).toBe(2)
+
+    for (const [s, p] of [[scene, first], [second, again]] as const) {
+      const res = await app.inject({ method: 'POST', url: `${base()}/scenes/${s.id}/proposals/${p.id}/accept`, payload: { state: s === scene ? 'Malý byt.' : 'Jiný popis.' } })
+      expect(res.statusCode).toBe(200)
+    }
+    const g = await graph()
+    const bars = g.entities.filter(e => e.name === 'Markův byt')
+    expect(bars).toHaveLength(1)
+    expect(bars[0].state).toBe('Malý byt.')
+    expect((await sceneNow(scene)).location).toBe('Markův byt')
+    expect((await sceneNow(second)).location).toBe('Markův byt')
+    expect((await status()).pendingProposals).toBe(0)
   })
 
   it('kolize jména použije existující entitu a nezmění její stav', async () => {

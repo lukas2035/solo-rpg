@@ -11,6 +11,9 @@ export interface UpdateContextValue {
   /** Panel u scény je otevřený (platí pro každou scénu, na kterou hráč přepne) */
   dockOpen: boolean
   setDockOpen(open: boolean): void
+  /** Souhrnný dialog v liště kampaně (dohnání grafu a návrhy k potvrzení) */
+  dialogOpen: boolean
+  setDialogOpen(open: boolean): void
   refresh(): Promise<void>
   requestUpdate(sceneId: string): Promise<void>
   catchUp(): Promise<void>

@@ -2,27 +2,35 @@ import { useState } from 'react'
 import { useCampaign } from '@solo-rpg/module-sdk/client'
 import { NestedDialog, ToolbarButton } from '@solo-rpg/module-sdk/ui'
 import { formatTime, primaryButtonClass } from './labels.js'
+import { PendingProposals } from './Proposals.js'
 import { useUpdate } from './updateContext.js'
 
 const scenesWord = (n: number) => (n === 1 ? 'scéna' : n >= 2 && n <= 4 ? 'scény' : 'scén')
 
-/** Slot `campaign.toolbar`: ukazatel nezpracovaných scén a dialog dohnání */
+const proposalsWord = (n: number) => (n === 1 ? 'návrh čeká' : n >= 2 && n <= 4 ? 'návrhy čekají' : 'návrhů čeká')
+
+/** Slot `campaign.toolbar`: ukazatel nezpracovaných scén a čekajících návrhů; souhrnný dialog */
 export function CatchUpButton() {
   const update = useUpdate()
-  const [open, setOpen] = useState(false)
+  const open = update.dialogOpen
   const count = update.status?.unprocessed.length ?? 0
-  if (!update.busy && count === 0 && !open) return null
+  const pending = update.status?.pendingProposals ?? 0
+  if (!update.busy && count === 0 && pending === 0 && !open) return null
+  const parts = [
+    count > 0 ? `${count} ${scenesWord(count)} zatím není v grafu` : '',
+    pending > 0 ? `${pending} ${proposalsWord(pending)} na potvrzení` : '',
+  ].filter(Boolean)
   return (
     <>
       <ToolbarButton
         icon={<span className={update.busy ? 'animate-pulse' : ''}>🕸</span>}
-        title={update.busy ? 'Aktualizace grafu: zapisuji scény do grafu…' : `Aktualizace grafu: ${count} ${scenesWord(count)} zatím není v grafu`}
-        badge={count}
+        title={update.busy ? 'Aktualizace grafu: zapisuji scény do grafu…' : `Aktualizace grafu: ${parts.join(', ') || 'vše zapsáno'}`}
+        badge={count + pending}
         dot={!!update.status?.lastError}
         active={open}
-        onClick={() => setOpen(true)}
+        onClick={() => update.setDialogOpen(true)}
       />
-      {open && <CatchUpDialog close={() => setOpen(false)} />}
+      {open && <CatchUpDialog close={() => update.setDialogOpen(false)} />}
     </>
   )
 }
@@ -47,9 +55,9 @@ function CatchUpDialog({ close }: { close(): void }) {
       <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={close}>
         <div
           onClick={e => e.stopPropagation()}
-          className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-5 w-[560px] max-w-full max-h-full overflow-y-auto flex flex-col gap-3 text-left text-sm text-[var(--text)]"
+          className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-5 w-[640px] max-w-full max-h-full overflow-y-auto flex flex-col gap-3 text-left text-sm text-[var(--text)]"
         >
-          <h2 className="text-lg font-bold text-[var(--accent)]">🕸 Dohnání grafu</h2>
+          <h2 className="text-lg font-bold text-[var(--accent)]">🕸 Aktualizace grafu</h2>
           {update.busy ? (
             <>
               <p className="animate-pulse">
@@ -82,6 +90,7 @@ function CatchUpDialog({ close }: { close(): void }) {
               Chyba u scény „{status.lastError.sceneTitle}“ ({formatTime(status.lastError.at)}): {status.lastError.message}
             </p>
           )}
+          <PendingProposals />
           <div className="flex justify-end gap-2">
             {!update.busy && count > 0 && (
               <button type="button" onClick={() => void start()} className={primaryButtonClass}>

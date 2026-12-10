@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises'
-import { AiError, NotFoundError, ValidationError, formatTranscript, storyEntries, type ModuleServerContext } from '@solo-rpg/module-sdk/server'
+import { AiError, ConflictError, NotFoundError, ValidationError, formatTranscript, storyEntries, type ModuleServerContext } from '@solo-rpg/module-sdk/server'
 import { campaignNarratorName, proseDocToMarkdown, type GameDetail, type GraphOrigin, type SceneMeta } from '@solo-rpg/shared'
 import {
   CLOSE_GENERATOR_ID,
@@ -10,6 +10,7 @@ import {
   type GraphUpdateSettings,
   type JobData,
   type Proposal,
+  type ScenePendingProposals,
   type SceneUpdateData,
   type SceneUpdateState,
   type UpdateOutput,
@@ -43,6 +44,8 @@ interface Queue {
 }
 
 /** Chyba, po které nemá smysl pokračovat dalšími scénami (AI nenastavená, neplatný klíč, došel kredit) */
+const pendingOf = (data: SceneUpdateData | null | undefined): Proposal[] => data?.proposals?.filter(p => p.status === 'pending') ?? []
+
 const stopsQueue = (error: unknown) => error instanceof AiError && (error.status === 503 || [401, 402, 403].includes(error.httpStatus ?? 0))
 
 export class GraphUpdateService {
@@ -185,6 +188,7 @@ export class GraphUpdateService {
       queued: [...(queue?.queued ?? [])],
       unprocessed: unprocessed.map(s => s.id),
       unprocessedWithoutStoryline: unprocessed.filter(s => !s.storylineId).length,
+      pendingProposals: detail.scenes.reduce((n, s) => n + pendingOf(all[s.id]).length, 0),
       lastError: job?.lastError ?? null,
     }
   }
@@ -272,6 +276,17 @@ export class GraphUpdateService {
 
   // ---------- návrhy ----------
 
+  /** Čekající návrhy všech scén v pořadí děje – pro souhrnný dialog potvrzení */
+  async pendingProposals(game: string): Promise<ScenePendingProposals[]> {
+    const detail = await this.ctx.storage.getGame(game)
+    if (!detail) throw new NotFoundError(`Hra „${game}“ neexistuje.`)
+    const all = await this.ctx.data.byEntity<SceneUpdateData>(game, 'scene')
+    return [...detail.scenes]
+      .sort((a, b) => a.order - b.order)
+      .map(scene => ({ sceneId: scene.id, proposals: pendingOf(all[scene.id]) }))
+      .filter(s => s.proposals.length > 0)
+  }
+
   private async proposalOf(game: string, sceneId: string, proposalId: string): Promise<{ data: SceneUpdateData; proposal: Proposal }> {
     const data = await this.ctx.data.get<SceneUpdateData>(game, 'scene', sceneId)
     const proposal = data?.proposals.find(p => p.id === proposalId)
@@ -286,19 +301,27 @@ export class GraphUpdateService {
     const origin: GraphOrigin = { by: 'ai', sceneId, runId: data.lastRunId, moduleId: this.ctx.moduleId }
     const accepted = (id: string | undefined) => (id ? data.proposals.find(p => p.id === id && p.status === 'accepted')?.entityId : undefined)
     const parentId = proposal.parentId ?? accepted(proposal.parentProposalId)
-    const created = await this.ctx.storage.createGraphEntity(
-      game,
-      {
-        kind: proposal.kind,
-        name: edit.name ?? proposal.name,
-        aliases: proposal.aliases,
-        state: edit.state ?? proposal.state,
-        ...(proposal.secret ? { secret: proposal.secret } : {}),
-        ...(parentId && proposal.kind === 'location' ? { parentId } : {}),
-      },
-      origin,
-    )
-    const entityId = created.entityId!
+    let entityId: string
+    try {
+      const created = await this.ctx.storage.createGraphEntity(
+        game,
+        {
+          kind: proposal.kind,
+          name: edit.name ?? proposal.name,
+          aliases: proposal.aliases,
+          state: edit.state ?? proposal.state,
+          ...(proposal.secret ? { secret: proposal.secret } : {}),
+          ...(parentId && proposal.kind === 'location' ? { parentId } : {}),
+        },
+        origin,
+      )
+      entityId = created.entityId!
+    } catch (error) {
+      // Entita se stejným jménem už je v grafu (týž návrh z jiné scény přijatý dřív, nebo ji založil hráč):
+      // použije se ta – vazby a místo scény se doplní, její stav zůstane
+      if (!(error instanceof ConflictError && error.existingId)) throw error
+      entityId = error.existingId
+    }
     // Vazby návrhu a vazby dřív přijatých návrhů, které na tento odkazují
     for (const link of proposal.links) {
       const other = link.otherId ?? accepted(link.otherProposalId)

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { AcceptProposalSchema, type CloseResult, type UpdateResult, type UpdateStatus } from '../shared/index.js'
+import { AcceptProposalSchema, type CloseResult, type ScenePendingProposals, type UpdateResult, type UpdateStatus } from '../shared/index.js'
 import type { GraphUpdateService } from './service.js'
 
 const GameParams = z.object({ game: z.string().min(1) })
@@ -32,6 +32,12 @@ export function registerRoutes(app: FastifyInstance, service: GraphUpdateService
   app.get('/scenes/:scene/result', async (request): Promise<UpdateResult> => {
     const { game, scene } = SceneParams.parse(request.params)
     return service.result(game, scene)
+  })
+
+  /** Čekající návrhy nových entit ze všech scén */
+  app.get('/proposals', async (request): Promise<ScenePendingProposals[]> => {
+    const { game } = GameParams.parse(request.params)
+    return service.pendingProposals(game)
   })
 
   app.post('/scenes/:scene/proposals/:proposal/accept', async (request): Promise<UpdateResult> => {

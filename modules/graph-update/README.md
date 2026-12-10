@@ -19,9 +19,16 @@ Zapíná se per kampaň (okno Moduly).
 ## Co hráč vidí (dock 🕸 u scény)
 - Výsledek posledního běhu: provedené změny s tlačítkem **Vrátit** (jednotlivě i celý běh), změny, které jádro
   přeskočilo (novější hodnota z pozdější scény, věta vazby od hráče), a zahozené položky odpovědi AI s důvodem.
-- **Návrhy** – entity druhu nastaveného na „zeptat se“ (výchozí: místa). Před přijetím jde upravit jméno a stav;
-  přijetí entitu založí i s vazbami (a případně ji nastaví jako místo scény).
+- Čekají-li ve scéně návrhy k potvrzení, dock na ně jen upozorní a otevře souhrnný dialog (viz níže).
 - 🔍 stopa běhu (běh je vždy tajný – AI dostává tajemství entit).
+
+## Souhrnný dialog (🕸 v liště kampaně, slot `campaign.toolbar`)
+- Tlačítko se ukáže, když nějaká scéna není v grafu nebo čekají návrhy; odznak je jejich součet.
+- **Dohnání**: zpracuje všechny nezpracované scény v pořadí děje.
+- **Návrhy k potvrzení** ze všech scén najednou, po scénách – entity druhu nastaveného na „zeptat se“ (výchozí
+  žádný). Před přijetím jde upravit jméno a stav; přijetí entitu založí i s vazbami (a případně ji nastaví jako místo
+  scény). Stejné jméno navržené ve více scénách se založí jednou – další přijetí použije už založenou entitu (doplní
+  vazby a místo scény, stav nepřepíše).
 
 ## Uzavření linky (🏁 v detailu dějové linky, slot `entity.form`)
 AI ze shrnutí scén linky (a stavů jejích uzavřených dílčích linek) napíše **celkové shrnutí**, které nahradí stav
@@ -31,7 +38,8 @@ jen uzavře (bez AI).
 
 ## Nastavení (okno Moduly)
 - **Po shrnutí scény rovnou zpracovat** (výchozí ano).
-- **Zakládání entit** po druzích (postava, místo, ostatní): rovnou / zeptat se / nezakládat. Linky zakládá jen hráč.
+- **Zakládání entit** po druzích (postava, místo, ostatní): rovnou / zeptat se / nezakládat; výchozí všude
+  „rovnou“. Linky zakládá jen hráč.
 - **Délka stavu** entity (~80 slov) a dějové linky (~250 slov) – orientační, jde do promptu.
 
 ## Data
@@ -50,4 +58,4 @@ scény. Odpověď je JSON se seznamem operací (`createEntity`, `updateState`, `
 
 ## API (`/api/games/:game/modules/graph-update`)
 `GET /status`, `POST /scenes/:scene/update`, `POST /catch-up`, `GET /scenes/:scene/result`,
-`POST /scenes/:scene/proposals/:id/accept|reject`, `POST /storylines/:id/close`.
+`GET /proposals`, `POST /scenes/:scene/proposals/:id/accept|reject`, `POST /storylines/:id/close`.

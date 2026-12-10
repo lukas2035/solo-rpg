@@ -18,6 +18,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<UpdateStatus | null>(null)
   const [version, setVersion] = useState(0)
   const [dockOpen, setDockOpen] = useState(false)
+  const [dialogOpen, setDialogOpen] = useState(false)
   const busy = !!status && (status.running !== null || status.queued.length > 0)
 
   // Dokončená scéna (jiná běžící nebo konec fronty) → graf a výsledky znovu
@@ -83,8 +84,8 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   }, [api, apply, notify])
 
   const value = useMemo<UpdateContextValue>(
-    () => ({ status, busy, version, dockOpen, setDockOpen, refresh, requestUpdate, catchUp }),
-    [status, busy, version, dockOpen, refresh, requestUpdate, catchUp],
+    () => ({ status, busy, version, dockOpen, setDockOpen, dialogOpen, setDialogOpen, refresh, requestUpdate, catchUp }),
+    [status, busy, version, dockOpen, dialogOpen, refresh, requestUpdate, catchUp],
   )
   return <UpdateContext.Provider value={value}>{children}</UpdateContext.Provider>
 }

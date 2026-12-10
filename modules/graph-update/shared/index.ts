@@ -23,10 +23,10 @@ export const GraphUpdateSettingsSchema = z.object({
   create: z
     .object({
       character: CreateModeSchema.default('auto'),
-      location: CreateModeSchema.default('ask'),
+      location: CreateModeSchema.default('auto'),
       other: CreateModeSchema.default('auto'),
     })
-    .default({ character: 'auto', location: 'ask', other: 'auto' }),
+    .default({ character: 'auto', location: 'auto', other: 'auto' }),
   /** Orientační délka stavu entity ve slovech */
   stateWords: z.number().int().min(20).max(400).default(80),
   /** Orientační délka stavu dějové linky ve slovech */
@@ -36,7 +36,7 @@ export type GraphUpdateSettings = z.infer<typeof GraphUpdateSettingsSchema>
 
 export const DEFAULT_SETTINGS: GraphUpdateSettings = {
   autoOnSummary: true,
-  create: { character: 'auto', location: 'ask', other: 'auto' },
+  create: { character: 'auto', location: 'auto', other: 'auto' },
   stateWords: 80,
   storylineStateWords: 250,
 }
@@ -142,7 +142,15 @@ export interface UpdateStatus {
   unprocessed: string[]
   /** Z nich scény bez dějové linky */
   unprocessedWithoutStoryline: number
+  /** Počet návrhů nových entit čekajících na potvrzení (ve všech scénách) */
+  pendingProposals: number
   lastError: JobData['lastError']
+}
+
+/** GET /proposals – čekající návrhy po scénách v pořadí děje */
+export interface ScenePendingProposals {
+  sceneId: string
+  proposals: Proposal[]
 }
 
 /** Stav zpracování jedné scény pro klienta */

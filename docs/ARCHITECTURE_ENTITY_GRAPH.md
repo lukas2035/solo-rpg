@@ -291,8 +291,8 @@ každá staví na grafu po té předchozí. Jeden běh nad 17 scénami najednou 
 a hůř by se vracel.
 
 Nastavení modulu určuje chování podle druhu entity: **založit rovnou** / **zeptat se** / **nezakládat**. Výchozí
-návrh: postavy a ostatní rovnou, místa „zeptat se“ – po běhu se nabídnou k zaškrtnutí s návrhem popisu, který hráč
-může přepsat (rozhodl Lukáš: místa chce potvrzovat).
+je u všech druhů „rovnou“ (rozhodl Lukáš 10. 12. 2026; původně se místa potvrzovala). Druhy na „zeptat se“ se po běhu
+nabídnou k zaškrtnutí s návrhem popisu, který hráč může přepsat – hromadně za celou kampaň v jednom dialogu.
 
 ### 6.2 Co AI dostane
 - text scény (repliky nebo próza) a její shrnutí,
@@ -513,8 +513,9 @@ a `modules/context-graph/README.md`):
   dohnání 📚. Poslední chyba fronty se ukládá do dat modulu.
 - **Běh aktualizace je vždy tajný** a nepoužívá builder kampaně (`context: false`): AI dostává vlastní výpis okolí
   linky s id (včetně sousedů nadřazených linek), rejstřík entit a skrytou paměť scény.
-- **Návrhy** („zeptat se“) jsou v datech modulu u scény; před přijetím jde upravit jméno a stav, přijetí založí
-  entitu i s vazbami (a případně ji nastaví jako místo scény).
+- **Návrhy** („zeptat se“) jsou v datech modulu u scény, potvrzují se ale hromadně v souhrnném dialogu modulu
+  (🕸 v liště kampaně); před přijetím jde upravit jméno a stav, přijetí založí entitu i s vazbami (a případně ji
+  nastaví jako místo scény). Stejné jméno z více scén se založí jednou, další přijetí použije existující entitu.
 - **Kontrakt modulů** dostal akce `refreshGraph`, `revertGraphChange` a `revertGraphRun` (`ARCHITECTURE_MODULES.md`
   §8.1) – modul po zápisu obnoví graf v klientu, nepotřebuje obecné „načti vše znovu“.
 - **Detail entity** v jádru převezme změny zvenku (např. doběhlá aktualizace) u polí, která hráč zrovna neupravuje.

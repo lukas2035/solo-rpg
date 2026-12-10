@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useCampaign, useCampaignActions } from '@solo-rpg/module-sdk/client'
-import { inputBarButtonClass, inputClass } from '@solo-rpg/module-sdk/ui'
+import { inputBarButtonClass } from '@solo-rpg/module-sdk/ui'
 import type { GraphChange } from '@solo-rpg/shared'
-import type { Proposal, UpdateResult } from '../shared/index.js'
-import { KIND_LABEL, STATE_LABEL, buttonClass, describeChange, errorMessage, formatTime, nameMap, skipReason } from './labels.js'
+import type { UpdateResult } from '../shared/index.js'
+import { STATE_LABEL, buttonClass, describeChange, errorMessage, formatTime, nameMap, skipReason } from './labels.js'
 import { useUpdateApi } from './api.js'
 import { useUpdate } from './updateContext.js'
 
-/** Výsledek posledního běhu scény; znovu se načte po dokončené scéně ve frontě a po změně grafu */
+/** Výsledek posledního běhu scény; znovu se načte po dokončené scéně ve frontě, po změně grafu a po rozhodnutí o návrzích */
 function useSceneResult(sceneId: string, enabled: boolean) {
   const api = useUpdateApi()
-  const { version } = useUpdate()
+  const { version, status } = useUpdate()
+  const pendingTotal = status?.pendingProposals
   const { graph } = useCampaign()
   const [loaded, setLoaded] = useState<{ sceneId: string; result: UpdateResult } | null>(null)
   useEffect(() => {
@@ -21,8 +22,8 @@ function useSceneResult(sceneId: string, enabled: boolean) {
       () => undefined, // panel zůstane bez výsledku
     )
     return () => { cancelled = true }
-  }, [api, sceneId, enabled, version, graph])
-  return { result: loaded?.sceneId === sceneId ? loaded.result : null, setResult: (result: UpdateResult) => setLoaded({ sceneId, result }) }
+  }, [api, sceneId, enabled, version, graph, pendingTotal])
+  return loaded?.sceneId === sceneId ? loaded.result : null
 }
 
 /** Tlačítko u psaní hrané scény i v liště prózy: otevře panel aktualizace grafu u scény */
@@ -47,20 +48,20 @@ export function DockToggle({ sceneId }: { sceneId: string }) {
 export function SceneDock({ sceneId }: { sceneId: string }) {
   const update = useUpdate()
   const open = update.dockOpen
-  const { result, setResult } = useSceneResult(sceneId, true)
+  const result = useSceneResult(sceneId, open)
   const pending = result?.proposals.filter(p => p.status === 'pending') ?? []
   const running = update.status?.running === sceneId
   const queued = update.status?.queued.includes(sceneId) ?? false
 
-  if (!open && !running && pending.length === 0) return null
+  if (!open && !running) return null
   if (!open) {
     return (
       <button
         type="button"
         onClick={() => update.setDockOpen(true)}
-        className={`self-start px-3 py-1 rounded-lg border border-[var(--accent)]/40 bg-black/80 text-sm text-left ${running ? 'animate-pulse' : ''}`}
+        className="self-start px-3 py-1 rounded-lg border border-[var(--accent)]/40 bg-black/80 text-sm text-left animate-pulse"
       >
-        🕸 {running ? 'Zapisuji scénu do grafu…' : `Aktualizace grafu: ${pending.length} ${pending.length === 1 ? 'návrh čeká' : 'návrhy čekají'} na potvrzení`}
+        🕸 Zapisuji scénu do grafu…
       </button>
     )
   }
@@ -90,12 +91,20 @@ export function SceneDock({ sceneId }: { sceneId: string }) {
       {update.status?.lastError?.sceneId === sceneId && (
         <p className="text-xs text-red-300">Poslední pokus selhal: {update.status.lastError.message}</p>
       )}
-      {result && result.runId && <RunChanges sceneId={sceneId} result={result} onResult={setResult} />}
+      {pending.length > 0 && (
+        <p className="flex flex-wrap items-center gap-2 text-xs">
+          <span>
+            {pending.length === 1 ? 'Čeká 1 návrh' : `Čekají ${pending.length} návrhy`} nové entity – potvrzují se hromadně za celou kampaň.
+          </span>
+          <button type="button" onClick={() => update.setDialogOpen(true)} className={buttonClass}>Otevřít návrhy</button>
+        </p>
+      )}
+      {result && result.runId && <RunChanges result={result} />}
     </div>
   )
 }
 
-function RunChanges({ sceneId, result, onResult }: { sceneId: string; result: UpdateResult; onResult(result: UpdateResult): void }) {
+function RunChanges({ result }: { result: UpdateResult }) {
   const { graph, scenes } = useCampaign()
   const { revertGraphChange, revertGraphRun, notify, showGenerationRun } = useCampaignActions()
   const names = useMemo(() => nameMap(graph, scenes), [graph, scenes])
@@ -116,7 +125,6 @@ function RunChanges({ sceneId, result, onResult }: { sceneId: string; result: Up
 
   return (
     <div className="flex flex-col gap-2">
-      <Proposals sceneId={sceneId} proposals={result.proposals} onResult={onResult} />
       <details open={result.applied.length > 0 && result.applied.length <= 12}>
         <summary className="cursor-pointer select-none">
           Provedené změny ({result.applied.length})
@@ -181,67 +189,5 @@ function ChangeItem({ change, names, reverted = false, note, children }: { chang
       </span>
       {children}
     </li>
-  )
-}
-
-/** Návrhy nových entit (druhy „zeptat se“): zaškrtávací seznam s upravitelným názvem a stavem */
-function Proposals({ sceneId, proposals, onResult }: { sceneId: string; proposals: Proposal[]; onResult(result: UpdateResult): void }) {
-  const api = useUpdateApi()
-  const { notify, refreshGraph } = useCampaignActions()
-  const pending = proposals.filter(p => p.status === 'pending')
-  const [checked, setChecked] = useState<Record<string, boolean>>({})
-  const [edits, setEdits] = useState<Record<string, { name: string; state: string }>>({})
-  const [busy, setBusy] = useState(false)
-  if (pending.length === 0) return null
-
-  const isChecked = (p: Proposal) => checked[p.id] ?? true
-  const editOf = (p: Proposal) => edits[p.id] ?? { name: p.name, state: p.state }
-  const setEdit = (p: Proposal, patch: Partial<{ name: string; state: string }>) => setEdits(prev => ({ ...prev, [p.id]: { ...editOf(p), ...patch } }))
-
-  const decide = async (accept: boolean) => {
-    const chosen = pending.filter(isChecked)
-    if (!chosen.length) return
-    setBusy(true)
-    try {
-      let last: UpdateResult | null = null
-      for (const p of chosen) {
-        const edit = editOf(p)
-        last = accept
-          ? await api.accept(sceneId, p.id, { name: edit.name.trim() || p.name, state: edit.state })
-          : await api.reject(sceneId, p.id)
-      }
-      if (last) onResult(last)
-      if (accept) await refreshGraph()
-    } catch (error) {
-      notify(errorMessage(error, 'Návrh se nepodařilo zpracovat.'), 'error')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="flex flex-col gap-2 p-2 rounded-md border border-[var(--accent)]/30">
-      <span className="font-semibold">Návrhy k potvrzení ({pending.length})</span>
-      {pending.map(p => {
-        const edit = editOf(p)
-        return (
-          <label key={p.id} className="flex items-start gap-2">
-            <input type="checkbox" checked={isChecked(p)} onChange={e => setChecked(prev => ({ ...prev, [p.id]: e.target.checked }))} className="mt-1.5" />
-            <span className="flex-1 flex flex-col gap-1">
-              <span className="flex items-center gap-2">
-                <input value={edit.name} onChange={e => setEdit(p, { name: e.target.value })} className={`${inputClass} flex-1`} />
-                <span className="text-xs opacity-60">{KIND_LABEL[p.kind]}{p.sceneLocation ? ' · místo scény' : ''}</span>
-              </span>
-              <textarea value={edit.state} onChange={e => setEdit(p, { state: e.target.value })} rows={2} placeholder="Stav" className={`${inputClass} resize-y text-xs`} />
-              {p.links.length > 0 && <span className="text-xs opacity-60">+ {p.links.length === 1 ? '1 vazba' : `${p.links.length} vazby`}</span>}
-            </span>
-          </label>
-        )
-      })}
-      <div className="flex gap-2">
-        <button type="button" disabled={busy} onClick={() => void decide(true)} className={buttonClass}>✓ Založit zaškrtnuté</button>
-        <button type="button" disabled={busy} onClick={() => void decide(false)} className={buttonClass}>✕ Odmítnout zaškrtnuté</button>
-      </div>
-    </div>
   )
 }
