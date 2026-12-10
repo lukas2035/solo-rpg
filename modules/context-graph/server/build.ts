@@ -32,6 +32,11 @@ interface Draft {
 }
 
 const oneLine = (text: string) => text.trim().replace(/\s*\n+\s*/g, ' ')
+/** Víceřádkový text (shrnutí s odrážkami) pod položkou seznamu: jednořádkový za dvojtečku, delší odsazený pod ni */
+const block = (text: string) => {
+  const lines = text.trim().split('\n').map(l => l.trimEnd()).filter(l => l.trim())
+  return lines.length <= 1 ? ` ${lines[0] ?? ''}` : `\n${lines.map(l => `  ${l}`).join('\n')}`
+}
 const stateOf = (e: GraphEntity) => (e.state.trim() ? ` Stav: ${oneLine(e.state)}` : '')
 const entitySource = (e: GraphEntity): ContextSource => ({ kind: e.kind, entityId: e.id, label: `${KIND_LABEL[e.kind]}: ${e.name}` })
 const sceneSource = (s: SceneMeta): ContextSource => ({ kind: 'scene-summary', entityId: s.id, label: `scéna: ${s.title}` })
@@ -182,8 +187,8 @@ export function buildGraphContext(input: GraphContextInput): BuiltContext {
     const closedChildren = graph.entities.filter(e => e.kind === 'storyline' && e.parentId === storyline.id && e.status === 'closed')
     // Uzavřené dílčí linky napřed, pak scény od nejnovější – ořez bere od konce, tedy nejstarší scény
     const items = [
-      ...closedChildren.map(c => `- Uzavřená dílčí linka **${c.name}**: ${c.state.trim() ? oneLine(c.state) : '(bez shrnutí)'}`),
-      ...withSummary.map(s => `- **${s.title}**: ${oneLine(s.summary)}`),
+      ...closedChildren.map(c => `- Uzavřená dílčí linka **${c.name}**:${c.state.trim() ? block(c.state) : ' (bez shrnutí)'}`),
+      ...withSummary.map(s => `- **${s.title}**:${block(s.summary)}`),
     ]
     const sources = [...closedChildren.map(c => [entitySource(c)]), ...withSummary.map(s => [sceneSource(s)])]
     if (items.length) drafts.push({ id: 'recent-scenes', title: 'Poslední scény linky', items, sources, reverseFrom: closedChildren.length })

@@ -161,6 +161,12 @@ describe('buildGraphContext', () => {
     expect(ctx.sections.find(s => s.id === 'recent-scenes')?.markdown ?? '').not.toContain('Příjezd')
   })
 
+  it('víceřádkové shrnutí zůstane odsazené pod scénou', () => {
+    const scenes = [scene('s1', 1, { storylineId: 'stl_sklad', title: 'Rampa', summary: 'Bedna zmizela.\n\n**Klíčové body**\n- kurýr lhal' }), SCENES[3]]
+    const ctx = buildGraphContext({ graph: GRAPH, secrets: {}, detail: { scenes } as unknown as GameDetail, scene: SCENES[3], settings: DEFAULT_SETTINGS, budgetTokens: 4000 })
+    expect(ctx.sections.find(s => s.id === 'recent-scenes')!.markdown).toContain('- **Rampa**:\n  Bedna zmizela.\n  **Klíčové body**\n  - kurýr lhal')
+  })
+
   it('zastaralé shrnutí ve varováních; počet scén podle nastavení', () => {
     const scenes = [...SCENES.slice(0, 3), scene('s3b', 3.5, { storylineId: 'stl_sklad', title: 'Zastaralá', summary: 'Staré.', summaryStale: true }), SCENES[3]]
     const ctx = buildGraphContext({ graph: GRAPH, secrets: {}, detail: { scenes } as unknown as GameDetail, scene: SCENES[3], settings: { ...DEFAULT_SETTINGS, sceneSummaries: 1 }, budgetTokens: 4000 })
