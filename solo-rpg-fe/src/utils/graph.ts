@@ -2,7 +2,7 @@ import type { GraphChange, GraphEntity, GraphEntityKind, GraphLink, GraphSnapsho
 
 /** Popisky druhů entit grafu v UI */
 export const GRAPH_KIND_META: Record<GraphEntityKind, { icon: string; label: string; plural: string; newLabel: string }> = {
-  storyline: { icon: '🧵', label: 'Dějová linka', plural: 'Dějové linky', newLabel: 'Nová dějová linka' },
+  storyline: { icon: '📖', label: 'Dějová linka', plural: 'Dějové linky', newLabel: 'Nová dějová linka' },
   character: { icon: '👤', label: 'Postava', plural: 'Postavy', newLabel: 'Nová postava' },
   location: { icon: '📍', label: 'Místo', plural: 'Místa', newLabel: 'Nové místo' },
   other: { icon: '🔹', label: 'Ostatní', plural: 'Ostatní', newLabel: 'Nová entita' },

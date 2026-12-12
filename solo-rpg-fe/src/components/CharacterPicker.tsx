@@ -115,7 +115,7 @@ export default function CharacterPicker({ game, label, allCharacters, selected, 
                     <span className="font-semibold truncate">{c.nickname}</span>
                     {c.name !== c.nickname && <span className="text-xs opacity-60 truncate">{c.name}</span>}
                   </span>
-                  {priorityNames.includes(c.name) && <span className="text-xs flex-shrink-0" title="Patří k dějové lince scény">🧵</span>}
+                  {priorityNames.includes(c.name) && <span className="text-xs flex-shrink-0" title="Patří k dějové lince scény">📖</span>}
                   {checked && onAiChange && (
                     <button
                       type="button"

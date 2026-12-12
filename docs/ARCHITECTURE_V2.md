@@ -214,7 +214,7 @@ Návrh a důvody jsou v `ARCHITECTURE_ENTITY_GRAPH.md`, zadání jádra v `TASK_
   `POST …/entities/:id/merge`, `PUT|DELETE …/graph/links/:a/:b`, `PUT …/graph/scenes/storyline` (hromadně),
   `GET …/graph/changes`, `POST …/changes/:id/revert|restore`, `POST …/runs/:run/revert`. Moduly mají totéž přes
   `storage` (`ARCHITECTURE_MODULES.md` §6.2) a hook `onSceneSummarized`.
-- **UI:** prohlížeč grafu (🧵, záložky podle druhu, linky a místa jako strom), detail entity s historií,
+- **UI:** prohlížeč grafu (🕸, záložky podle druhu, linky a místa jako strom), detail entity s historií,
   🧩 „Entita do scény“ na pásu scény, linka a nové místo v dialogu scény, hromadné přiřazení linky
   v přehledu scén, historie kampaně (🕘). Výběr postav do scény nabízí nejdřív postavy linky scény.
 - Místa mají vedle API grafu i starší `…/locations` (název, nadřazené místo, obrázek, stav) a stejné metody

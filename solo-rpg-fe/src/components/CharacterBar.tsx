@@ -430,7 +430,7 @@ export default function CharacterBar({
               graphOpen ? 'border-[var(--accent)] bg-[var(--accent)]/20' : 'border-[var(--accent)]/60'
             }`}
           >
-            🧵
+            🕸️
           </button>
           {onToggleNotesInPlace && (
             <button

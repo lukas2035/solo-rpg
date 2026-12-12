@@ -238,7 +238,7 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
             <select value={targetStoryline} onChange={(e) => setTargetStoryline(e.target.value)} title="Linka, kterou zaškrtnuté scény dostanou" className={`${inputClass} w-auto max-w-[16rem] py-1 text-xs`}>
               <option value="">— žádná linka —</option>
               {[...storylines].sort((a, b) => a.name.localeCompare(b.name, 'cs')).map(s => (
-                <option key={s.id} value={s.id}>🧵 {s.name}{s.status === 'closed' ? ' (uzavřená)' : ''}</option>
+                <option key={s.id} value={s.id}>📖 {s.name}{s.status === 'closed' ? ' (uzavřená)' : ''}</option>
               ))}
             </select>
             <button type="button" onClick={() => void assign()} disabled={checkedIds.length === 0 || assigning} className="px-3 py-1 rounded-md bg-[var(--accent)] text-white font-semibold hover:opacity-80 transition-opacity disabled:opacity-40 whitespace-nowrap">
@@ -277,7 +277,7 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
                 </h3>
                 {scene.storylineId && (
                   <span className="text-xs opacity-80 whitespace-nowrap max-w-[14rem] truncate" title="Dějová linka scény">
-                    🧵 {storylineById.get(scene.storylineId)?.name ?? 'smazaná linka'}
+                    📖 {storylineById.get(scene.storylineId)?.name ?? 'smazaná linka'}
                   </span>
                 )}
                 {scene.id === currentSceneId && <span className="text-xs text-[var(--accent)] whitespace-nowrap">● aktuální</span>}

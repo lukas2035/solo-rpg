@@ -170,7 +170,7 @@ export default function CharacterPickerModal({ game, title = 'Vybrat postavy', a
                   title={storylineFirst ? 'Postavy dějové linky scény jsou nahoře – klikni pro běžné řazení' : 'Dát postavy dějové linky scény nahoru'}
                   className={`px-2 rounded-lg border text-sm whitespace-nowrap transition-colors ${storylineFirst ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]' : 'border-[var(--accent)]/40 opacity-70'}`}
                 >
-                  🧵 Linka nahoře
+                  📖 Linka nahoře
                 </button>
               )}
             </div>
@@ -201,7 +201,7 @@ export default function CharacterPickerModal({ game, title = 'Vybrat postavy', a
                         <span className="font-semibold truncate">{c.nickname}</span>
                         {c.name !== c.nickname && <span className="text-xs opacity-60 truncate">{c.name}</span>}
                       </span>
-                      {priorityNames.includes(c.name) && <span className="text-xs flex-shrink-0" title="Patří k dějové lince scény">🧵</span>}
+                      {priorityNames.includes(c.name) && <span className="text-xs flex-shrink-0" title="Patří k dějové lince scény">📖</span>}
                     </label>
                   )
                 })}

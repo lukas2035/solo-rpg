@@ -181,7 +181,7 @@ entita má jméno, další jména, **stav** (jak na tom teď je – čte ho AI),
 mohou mít nadřazenou linku / místo. Scéna patří nejvýš do jedné linky a k jednomu místu. Návrh:
 `docs/ARCHITECTURE_ENTITY_GRAPH.md`, popis jádra: `docs/ARCHITECTURE_V2.md` §3.4.
 
-- **Prohlížeč grafu** (🧵 v liště postav): záložky Dějové linky / Postavy / Místa / Ostatní, hledání i podle dalších
+- **Prohlížeč grafu** (🕸 v liště postav): záložky Dějové linky / Postavy / Místa / Ostatní, hledání i podle dalších
   jmen, linky a místa jako strom. Detail entity: pole, vazby, dílčí linky / podřízená místa, scény, Smazat, Sloučit
   s…, záložka **Historie** (Vrátit, Obnovit tuto verzi). 🕘 otevře historii změn celé kampaně.
 - **Linka nové scény**: nová scéna (dialog ✏️) přebírá linku poslední scény, pokud není uzavřená (jinak žádnou);
