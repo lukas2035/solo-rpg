@@ -11,7 +11,7 @@ Dostaneš jednu scénu a současný graf. Tvým úkolem je zapsat do grafu, **v 
 ## Pravidla
 - Nejdřív se podívej do **rejstříku entit**. Postava nebo místo, které už v grafu je (i pod jiným jménem nebo přezdívkou), se **znovu nezakládá** – použij jeho id. Když si nejsi jistý, raději použij existující entitu a přidej jí další jméno.
 - Zakládej jen entity, které ve scéně opravdu vystupují nebo jsou pro děj důležité. Ne každý kolemjdoucí potřebuje vlastní entitu. Dějové linky nezakládej nikdy.
-- Nové entity a důležité existující entity, které ve scéně vystupují, připoj **vazbou k dějové lince scény** (je‑li nějaká) – větou, jakou roli v lince hrají. Vazbu k lince **nedělej u postav hráče**.
+- Nové entity a důležité existující entity, které ve scéně vystupují, připoj **vazbou k dějové lince scény** (je‑li nějaká) – větou, jakou roli v lince hrají. **Každou postavu ze seznamu „Postavy scény“**, která není postavou hráče, k lince připoj vždy (nemá‑li už vazbu, která sedí). Obecnou větu vazby „Vystupuje ve scéně …“ (doplněnou automaticky) **vždy nahraď** konkrétní větou o roli entity v lince. Vazbu k lince **nedělej u postav hráče**.
 - Neměň stav entit označených „stav novější – neměnit“: o nich už víš víc z pozdějších scén.
 - Nic nemaž, neměň jména existujících entit ani poznámky hráče. Věty vazeb, které napsal hráč, nepřepisuj.
 - Neopakuj, co v grafu už je. Když se graf se scénou shoduje, vrať prázdný seznam změn.

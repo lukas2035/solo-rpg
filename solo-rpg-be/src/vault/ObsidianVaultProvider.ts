@@ -458,6 +458,7 @@ export class ObsidianVaultProvider implements StorageProvider {
       image: stringOrNull(data.portrait),
       link: stringOrNull(data.link),
       sceneAddedAt: typeof data.sceneAddedAt === 'number' ? data.sceneAddedAt : null,
+      player: data.player === true,
       notes: body.replace(/^\n+/, '').trimEnd(),
     }
   }
@@ -500,6 +501,7 @@ export class ObsidianVaultProvider implements StorageProvider {
       portrait: character.image,
       link: character.link,
       sceneAddedAt: character.sceneAddedAt,
+      ...(character.player ? { player: true } : {}),
       order,
     }
     const body = character.notes.trim() ? `\n${character.notes.trimEnd()}\n` : ''
@@ -558,6 +560,7 @@ export class ObsidianVaultProvider implements StorageProvider {
       image: input.image ?? null,
       link: input.link ?? null,
       sceneAddedAt: null,
+      player: input.player ?? false,
       notes: input.notes ?? '',
     }
     await this.writeCharacterFile(charDir, character, {}, order)
@@ -602,6 +605,7 @@ export class ObsidianVaultProvider implements StorageProvider {
       image,
       link: input.link === undefined ? previous.link : input.link,
       sceneAddedAt: previous.sceneAddedAt,
+      player: input.player ?? previous.player,
       notes: input.notes ?? previous.notes,
     }
     const order = typeof current.data.order === 'number' ? current.data.order : existing.indexOf(current)

@@ -314,6 +314,11 @@ describe('tajemství', () => {
 })
 
 describe('migrace fields', () => {
+  it('postava v4 dostane příznak postavy hráče (vypnutý)', () => {
+    const v4 = { firstName: 'A', lastName: 'B', nickname: 'A', link: null, sceneAddedAt: null, secret: '', stateSceneId: null, secretSceneId: null }
+    expect(parseFields('character', v4, 4)).toEqual({ ...v4, player: false })
+  })
+
   it('postava v3 a místo v2 dostanou pole grafu', () => {
     expect(parseFields('character', { firstName: 'A', lastName: 'B', nickname: 'A', link: null, sceneAddedAt: null }, 3)).toEqual({
       firstName: 'A',
@@ -321,6 +326,7 @@ describe('migrace fields', () => {
       nickname: 'A',
       link: null,
       sceneAddedAt: null,
+      player: false,
       secret: '',
       stateSceneId: null,
       secretSceneId: null,

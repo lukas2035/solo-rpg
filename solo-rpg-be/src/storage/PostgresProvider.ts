@@ -708,6 +708,7 @@ export class PostgresProvider implements StorageProvider {
       image: imageRef(e.row, paths),
       link: e.fields.link,
       sceneAddedAt: e.fields.sceneAddedAt,
+      player: e.fields.player,
       notes: e.row.notes,
     }
   }
@@ -957,7 +958,7 @@ export class PostgresProvider implements StorageProvider {
       const sortOrder = snap.list('character').reduce((max, c) => Math.max(max, c.row.sortOrder), -1) + 1
       const id = await this.insertEntity(tx, snap.game.id, 'character', {
         name,
-        fields: { firstName: input.firstName.trim(), lastName: input.lastName.trim(), nickname: input.nickname.trim(), link: input.link ?? null, sceneAddedAt: null, ...EMPTY_GRAPH_FIELDS },
+        fields: { firstName: input.firstName.trim(), lastName: input.lastName.trim(), nickname: input.nickname.trim(), link: input.link ?? null, sceneAddedAt: null, player: input.player ?? false, ...EMPTY_GRAPH_FIELDS },
         notes: input.notes ?? '',
         sortOrder,
         image: this.imageColumns(input.image ?? null, paths),
@@ -979,6 +980,7 @@ export class PostgresProvider implements StorageProvider {
           lastName: input.lastName.trim(),
           nickname: input.nickname.trim(),
           link: input.link === undefined ? current.fields.link : input.link,
+          player: input.player ?? current.fields.player,
         },
         notes: input.notes ?? current.row.notes,
         image: this.imageColumns(input.image, paths, current.row),
@@ -1500,6 +1502,7 @@ export class PostgresProvider implements StorageProvider {
       hasSecret: f.secret.trim() !== '',
       image: imageRef(e.row, paths),
       ...('status' in f ? { status: f.status } : {}),
+      ...('player' in f ? { player: f.player } : {}),
       ...(e.kind === 'storyline' || e.kind === 'location' ? { parentId: snap.one(e, 'parent')?.row.id ?? null } : {}),
       createdAt: ms(e.row.createdAt),
       updatedAt: ms(e.row.updatedAt),
@@ -1714,7 +1717,7 @@ export class PostgresProvider implements StorageProvider {
     const secret = input.secret ?? ''
     const graphFields = { secret, stateSceneId: state ? source : null, secretSceneId: secret ? source : null }
     const fields: FieldsOf<GraphEntityKind> = parts
-      ? { ...parts, link: null, sceneAddedAt: null, ...graphFields }
+      ? { ...parts, link: null, sceneAddedAt: null, player: false, ...graphFields }
       : kind === 'storyline'
         ? { status: input.status ?? 'active', ...graphFields }
         : graphFields

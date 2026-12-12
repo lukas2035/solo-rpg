@@ -1,6 +1,6 @@
 /** Sestavení zpráv a převod odpovědi AI – čisté funkce (bez úložiště), aby šly testovat snapshotem */
 import { createHash } from 'node:crypto'
-import { graphNeighborhood } from '@solo-rpg/module-sdk'
+import { graphNeighborhood, playerCharacterTest } from '@solo-rpg/module-sdk'
 import { formatTranscript, storyEntries, transcriptCutoff, type ChatMessage, type GenerationMaterial } from '@solo-rpg/module-sdk/server'
 import { proseDocToMarkdown, type Character, type GraphEntity, type GraphSnapshot, type ProseDoc, type SceneMeta, type StoryEntry } from '@solo-rpg/shared'
 import { UpdateChangeSchema, type DroppedChange, type UpdateChange, type UpdateOutput } from '../shared/index.js'
@@ -75,7 +75,7 @@ export function sceneContentFromEntries(entries: StoryEntry[], characters?: read
 export interface SceneGraph {
   /** Linka scény a její nadřazené (od linky scény nahoru); prázdné = scéna nemá linku */
   storylines: GraphEntity[]
-  /** Postavy scény, které jsou v grafu; `player` = hraje je hráč */
+  /** Postavy scény, které jsou v grafu; `player` = postava hráče (`playerCharacterTest`) */
   cast: { entity: GraphEntity; player: boolean }[]
   /** Jména postav scény, které v grafu nejsou */
   castMissing: string[]
@@ -94,14 +94,20 @@ export function sceneGraph(graph: GraphSnapshot, scene: SceneMeta): SceneGraph {
   }
   const cast: SceneGraph['cast'] = []
   const castMissing: string[] = []
+  const isPlayer = playerCharacterTest(graph, scene.aiCharacters)
   for (const name of scene.characters) {
     const entity = byKindName(graph, 'character', name)
-    if (entity) cast.push({ entity, player: !scene.aiCharacters.includes(name) })
+    if (entity) cast.push({ entity, player: isPlayer(entity) })
     else castMissing.push(name)
   }
   const location = scene.location ? (byKindName(graph, 'location', scene.location) ?? null) : null
   return { storylines, cast, castMissing, location }
 }
+
+/** Obecná věta vazby postavy scény k lince, kterou doplní kód, když ji AI nenapíše; AI ji má nahradit konkrétní */
+const GENERIC_CAST_NOTE = 'Vystupuje ve scéně'
+export const genericCastNote = (sceneTitle: string) => `${GENERIC_CAST_NOTE} „${sceneTitle}“.`
+const isGenericCastNote = (note: string) => note.startsWith(`${GENERIC_CAST_NOTE} „`)
 
 /** Ids hráčských postav scény – k lince se nepřipojují a přes ně se nerozbaluje */
 export const playerIds = (sg: SceneGraph) => sg.cast.filter(c => c.player).map(c => c.entity.id)
@@ -175,7 +181,7 @@ export function buildUpdateMessages(material: GenerationMaterial, input: UpdateM
   if (links.length) {
     sections.push(
       `## Vazby\n${links
-        .map(l => `- \`${l.fromId}\` ${names.get(l.fromId)} → \`${l.toId}\` ${names.get(l.toId)}: ${l.note.trim() || '(bez věty)'}${l.by === 'player' ? ' _(napsal hráč)_' : ''}`)
+        .map(l => `- \`${l.fromId}\` ${names.get(l.fromId)} → \`${l.toId}\` ${names.get(l.toId)}: ${l.note.trim() || '(bez věty)'}${l.by === 'player' ? ' _(napsal hráč)_' : isGenericCastNote(l.note) ? ' _(obecná věta – nahraď konkrétní)_' : ''}`)
         .join('\n')}`,
     )
   }
@@ -199,7 +205,7 @@ export function buildUpdateMessages(material: GenerationMaterial, input: UpdateM
   head.push(sg.location ? `Místo: \`${sg.location.id}\` ${sg.location.name}` : scene.location ? `Místo: ${scene.location} (v grafu není)` : 'Místo: neuvedeno')
   if (scene.description.trim()) head.push(`Popis scény:\n${scene.description.trim()}`)
   const cast = [
-    ...sg.cast.map(c => `- \`${c.entity.id}\` ${c.entity.name} – ${c.player ? 'postava hráče (k lince ji nepřipojuj)' : 'hraje vypravěč'}`),
+    ...sg.cast.map(c => `- \`${c.entity.id}\` ${c.entity.name}${c.player ? ' – postava hráče (k lince ji nepřipojuj)' : sg.storylines.length ? ' – patří k lince scény (vazba větou o její roli v lince)' : ''}`),
     ...sg.castMissing.map(n => `- ${n} (v grafu není)`),
   ]
   head.push(`Postavy scény:\n${cast.length ? cast.join('\n') : '- (žádné)'}`)

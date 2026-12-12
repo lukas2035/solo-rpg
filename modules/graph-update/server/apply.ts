@@ -5,7 +5,7 @@
 import { ConflictError, type StorageProvider } from '@solo-rpg/module-sdk/server'
 import type { GraphEntity, GraphEntityKind, GraphOrigin, SceneMeta } from '@solo-rpg/shared'
 import type { DroppedChange, GraphUpdateSettings, Proposal, UpdateChange } from '../shared/index.js'
-import { playerIds, sceneGraph } from './messages.js'
+import { genericCastNote, playerIds, sceneGraph } from './messages.js'
 
 /** Na co odkazuje id nebo `ref` z odpovědi: existující / právě založená entita, nebo návrh k potvrzení */
 type Target = { id: string; kind: GraphEntityKind } | { proposal: Proposal }
@@ -251,6 +251,20 @@ export async function applyChanges(options: {
       }
     } catch (error) {
       drop(change.op, change.op === 'link' ? `${change.a} – ${change.b}` : 'id' in change && change.id ? change.id : change.op, errorText(error))
+    }
+  }
+
+  // 3. Postavy scény (kromě postav hráče) patří k lince scény – vazbu, kterou AI nenapsala, doplní kód obecnou větou
+  if (storyline) {
+    const linked = new Set(
+      (await storage.getGraph(game)).links.flatMap(l => (l.fromId === storyline.id ? [l.toId] : l.toId === storyline.id ? [l.fromId] : [])),
+    )
+    for (const { entity } of sg.cast.filter(c => !c.player && !linked.has(c.entity.id))) {
+      try {
+        await storage.setGraphLink(game, storyline.id, entity.id, { note: genericCastNote(scene.title) }, origin)
+      } catch (error) {
+        drop('link', `${storyline.name} – ${entity.name}`, errorText(error))
+      }
     }
   }
 

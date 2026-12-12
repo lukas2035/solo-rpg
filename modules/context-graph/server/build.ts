@@ -2,7 +2,7 @@
  * Sestavení kontextu z grafu (docs/ARCHITECTURE_ENTITY_GRAPH.md §5) – čistá funkce nad snímkem grafu a kampaně,
  * bez úložiště a bez AI, aby šla testovat.
  */
-import { graphNeighborhood } from '@solo-rpg/module-sdk'
+import { graphNeighborhood, playerCharacterTest } from '@solo-rpg/module-sdk'
 import { estimateTokens, type BuiltContext } from '@solo-rpg/module-sdk/server'
 import type { ContextSection, ContextSource, GameDetail, GraphEntity, GraphLink, GraphSnapshot, SceneMeta } from '@solo-rpg/shared'
 import type { ContextGraphSettings } from '../shared/index.js'
@@ -65,9 +65,11 @@ export function buildGraphContext(input: GraphContextInput): BuiltContext {
   // ---------- výchozí body (§5.1) ----------
   const storyline = scene.storylineId ? byId.get(scene.storylineId) : undefined
   const parents = storyline ? ancestorsOf(storyline) : []
-  const ai = new Set(scene.aiCharacters.map(n => n.toLowerCase()))
-  const cast = scene.characters
-    .map(name => ({ name, entity: byKindName('character', name), player: !ai.has(name.toLowerCase()) }))
+  const isPlayer = playerCharacterTest(graph, scene.aiCharacters)
+  const cast = scene.characters.map(name => {
+    const entity = byKindName('character', name)
+    return { name, entity, player: entity ? isPlayer(entity) : false }
+  })
   const players = cast.filter(c => c.player && c.entity).map(c => c.entity!.id)
   const location = scene.location ? byKindName('location', scene.location) : undefined
   const locationChain = location ? [location, ...ancestorsOf(location)] : []

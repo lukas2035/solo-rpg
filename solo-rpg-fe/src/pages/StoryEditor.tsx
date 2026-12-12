@@ -438,7 +438,7 @@ export default function StoryEditor() {
         const speaker = e.characterName
         character = updated.find(c => c.name === speaker) ?? updated.find(c => c.nickname === speaker) ?? null
         if (!character) {
-          character = { id: `tmp-${speaker}`, name: speaker, firstName: speaker, lastName: '', nickname: speaker, image: null, link: null, sceneAddedAt: null, notes: '' }
+          character = { id: `tmp-${speaker}`, name: speaker, firstName: speaker, lastName: '', nickname: speaker, image: null, link: null, sceneAddedAt: null, player: false, notes: '' }
           updated.push(character)
         }
       }
@@ -611,7 +611,7 @@ export default function StoryEditor() {
   const handleCharacterSubmit = async (values: CharacterFormValues) => {
     const editing = editingCharacter
     const persisted = editing !== null && !isEphemeral(editing)
-    const base: CharacterInput = { firstName: values.firstName, lastName: values.lastName, nickname: values.nickname, notes: values.notes, link: values.link }
+    const base: CharacterInput = { firstName: values.firstName, lastName: values.lastName, nickname: values.nickname, notes: values.notes, link: values.link, player: values.player }
 
     // Nejdřív postava (kontrola duplicitního jména), teprve pak portrét pod jejím celým jménem
     let saved = persisted
@@ -647,7 +647,7 @@ export default function StoryEditor() {
 
   /** Nová postava z dialogu scény – do scény ji přidá checklist při submitu, ne aktuální scéna */
   const createCharacterFromSceneModal = async (values: CharacterFormValues) => {
-    const base: CharacterInput = { firstName: values.firstName, lastName: values.lastName, nickname: values.nickname, notes: values.notes, link: values.link }
+    const base: CharacterInput = { firstName: values.firstName, lastName: values.lastName, nickname: values.nickname, notes: values.notes, link: values.link, player: values.player }
     let saved = await api.createCharacter(gameName, base)
     if (values.image) {
       const ref = await api.storeImage(gameName, 'portrait', values.image, saved.name)

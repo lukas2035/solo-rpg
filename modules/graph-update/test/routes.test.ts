@@ -211,6 +211,20 @@ describe('běh aktualizace', () => {
     expect(res.dropped).toEqual([expect.objectContaining({ op: 'link', reason: 'postava hráče se k lince nepřipojuje' })])
   })
 
+  it('postava hráče podle příznaku postavy: ostatní postavy scény (i bez 🤖) se připojí k lince, i když vazbu AI nenapíše', async () => {
+    await storage.updateCharacter(G, marek, { firstName: 'Marek', lastName: 'Sýkora', nickname: 'Marek', player: true })
+    const own = await storage.createScene(G, { title: 'Bez robota', characters: ['Marek Sýkora', 'Adéla Novotná'], aiCharacters: [], storylineId: stl })
+    await storage.saveSceneEntries(G, own.id, [{ id: `${own.id}-1`, characterName: 'Adéla Novotná', text: 'Pojď dál.', timestamp: 1 }])
+    respond([{ op: 'link', a: stl, b: marek, note: 'vyšetřuje sklady' }])
+    const res = await update(own)
+    const g = await graph()
+    expect(linkBetween(g, stl, adela)).toMatchObject({ note: 'Vystupuje ve scéně „Bez robota“.', by: 'ai' })
+    expect(linkBetween(g, stl, marek)).toBeUndefined()
+    expect(res.dropped).toEqual([expect.objectContaining({ op: 'link', reason: 'postava hráče se k lince nepřipojuje' })])
+    expect(res.applied.filter(c => c.op === 'link.set')).toHaveLength(1)
+    expect(byName(g, 'Marek Sýkora')?.player).toBe(true)
+  })
+
   it('scéna bez linky: entity a vazby mezi nimi vzniknou, k lince nic; po přiřazení linky ji druhý běh připojí', async () => {
     const free = await playScene('Mimo linku', null)
     respond([

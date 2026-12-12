@@ -8,6 +8,11 @@ Architektura: `docs/ARCHITECTURE_ENTITY_GRAPH.md` §6, zadání `docs/TASK_GRAPH
 
 Zapíná se per kampaň (okno Moduly).
 
+**Postavy scény a linka:** každá postava ze seznamu postav scény se připojí k lince scény – větou od AI, a když ji AI
+nenapíše, obecnou větou „Vystupuje ve scéně ‚…‘“ (AI ji při dalším běhu v lince vidí označenou a má ji nahradit
+konkrétní větou o roli postavy). Výjimkou je postava hráče (🎮 v dialogu postavy), ta by byla
+u všech linek. V kampani bez postavy 🎮 platí za postavu hráče každá postava scény bez 🤖.
+
 ## Kdy běží
 - **Po shrnutí scény** (hook `onSceneSummarized`), když je v nastavení zapnuté „po shrnutí rovnou zpracovat“.
 - **🕸 v pásu scény** (dock u scény) – ruční spuštění pro aktuální scénu. Prázdnou scénu odmítne.

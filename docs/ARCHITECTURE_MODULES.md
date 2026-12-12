@@ -410,6 +410,9 @@ export interface ModuleServerContext {
 - **Okolí v grafu:** `graphNeighborhood(snapshot, rootIds, { depth, hubThreshold, noExpandIds })` z
   `@solo-rpg/module-sdk` (čistá funkce) – entity po krocích přes vazby, přes hodně propojené uzly a `noExpandIds`
   se nerozbaluje (výchozí body se rozbalují vždy, kromě `noExpandIds`).
+- **Postava hráče:** `playerCharacterTest(snapshot, scene.aiCharacters)` z `@solo-rpg/module-sdk` vrátí test
+  „je entita postavou hráče?“ – podle příznaku `GraphEntity.player`; nemá‑li ho v kampani žádná postava, podle
+  dřívějšího pravidla (postava scény bez 🤖).
 - **Routy:** host je registruje jako Fastify plugin s prefixem a `preHandler`em, který ověří existenci kampaně a
   `enabled` (jinak `409 { error: 'Modul „…“ není v této kampani zapnutý.' }`). Chyby jdou stávajícím `sendError`.
   Parametr `:game` je dostupný v `request.params`.

@@ -15,6 +15,8 @@ export interface CharacterFormValues {
   image: string | null | undefined
   /** Odkaz na character sheet (http/https); null = žádný */
   link: string | null
+  /** Postava hráče (`Character.player`) */
+  player: boolean
 }
 
 /** Doplní chybějící protokol a ověří, že jde o http(s) adresu; prázdný vstup → null, neplatný → undefined */
@@ -60,6 +62,7 @@ export default function CharacterModal({ game, onLibraryChanged, character, imag
   const [nicknameAuto, setNicknameAuto] = useState(!character || character.nickname === character.firstName)
   const [link, setLink] = useState(character?.link ?? '')
   const linkRef = useRef<HTMLInputElement | null>(null)
+  const [player, setPlayer] = useState(character?.player ?? false)
   const [notes, setNotes] = useState(character?.notes ?? '')
   // Nový portrét platí až po změně (`imageChanged`); do té doby se ukazuje aktuální portrét z props.
   // `editImage` = odkaz z knihovny (`assets/…`), http(s) URL, nebo data: URL nového souboru; null = bez portrétu
@@ -134,6 +137,7 @@ export default function CharacterModal({ game, onLibraryChanged, character, imag
         notes,
         image: imageChanged ? editImage : undefined,
         link: normalizedLink,
+        player,
       })
       onClose()
     } catch (err) {
@@ -224,6 +228,13 @@ export default function CharacterModal({ game, onLibraryChanged, character, imag
                 placeholder="https://…"
                 className={inputClass}
               />
+            </label>
+            <label
+              title="Protagonista, za kterého hraješ. AI ho nepřipojuje k dějovým linkám (byl by u všech). Nezávisí na 🤖 ve scéně – to říká jen, kdo píše repliky."
+              className="flex items-center gap-2 text-left text-sm text-[var(--text)] cursor-pointer select-none"
+            >
+              <input type="checkbox" checked={player} onChange={(e) => setPlayer(e.target.checked)} className="w-4 h-4 accent-[var(--accent)] cursor-pointer" />
+              🎮 Postava hráče <span className="opacity-60">(protagonista, za kterého hraješ)</span>
             </label>
           </div>
 

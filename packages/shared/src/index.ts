@@ -34,6 +34,11 @@ export const CharacterSchema = z.object({
   link: z.string().nullable(),
   /** Čas (ms) posledního přidání postavy do scény (i převzetím do nové scény); null = nikdy. Řadí nabídku „naposledy použitých“ postav. */
   sceneAddedAt: z.number().nullable(),
+  /**
+   * Postava hráče (protagonista, za kterého hráč hraje) – nezávisí na tom, kdo píše její repliky (🤖). AI ji
+   * nepřipojuje k dějovým linkám (byla by u všech).
+   */
+  player: z.boolean(),
   /** Volný markdown – tělo souboru postavy */
   notes: z.string(),
 })
@@ -50,6 +55,8 @@ export const CharacterInputSchema = z.object({
   image: ImageRefSchema.optional(),
   /** undefined = beze změny, null = odebrat */
   link: CharacterLinkSchema.nullable().optional(),
+  /** undefined = beze změny (u nové postavy false) */
+  player: z.boolean().optional(),
   notes: z.string().optional(),
 })
 export type CharacterInput = z.infer<typeof CharacterInputSchema>
@@ -580,7 +587,7 @@ export const SceneMetaSchema = z.object({
   location: z.string().nullable(),
   /** Id dějové linky, do které scéna patří; null = žádná */
   storylineId: z.string().nullable(),
-  /** Celá jména postav scény hraných AI (frontmatter `aiCharacters` jako wikilinky); ostatní postavy scény hraje hráč */
+  /** Celá jména postav scény hraných AI (frontmatter `aiCharacters` jako wikilinky) – AI píše jejich repliky; repliky ostatních píše hráč. Postavu hráče určuje `Character.player`, ne tento seznam. */
   aiCharacters: z.array(z.string()),
   /** Volitelný doplňující/shrnující popis situace jen pro AI (frontmatter `aiPrompt`) – generátory modulů ho vkládají za popis scény */
   aiPrompt: z.string(),
@@ -729,6 +736,8 @@ export const GraphEntitySchema = z.object({
   image: ImageRefSchema,
   /** Jen dějová linka */
   status: StorylineStatusSchema.optional(),
+  /** Jen postava: postava hráče (`Character.player`) */
+  player: z.boolean().optional(),
   /** Jen dějová linka a místo: nadřazená linka / místo (null = nejvyšší úroveň) */
   parentId: z.string().nullable().optional(),
   createdAt: z.number(),

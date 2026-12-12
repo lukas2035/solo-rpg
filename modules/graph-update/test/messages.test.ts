@@ -88,6 +88,18 @@ describe('buildUpdateMessages', () => {
     expect(messages).toMatchSnapshot()
   })
 
+  it('postava hráče podle příznaku (ne podle 🤖) a obecná věta vazby označená k nahrazení', () => {
+    const graph: GraphSnapshot = {
+      entities: GRAPH.entities.map(e => (e.id === 'chr_marek' ? { ...e, player: true } : e)),
+      links: [...GRAPH.links, { id: 4, fromId: 'stl_sklad', toId: 'chr_martin', note: 'Vystupuje ve scéně „Scéna 11“.', by: 'ai' }],
+    }
+    const current = scene('s12', 12, { storylineId: 'stl_sklad', characters: ['Marek Sýkora', 'Martin'], aiCharacters: [] })
+    const user = buildUpdateMessages(material(current, [current]), { ...input, graph })[1].content
+    expect(user).toContain('`chr_marek` Marek Sýkora – postava hráče (k lince ji nepřipojuj)')
+    expect(user).toContain('`chr_martin` Martin – patří k lince scény (vazba větou o její roli v lince)')
+    expect(user).toContain('Vystupuje ve scéně „Scéna 11“. _(obecná věta – nahraď konkrétní)_')
+  })
+
   it('starší scéna: značka „stav novější – neměnit“ a upozornění', () => {
     const current = scene('s12', 12, { storylineId: 'stl_sklad', characters: ['Adéla Novotná'], aiCharacters: ['Adéla Novotná'] })
     const user = buildUpdateMessages(material(current, [current, scene('s40', 40)]), input)[1].content

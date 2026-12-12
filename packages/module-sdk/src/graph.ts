@@ -30,6 +30,16 @@ export interface GraphNeighborhood {
 }
 
 /**
+ * Test „je tahle postava scény postavou hráče?“. Rozhoduje příznak postavy (`GraphEntity.player`). V kampani, kde ho
+ * nemá žádná postava, platí dřívější pravidlo: postava hráče = postava scény bez 🤖 (`aiCharacters`, celá jména).
+ */
+export function playerCharacterTest(snapshot: GraphSnapshot, aiCharacters: readonly string[]): (entity: GraphEntity) => boolean {
+  if (snapshot.entities.some(e => e.kind === 'character' && e.player)) return entity => entity.player === true
+  const ai = new Set(aiCharacters.map(n => n.toLocaleLowerCase('cs')))
+  return entity => entity.kind === 'character' && !ai.has(entity.name.toLocaleLowerCase('cs'))
+}
+
+/**
  * Okolí výchozích entit v grafu po krocích přes vazby `related`. Neexistující id výchozích bodů se přeskočí.
  * Přes uzly s více než `hubThreshold` vazbami (kromě výchozích bodů) a přes `noExpandIds` se nerozbaluje.
  */

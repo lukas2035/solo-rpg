@@ -54,7 +54,7 @@ Zpracováváš **starší scénu** – po ní následuje ještě 1 scéna. Stav 
 Místo: \`loc_sklady\` Sklady u lesa
 Postavy scény:
 - \`chr_marek\` Marek Sýkora – postava hráče (k lince ji nepřipojuj)
-- \`chr_adela\` Adéla Novotná – hraje vypravěč
+- \`chr_adela\` Adéla Novotná – patří k lince scény (vazba větou o její roli v lince)
 - Hlídač (v grafu není)
 
 ## Shrnutí scény

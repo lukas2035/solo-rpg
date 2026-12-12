@@ -20,7 +20,7 @@
 | Vazba | Jeden obecný druh vazby mezi dvěma entitami s **volným textem**, který vztah popisuje („zadal Markovi práci“). |
 | Dějová linka | Entita, do které patří scény. Může mít nadřazenou linku (dílčí linka). Nese stav děje. Nahrazuje nit i zamýšlené „sekvence“ a „oblouky“. (Název rozhodl Lukáš.) |
 | Kdo graf plní | **Hráč i AI.** Hráč zakládá, co chce mít pod kontrolou (linku, důležité postavy, vztah vlastními slovy); AI jednou úzkou úlohou „aktualizuj graf“ doplňuje zbytek (vedlejší postavy, stavy, vazby). AI zapisuje **rovnou**, ne jako návrh, a **nepřepisuje, co napsal hráč**. (Rozhodl Lukáš 9. 12. 2026.) |
-| Hráčská postava | Postavu, za kterou hráč ve scéně hraje, AI k lince **nepřipojuje**; do kontextu jde jako postava scény. Žádný trvalý příznak. (Rozhodl Lukáš.) |
+| Hráčská postava | Postavu hráče (protagonistu) AI k lince **nepřipojuje**; do kontextu jde jako postava scény. Je to **trvalý příznak postavy** „🎮 Postava hráče“ – 🤖 ve scéně říká jen, kdo píše repliky. Ostatní postavy scény se k lince scény připojí vždy. (Původně se odvozovala ze scény – postava bez 🤖; změnu rozhodl Lukáš 12. 12. 2026, protože vedlejší postavy často hraje sám a 🤖 jim nedává.) |
 | Tajemství | Entita má skryté pole „tajemství“: píše ho AI, hráč ho vidí až po odkrytí, do kontextu jde jako „co ví jen vypravěč“. (Rozhodl Lukáš.) |
 | Sestavení kontextu | **Bez AI.** Aplikace vezme linku scény a její okolí v grafu a vypíše je do textu. Strop rozpočtu místo neomezené hloubky. |
 | Kde co je | Graf (entity, vazby, prohlížeč) v **jádru**. Sestavovač kontextu a aktualizace grafu jsou **dva moduly**. |
@@ -64,8 +64,10 @@ linky. Dvě věci to mohou rozbít a návrh s nimi počítá:
 - **Poznámky entity** – text hráče (stávající sloupec `notes`). AI ho čte, nikdy nepřepisuje.
 - **Tajemství entity** – text, který ví jen vypravěč (kdo je napojený na Kindred). Hráči je skrytý, dokud si ho neodkryje.
 - **Vazba** – spojení dvou entit s větou, která ho popisuje.
-- **Hráčská postava** – postava, za kterou hráč v dané scéně hraje (`scene.characters` bez `aiCharacters`). Je to
-  vlastnost scény, ne postavy: tatáž postava může být později postavou vypravěče.
+- **Hráčská postava** – protagonista, za kterého hráč hraje: příznak postavy `Character.player` (v grafu
+  `GraphEntity.player`), zapíná se v dialogu postavy. Nezávisí na `aiCharacters` (to říká jen, kdo píše repliky). Moduly
+  ji poznají funkcí `playerCharacterTest` z SDK; v kampani, kde příznak nemá žádná postava, platí dřívější pravidlo
+  „postava scény bez 🤖“.
 - **Aktualizace grafu** – běh AI, který z textu scény navrhne změny grafu.
 - **Záznam změn** – seznam provedených změn grafu, podle kterého jdou vrátit.
 
@@ -318,7 +320,9 @@ Důvod (Lukáš): rámec příběhu dnešní AI sama postavit neumí (zkušenost
 postavy, zvraty, tajemství. Zakládání linek pomocí AI je výhled (§9).
 
 AI **nemaže** entity ani vazby a **nesahá** na poznámky hráče, věty vazeb napsané hráčem, portréty ani pole postavy.
-**Hráčské postavy scény k lince nepřipojuje** (jejich stav a tajemství vést smí). Změna, která odkazuje na
+**Hráčské postavy scény k lince nepřipojuje** (jejich stav a tajemství vést smí). **Ostatní postavy scény k lince
+scény připojí vždy** – když vazbu AI nenapíše, doplní ji kód obecnou větou „Vystupuje ve scéně ‚…‘“ (jen k vlastní
+lince scény, ne k nadřazeným). Změna, která odkazuje na
 neexistující id nebo zakládá entitu se jménem shodným s existující, se neprovede a ohlásí se.
 
 ### 6.4 Zápis

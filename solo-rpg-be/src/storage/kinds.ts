@@ -44,6 +44,8 @@ export const CharacterFields = z.object({
   link: z.string().nullable(),
   /** Čas (ms) posledního přidání postavy do scény */
   sceneAddedAt: z.number().nullable(),
+  /** Postava hráče (`Character.player`) */
+  player: z.boolean(),
   ...graph,
   ...legacy,
 })
@@ -130,12 +132,14 @@ export const KIND_VERSIONS: Record<EntityKind, { current: number; migrations: Re
   // v2: odkaz na character sheet postavy
   // v3: čas posledního přidání do scény (historie „naposledy použitých“ postav)
   // v4: postava je entita grafu – tajemství a scény původu stavu a tajemství
+  // v5: příznak postavy hráče (dřív se odvozoval ze scény – postava bez 🤖); stávající postavy ho nemají, hráč ho zapne
   character: {
-    current: 4,
+    current: 5,
     migrations: {
       1: old => ({ ...(old as object), link: null }),
       2: old => ({ ...(old as object), sceneAddedAt: null }),
       3: old => ({ ...(old as object), ...EMPTY_GRAPH_FIELDS }),
+      4: old => ({ ...(old as object), player: false }),
     },
   },
   // v2: bez doplňkového promptu pro AI (jediný vypravěč kampaně; prompt patřil zrušenému vestavěnému vypravěči) –
