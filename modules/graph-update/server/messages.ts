@@ -155,6 +155,7 @@ export function buildUpdateMessages(material: GenerationMaterial, input: UpdateM
   if (sg.storylines.length) {
     const [own, ...parents] = sg.storylines
     const parts = [`## Dějová linka scény\n${entityBlock(own)}`]
+    if (own.status === 'closed') parts.push('Linka je uzavřená – její stav je celkové shrnutí celé linky. `updateStoryline` ani `updateState`/`updateSecret` linky nepoužívej.')
     if (parents.length) parts.push(`### Nadřazené linky\n${parents.map(entityBlock).join('\n')}`)
     sections.push(parts.join('\n\n'))
   } else {

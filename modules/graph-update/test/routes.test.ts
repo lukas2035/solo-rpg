@@ -496,6 +496,22 @@ describe('uzavření linky', () => {
     expect(byName(await graph(), 'Prázdná linka')?.status).toBe('closed')
   })
 
+  it('aktualizace grafu stav uzavřené linky nemění, ostatní změny provede', async () => {
+    await storage.updateScene(G, scene.id, { title: scene.title, summary: 'Marek ve skladu potkal hlídače.' })
+    mockAi('{ "summary": "Celkové shrnutí linky." }')
+    expect((await close(stl)).statusCode).toBe(200)
+    respond([
+      { op: 'updateStoryline', state: 'Stav po scéně.' },
+      { op: 'updateState', id: stl, state: 'Jiný stav.' },
+      { op: 'updateState', id: adela, state: 'Bojí se.' },
+    ])
+    const res = await update(scene)
+    const g = await graph()
+    expect(byName(g, 'Noční sklady')).toMatchObject({ state: 'Celkové shrnutí linky.', status: 'closed' })
+    expect(byName(g, 'Adéla Novotná')?.state).toBe('Bojí se.')
+    expect(res.dropped.map(d => d.reason)).toEqual(['linka je uzavřená – její stav je celkové shrnutí', 'linka je uzavřená – její stav je celkové shrnutí'])
+  })
+
   it('odpověď bez shrnutí linku neuzavře', async () => {
     mockAi('{ "parentState": "x" }')
     const res = await close(stl)

@@ -34,8 +34,9 @@ Zapíná se per kampaň (okno Moduly).
 ## Uzavření linky (🏁 v detailu dějové linky, slot `entity.form`)
 AI ze shrnutí scén linky (a stavů jejích uzavřených dílčích linek) napíše **celkové shrnutí**, které nahradí stav
 linky, případně tajemství, a **nový stav nadřazené linky**. Pak se linka uzavře. Všechny zápisy patří k jednomu běhu,
-takže vrácení běhu v historii linku zase otevře. Před spuštěním varuje, kolik scén nemá shrnutí. Linka bez scén se
-jen uzavře (bez AI).
+takže vrácení běhu v historii linku zase otevře. Před spuštěním varuje, kolik scén nemá shrnutí a které dílčí linky
+zůstanou rozehrané. Linka bez scén se jen uzavře (bez AI). Stav uzavřené linky aktualizace grafu už nemění – scény
+proto zpracuj před uzavřením.
 
 ## Nastavení (okno Moduly)
 - **Po shrnutí scény rovnou zpracovat** (výchozí ano).

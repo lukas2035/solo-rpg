@@ -381,6 +381,11 @@ Když hráč linku uzavře, AI ze shrnutí jejích scén napíše **celkové shr
 linka dílčí, zároveň se aktualizuje stav nadřazené linky (co se z dílčí linky pro celek změnilo). Řetěz je tedy:
 shrnutí scény → shrnutí dílčí linky → stav nadřazené linky. (Postup popsal Lukáš.)
 
+Stav uzavřené linky je její celkové shrnutí: **aktualizace grafu z jejích scén ho nemění** (jen ho čte), mění ho
+uzavření dílčí linky a hráč. Uzavřít jde i linku s rozehranými dílčími linkami (vedlejší věc smí přežít hlavní) –
+obě tlačítka uzavření na to upozorní; dílčí linky zůstanou otevřené a jejich pozdější uzavření doplní shrnutí
+nadřazené linky. (Rozhodl Lukáš 12. 12. 2026.)
+
 ---
 
 ## 7. UI jádra

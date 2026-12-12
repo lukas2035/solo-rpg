@@ -31,6 +31,8 @@ export async function applyChanges(options: {
   const graph = await storage.getGraph(game)
   const sg = sceneGraph(graph, scene)
   const storyline = sg.storylines[0] ?? null
+  // Stav uzavřené linky je její celkové shrnutí – mění ho jen uzavření dílčí linky a hráč
+  const storylineClosed = storyline?.status === 'closed'
   const players = new Set(playerIds(sg))
   const entities = new Map<string, Pick<GraphEntity, 'id' | 'kind' | 'name' | 'aliases'>>(graph.entities.map(e => [e.id, e]))
   const refs = new Map<string, Target>()
@@ -152,6 +154,8 @@ export async function applyChanges(options: {
             target.proposal[field] = value
           } else if (target.kind === 'storyline' && target.id !== storyline?.id) {
             drop(change.op, label, 'stav jiné než této dějové linky AI nemění')
+          } else if (target.kind === 'storyline' && storylineClosed) {
+            drop(change.op, label, 'linka je uzavřená – její stav je celkové shrnutí')
           } else {
             await storage.updateGraphEntity(game, target.id, { [field]: value }, origin)
           }
@@ -177,6 +181,10 @@ export async function applyChanges(options: {
         case 'updateStoryline': {
           if (!storyline) {
             drop(change.op, 'stav dějové linky', 'scéna nepatří do žádné dějové linky')
+            break
+          }
+          if (storylineClosed) {
+            drop(change.op, storyline.name, 'linka je uzavřená – její stav je celkové shrnutí')
             break
           }
           await storage.updateGraphEntity(game, storyline.id, { state: change.state, ...(change.secret ? { secret: change.secret } : {}) }, origin)

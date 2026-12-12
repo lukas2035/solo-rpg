@@ -244,9 +244,13 @@ export default function GraphEntityModal(props: GraphEntityModalProps) {
                 <span className={`text-xs px-2 py-0.5 rounded-full border ${entity.status === 'closed' ? 'border-white/30 opacity-70' : 'border-emerald-500/60 text-emerald-300'}`}>
                   {entity.status === 'closed' ? 'Uzavřená' : 'Rozehraná'}
                 </span>
-                <button type="button" disabled={busy} onClick={() => void act(async () => {
-                  await api.updateGraphEntity(game, entity.id, { status: entity.status !== 'closed' ? 'closed' : 'active' })
-                })} className={smallButton}>
+                <button type="button" disabled={busy} onClick={() => {
+                  const open = entity.status !== 'closed' ? children.filter(c => c.status !== 'closed') : []
+                  if (open.length && !window.confirm(`Linka má ${open.length} rozehraných dílčích linek (${open.map(c => `„${c.name}“`).join(', ')}). Ty zůstanou otevřené. Uzavřít?`)) return
+                  void act(async () => {
+                    await api.updateGraphEntity(game, entity.id, { status: entity.status !== 'closed' ? 'closed' : 'active' })
+                  })
+                }} className={smallButton}>
                   {entity.status === 'closed' ? 'Znovu otevřít' : 'Uzavřít linku'}
                 </button>
                 {entity.id === currentStorylineId && <span className="text-xs text-[var(--accent)]">★ Linka aktuální scény</span>}
