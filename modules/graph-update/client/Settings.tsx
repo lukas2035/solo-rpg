@@ -24,7 +24,7 @@ export function UpdateSettingsForm({ value, onChange }: ModuleSettingsProps) {
         <input type="checkbox" checked={settings.autoOnSummary} onChange={e => update({ autoOnSummary: e.target.checked })} className="mt-0.5" />
         <span>
           Aktualizovat graf po shrnutí scény
-          <span className="block text-xs opacity-60">Po každém shrnutí AI scénu porovná s grafem a zapíše rozdíly. Bez toho jen ručně (🕸 u scény).</span>
+          <span className="block text-xs opacity-60">Po každém shrnutí AI scénu porovná s grafem a zapíše rozdíly. Bez toho jen ručně (🕸️ u scény).</span>
         </span>
       </label>
       {KINDS.map(({ kind, label }) => (

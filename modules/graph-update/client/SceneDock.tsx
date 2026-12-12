@@ -39,7 +39,7 @@ export function DockToggle({ sceneId }: { sceneId: string }) {
       title="Aktualizace grafu: co AI ze scény zapsala do grafu entit, návrhy k potvrzení a ruční spuštění"
       className={`${inputBarButtonClass} ${open ? 'bg-[var(--accent)]/20' : ''} ${running ? 'animate-pulse' : ''}`}
     >
-      🕸{running ? ' …' : queued ? ' ⏳' : ''}
+      🕸️{running ? ' …' : queued ? ' ⏳' : ''}
     </button>
   )
 }
@@ -61,7 +61,7 @@ export function SceneDock({ sceneId }: { sceneId: string }) {
         onClick={() => update.setDockOpen(true)}
         className="self-start px-3 py-1 rounded-lg border border-[var(--accent)]/40 bg-black/80 text-sm text-left animate-pulse"
       >
-        🕸 Zapisuji scénu do grafu…
+        🕸️ Zapisuji scénu do grafu…
       </button>
     )
   }
@@ -70,7 +70,7 @@ export function SceneDock({ sceneId }: { sceneId: string }) {
   return (
     <div className="flex flex-col gap-2 max-h-[45vh] overflow-y-auto px-3 py-2 rounded-lg border border-[var(--accent)]/40 bg-black/90 text-sm text-left text-[var(--text)]">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold">🕸 Aktualizace grafu</span>
+        <span className="font-semibold">🕸️ Aktualizace grafu</span>
         <span className={`text-xs opacity-70 ${running ? 'animate-pulse' : ''}`}>
           {stateText}
           {result?.processedAt && !running ? ` · naposledy ${formatTime(result.processedAt)}` : ''}
@@ -83,7 +83,7 @@ export function SceneDock({ sceneId }: { sceneId: string }) {
             title="AI porovná scénu s grafem a zapíše rozdíly (nové entity, stavy, vazby, místo scény)"
             className={buttonClass}
           >
-            🕸 Aktualizovat graf
+            🕸️ Aktualizovat graf
           </button>
           <button type="button" onClick={() => update.setDockOpen(false)} title="Zavřít panel" className={buttonClass}>✕</button>
         </span>

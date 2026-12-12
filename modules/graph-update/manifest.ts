@@ -6,7 +6,7 @@ export const manifest = defineManifest<GraphUpdateSettings>({
   name: 'Aktualizace grafu',
   description:
     'Po shrnutí scény (nebo na tlačítko) AI zapíše do grafu kampaně, co se ve scéně stalo: nové postavy a místa, jejich stav a tajemství, vazby k dějové lince. Zapisuje rovnou – každá změna je v historii a jde vrátit.',
-  icon: '🕸',
+  icon: '🕸️',
   settings: { schema: GraphUpdateSettingsSchema, defaults: DEFAULT_SETTINGS },
   data: {
     scene: { scope: 'entity', entityKinds: ['scene'], schema: SceneUpdateDataSchema, version: 1 },
@@ -20,7 +20,7 @@ export const manifest = defineManifest<GraphUpdateSettings>({
     {
       id: GENERATOR_ID,
       label: 'Aktualizace grafu',
-      icon: '🕸',
+      icon: '🕸️',
       hint: 'Zapíše do grafu kampaně, co se ve scéně stalo.',
       sceneModes: ['play', 'prose'],
       aiUsage: 'update',

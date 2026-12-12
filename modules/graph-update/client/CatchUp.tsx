@@ -23,7 +23,7 @@ export function CatchUpButton() {
   return (
     <>
       <ToolbarButton
-        icon={<span className={update.busy ? 'animate-pulse' : ''}>🕸</span>}
+        icon={<span className={update.busy ? 'animate-pulse' : ''}>🕸️</span>}
         title={update.busy ? 'Aktualizace grafu: zapisuji scény do grafu…' : `Aktualizace grafu: ${parts.join(', ') || 'vše zapsáno'}`}
         badge={count + pending}
         dot={!!update.status?.lastError}
@@ -57,7 +57,7 @@ function CatchUpDialog({ close }: { close(): void }) {
           onClick={e => e.stopPropagation()}
           className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-5 w-[640px] max-w-full max-h-full overflow-y-auto flex flex-col gap-3 text-left text-sm text-[var(--text)]"
         >
-          <h2 className="text-lg font-bold text-[var(--accent)]">🕸 Aktualizace grafu</h2>
+          <h2 className="text-lg font-bold text-[var(--accent)]">🕸️ Aktualizace grafu</h2>
           {update.busy ? (
             <>
               <p className="animate-pulse">
