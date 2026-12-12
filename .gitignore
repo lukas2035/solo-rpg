@@ -22,6 +22,8 @@ pnpm-debug.log*
 .idea/
 .vscode/*
 !.vscode/extensions.json
+# Claude Code: osobní povolení a nastavení (sdílené patří do .claude/settings.json)
+.claude/settings.local.json
 .DS_Store
 Thumbs.db
 
