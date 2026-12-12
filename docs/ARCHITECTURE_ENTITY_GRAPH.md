@@ -533,8 +533,11 @@ a `modules/context-graph/README.md`):
   rozpočtu (`config.ai.contextTokens`); tajný kontext až po varování (`ARCHITECTURE_AI_GENERATION.md` §10).
 - **Mapa grafu** (🗺️ v prohlížeči grafu) je HTML/CSS strom v posouvatelné a zoomovatelné ploše, bez knihovny. U linky
   jsou propojená místa i se všemi vnořenými místy (i nepropojenými). Navíc skupina **„Mimo linky“** – entity bez vazby
-  na žádnou linku, pro kontrolu grafu. Klik na dlaždici přepne editor na scénu a mapu zavře; „Otevřít detail“ otevře
-  detail entity nad mapou. **Značka „scéna neprošla aktualizací grafu“ na dlaždici chybí** – stav zpracování zná jen
+  na žádnou linku, pro kontrolu grafu, a **„Scény mimo linky“**. Klik na dlaždici přepne editor na scénu a mapu
+  zavře; „Otevřít detail“ otevře detail entity nad mapou. Úpravy přímo v mapě (hráč, každá v historii grafu):
+  dvojklik do prázdné plochy založí dějovou linku (karta se jménem na místě dvojkliku, linka se pak zařadí do
+  stromu); přetažení entity na linku vytvoří vazbu s prázdnou poznámkou (stávající vazby zůstávají); přetažení scény
+  na linku jí linku přiřadí, do „Scény mimo linky“ ji zruší. **Značka „scéna neprošla aktualizací grafu“ na dlaždici chybí** – stav zpracování zná jen
   modul; doplnit by šla přes obecný slot dlaždice scény (`ARCHITECTURE_MODULES.md` §8.6), až to bude potřeba.
 
 ### 9.1 Výhled – co na grafu postaví další moduly

@@ -1672,6 +1672,7 @@ export default function StoryEditor() {
       )}
       {graphMapOpen && (
         <GraphMapModal
+          game={gameName}
           graph={graph}
           scenes={scenes}
           currentStorylineId={activeStorylineId}
@@ -1680,6 +1681,7 @@ export default function StoryEditor() {
           sceneImageUrl={(scene) => assetUrl(gameName, scene.image, assetVersion)}
           onOpenEntity={openGraphEntity}
           onOpenScene={(scene) => { setGraphMapOpen(false); setGraphDialog(null); void handleSelectScene(scene.id) }}
+          onChanged={refreshGraph}
           escapeActive={!graphModal && !sceneModal && !characterModal}
           onClose={() => setGraphMapOpen(false)}
         />
