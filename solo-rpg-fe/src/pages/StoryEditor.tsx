@@ -1139,6 +1139,14 @@ export default function StoryEditor() {
     return name
   }
 
+  /** Nová dějová linka z dialogu scény; vrací její id */
+  const createStorylineFromSceneModal = async (name: string): Promise<string> => {
+    const { entityId } = await api.createGraphEntity(gameName, { kind: 'storyline', name })
+    if (!entityId) throw new Error('Dějovou linku se nepodařilo založit.')
+    await refreshGraph()
+    return entityId
+  }
+
   // ---------- moduly (docs/ARCHITECTURE_MODULES.md §8) ----------
 
   /** Vypravěč kampaně pro moduly – jméno podle aktuálního (i dosud neuloženého) nastavení */
@@ -1750,6 +1758,7 @@ export default function StoryEditor() {
           allLocations={locations}
           onCreateLocation={createLocationFromSceneModal}
           storylines={storylines}
+          onCreateStoryline={createStorylineFromSceneModal}
           defaultStorylineId={newSceneStorylineId}
           storylineCharacters={(id) => storylineCharacterNames(graph, id)}
           allNotes={notes}
