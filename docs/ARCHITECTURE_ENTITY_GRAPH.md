@@ -531,7 +531,7 @@ a `modules/context-graph/README.md`):
   krok 2, scéna, poslední scény, tajemství); ořez podle §5.4. Víceřádková shrnutí scén zůstávají odsazená pod scénou.
 - **Náhled kontextu** je v 🧠 Nastavení AI u výběru builderu, pro aktuální scénu, s rozpočtem jako běh bez vlastního
   rozpočtu (`config.ai.contextTokens`); tajný kontext až po varování (`ARCHITECTURE_AI_GENERATION.md` §10).
-- **Mapa grafu** (🗺️ v prohlížeči grafu) je HTML/CSS strom v posouvatelné a zoomovatelné ploše, bez knihovny. U linky
+- **Mapa grafu** (🗺️ v liště vpravo nahoře i v prohlížeči grafu) je HTML/CSS strom v posouvatelné a zoomovatelné ploše, bez knihovny. U linky
   jsou propojená místa i se všemi vnořenými místy (i nepropojenými). Navíc skupina **„Mimo linky“** – entity bez vazby
   na žádnou linku, pro kontrolu grafu, a **„Scény mimo linky“**. Klik na dlaždici přepne editor na scénu a mapu
   zavře; „Otevřít detail“ otevře detail entity nad mapou. Úpravy přímo v mapě (hráč, každá v historii grafu):

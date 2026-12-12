@@ -1313,6 +1313,7 @@ export default function StoryEditor() {
         sessionPaused={!sessionTimer.running && sessionTimer.elapsed > 0}
         onToggleGraph={() => setGraphDialog(p => (p ? null : 'storyline'))}
         graphOpen={graphDialog !== null}
+        onOpenGraphMap={() => setGraphMapOpen(true)}
         onClearStory={handleClearStory}
         onImportTranscript={currentSceneId ? () => setShowImportModal(true) : undefined}
         onShowBackground={() => {

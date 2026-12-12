@@ -48,6 +48,8 @@ interface CharacterBarProps {
   /** Otevře / zavře prohlížeč grafu (dějové linky, postavy, místa, ostatní) */
   onToggleGraph?: () => void
   graphOpen?: boolean
+  /** Otevře mapu grafu (dějové linky jako strom s entitami a scénami) */
+  onOpenGraphMap?: () => void
   onClearStory?: () => Promise<boolean>
   /** Ikona 📥 → dialog pro vložení odehraného přepisu do aktuální scény */
   onImportTranscript?: () => void
@@ -88,6 +90,7 @@ export default function CharacterBar({
   sessionPaused = false,
   onToggleGraph,
   graphOpen = false,
+  onOpenGraphMap,
   onClearStory,
   onImportTranscript,
   onOpenBackground,
@@ -432,6 +435,16 @@ export default function CharacterBar({
           >
             🕸️
           </button>
+          {onOpenGraphMap && (
+            <button
+              type="button"
+              onClick={onOpenGraphMap}
+              title="Mapa grafu – dějové linky jako strom s postavami, místy a scénami"
+              className="w-8 h-8 rounded-md border border-[var(--accent)]/60 bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all"
+            >
+              🗺️
+            </button>
+          )}
           {onToggleNotesInPlace && (
             <button
               type="button"
