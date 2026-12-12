@@ -130,15 +130,19 @@ export default function GraphMapModal({ game, graph, scenes, currentStorylineId,
     return { members: result, unattached: rest }
   }, [graph, storylines, byId])
 
-  const { scenesByLine, looseScenes } = useMemo(() => {
+  // Scény mimo příběh nepatří do děje – jen pro info ve vlastní sekci na konci, i když mají linku
+  const { scenesByLine, looseScenes, offStoryScenes } = useMemo(() => {
     const map = new Map<string, SceneMeta[]>()
     const loose: SceneMeta[] = []
+    const off: SceneMeta[] = []
     for (const s of [...scenes].sort((a, b) => a.order - b.order)) {
-      if (s.storylineId && byId.has(s.storylineId)) map.set(s.storylineId, [...(map.get(s.storylineId) ?? []), s])
+      if (s.offStory) off.push(s)
+      else if (s.storylineId && byId.has(s.storylineId)) map.set(s.storylineId, [...(map.get(s.storylineId) ?? []), s])
       else loose.push(s)
     }
-    return { scenesByLine: map, looseScenes: loose }
+    return { scenesByLine: map, looseScenes: loose, offStoryScenes: off }
   }, [scenes, byId])
+  const [offStoryOpen, setOffStoryOpen] = useState(false)
 
   // Přetahování entit a scén na linky
   const [dragItem, setDragItem] = useState<DragItem | null>(null)
@@ -291,8 +295,7 @@ export default function GraphMapModal({ game, graph, scenes, currentStorylineId,
       current={s.id === currentSceneId}
       tone={!highlight ? 'normal' : highlight.scenes.has(s.id) ? 'selected' : 'dim'}
       onOpen={() => onOpenScene(s)}
-      onDragStart={startDrag({ type: 'scene', id: s.id })}
-      onDragEnd={endDrag}
+      {...(s.offStory ? {} : { onDragStart: startDrag({ type: 'scene', id: s.id }), onDragEnd: endDrag })}
     />
   )
   const locationNode = (n: LocationNode): ReactNode => (
@@ -393,7 +396,7 @@ export default function GraphMapModal({ game, graph, scenes, currentStorylineId,
           onDoubleClick={onDoubleClick}
         >
           <div className="absolute left-0 top-0 origin-top-left w-max flex flex-col gap-8" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})` }}>
-            {storylines.length === 0 && unattached.length === 0 && looseScenes.length === 0 && <p className="opacity-70">Graf je zatím prázdný – dvojklikem založíš první dějovou linku.</p>}
+            {storylines.length === 0 && unattached.length === 0 && looseScenes.length === 0 && offStoryScenes.length === 0 && <p className="opacity-70">Graf je zatím prázdný – dvojklikem založíš první dějovou linku.</p>}
             {roots.map(r => renderLine(r, 0, seen))}
             {unattached.length > 0 && (
               <div className="flex flex-col gap-2">
@@ -411,6 +414,23 @@ export default function GraphMapModal({ game, graph, scenes, currentStorylineId,
                 >
                   {looseScenes.map(sceneTile)}
                 </div>
+              </div>
+            )}
+            {offStoryScenes.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOffStoryOpen(o => !o)}
+                  title="Scény označené 🚫 Mimo příběh – nepatří do děje, grafu ani kontextu pro AI; jen pro info"
+                  className="self-start flex items-center gap-1.5 text-xs uppercase tracking-wide opacity-60 hover:opacity-100 cursor-pointer"
+                >
+                  <span className="w-3">{offStoryOpen ? '▾' : '▸'}</span>🚫 Scény mimo příběh ({offStoryScenes.length})
+                </button>
+                {offStoryOpen && (
+                  <div data-map-item className="self-start flex flex-wrap gap-2 max-w-[56rem] rounded-xl border border-dashed border-white/15 p-2.5 opacity-75">
+                    {offStoryScenes.map(sceneTile)}
+                  </div>
+                )}
               </div>
             )}
             {draft && (
@@ -553,15 +573,16 @@ function StorylineCard({ entity, imageUrl, tone, current, collapsed, hiddenSumma
   )
 }
 
-function SceneTile({ scene, imageUrl, current, tone, onOpen, onDragStart, onDragEnd }: { scene: SceneMeta; imageUrl: string | null; current: boolean; tone: 'selected' | 'dim' | 'normal'; onOpen: () => void } & DragHandlers) {
+/** Bez `onDragStart` dlaždice nejde táhnout (scéna mimo příběh) */
+function SceneTile({ scene, imageUrl, current, tone, onOpen, onDragStart, onDragEnd }: { scene: SceneMeta; imageUrl: string | null; current: boolean; tone: 'selected' | 'dim' | 'normal'; onOpen: () => void } & Partial<DragHandlers>) {
   return (
     <button
       type="button"
-      draggable
+      draggable={!!onDragStart}
       onClick={onOpen}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
-      title={`${scene.order} · ${scene.title}${scene.offStory ? ' (mimo příběh)' : ''} – otevřít scénu\nPřetáhni na dějovou linku a přiřadíš ji scéně.`}
+      title={`${scene.order} · ${scene.title}${scene.offStory ? ' (mimo příběh)' : ''} – otevřít scénu${onDragStart ? '\nPřetáhni na dějovou linku a přiřadíš ji scéně.' : ''}`}
       className={`relative w-28 h-[4.5rem] rounded-lg overflow-hidden border-2 bg-gray-900 cursor-pointer text-left hover:border-[var(--accent)] transition-colors ${TONE_CLASS[tone]} ${current ? 'outline outline-2 outline-white/70' : ''}`}
     >
       {imageUrl
