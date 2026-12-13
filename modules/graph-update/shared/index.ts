@@ -142,6 +142,8 @@ export interface UpdateStatus {
   unprocessed: string[]
   /** Z nich scény bez dějové linky */
   unprocessedWithoutStoryline: number
+  /** Z nich scény už jednou zapsané, které se od zápisu změnily (ostatní ještě neprošly) */
+  unprocessedChanged: string[]
   /** Počet návrhů nových entit čekajících na potvrzení (ve všech scénách) */
   pendingProposals: number
   lastError: JobData['lastError']

@@ -413,6 +413,7 @@ describe('kdy běží', () => {
     const before = await status()
     expect(before.unprocessed).toEqual([scene.id, free.id])
     expect(before.unprocessedWithoutStoryline).toBe(1)
+    expect(before.unprocessedChanged).toEqual([])
     respond([{ op: 'createEntity', ref: 'a', kind: 'other', name: 'Věc A', state: '' }], [{ op: 'createEntity', ref: 'b', kind: 'other', name: 'Věc B', state: '' }])
     const res = await app.inject({ method: 'POST', url: `${base()}/catch-up` })
     expect(res.json<UpdateStatus>().queued.length + (res.json<UpdateStatus>().running ? 1 : 0)).toBe(2)
@@ -438,6 +439,7 @@ describe('kdy běží', () => {
       { id: `${scene.id}-1`, characterName: null, text: 'Ve skladu je tma, u vrat nikdo nestojí.', timestamp: 1 },
     ])
     expect((await status()).unprocessed).toEqual([scene.id])
+    expect((await status()).unprocessedChanged).toEqual([scene.id])
   })
 
   it('starý otisk z přepisu, který sedí, se převede na nový; nesedící scénu ohlásí', async () => {

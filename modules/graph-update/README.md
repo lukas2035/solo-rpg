@@ -30,6 +30,8 @@ u všech linek. V kampani bez postavy 🎮 platí za postavu hráče každá pos
 
 ## Souhrnný dialog (🕸 v liště kampaně, slot `campaign.toolbar`)
 - Tlačítko se ukáže, když nějaká scéna není v grafu nebo čekají návrhy; odznak je jejich součet.
+- **Seznam scén mimo graf** v pořadí děje: u každé, jestli ještě nebyla zapsaná, nebo se od zápisu změnila, a jestli
+  je bez dějové linky. Když u ní selhal poslední pokus (např. došel kredit u poskytovatele AI), ukáže chybu přímo u ní.
 - **Dohnání**: zpracuje všechny nezpracované scény v pořadí děje.
 - **Návrhy k potvrzení** ze všech scén najednou, po scénách – entity druhu nastaveného na „zeptat se“ (výchozí
   žádný). Před přijetím jde upravit jméno a stav; přijetí entitu založí i s vazbami (a případně ji nastaví jako místo

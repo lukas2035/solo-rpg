@@ -76,6 +76,30 @@ function CatchUpDialog({ close }: { close(): void }) {
                 <strong>{count}</strong> {scenesWord(count)} zatím {count === 1 ? 'není zapsaná' : 'nejsou zapsané'} v grafu (nebo se od
                 zápisu změnily). AI je projde postupně v pořadí děje – každá scéna je jedno volání AI.
               </p>
+              <ul className="flex flex-col gap-1 max-h-60 overflow-y-auto">
+                {status?.unprocessed.map(id => {
+                  const scene = scenes.find(s => s.id === id)
+                  const error = status.lastError?.sceneId === id ? status.lastError : null
+                  return (
+                    <li key={id} className="text-xs p-2 rounded-md border border-[var(--accent)]/25">
+                      <div className="flex gap-2 items-baseline">
+                        <span className="font-semibold">
+                          {scene ? `${scene.order} · ${scene.title}` : id}
+                        </span>
+                        <span className="opacity-60">
+                          {status.unprocessedChanged.includes(id) ? 'změnila se od zápisu' : 'ještě nebyla zapsaná'}
+                          {scene && !scene.storylineId ? ' · bez dějové linky' : ''}
+                        </span>
+                      </div>
+                      {error && (
+                        <div className="text-red-300 mt-1">
+                          ❌ Poslední pokus selhal ({formatTime(error.at)}): {error.message}
+                        </div>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
               {withoutStoryline > 0 && (
                 <p className="text-xs p-2 rounded-md border border-yellow-400/40 text-yellow-200">
                   {withoutStoryline} z nich nepatří do žádné dějové linky – zpracují se omezeně (bez
@@ -85,7 +109,7 @@ function CatchUpDialog({ close }: { close(): void }) {
               )}
             </>
           )}
-          {status?.lastError && (
+          {status?.lastError && (update.busy || !status.unprocessed.includes(status.lastError.sceneId)) && (
             <p className="text-xs text-red-300">
               Chyba u scény „{status.lastError.sceneTitle}“ ({formatTime(status.lastError.at)}): {status.lastError.message}
             </p>

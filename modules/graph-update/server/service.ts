@@ -206,10 +206,12 @@ export class GraphUpdateService {
     if (!detail) throw new NotFoundError(`Hra „${game}“ neexistuje.`)
     const all = await this.ctx.data.byEntity<SceneUpdateData>(game, 'scene')
     const unprocessed: SceneMeta[] = []
+    const changed: string[] = []
     for (const scene of [...detail.scenes].sort((a, b) => a.order - b.order)) {
       if (scene.offStory) continue
       const source = await this.source(game, detail, scene)
       const state = this.stateOf(scene, all[scene.id], source)
+      if (state === 'changed') changed.push(scene.id)
       if (state === 'never' || state === 'changed') unprocessed.push(scene)
       else if (state === 'processed') await this.upgradeHash(game, scene.id, all[scene.id], source, scene.summary)
     }
@@ -220,6 +222,7 @@ export class GraphUpdateService {
       queued: [...(queue?.queued ?? [])],
       unprocessed: unprocessed.map(s => s.id),
       unprocessedWithoutStoryline: unprocessed.filter(s => !s.storylineId).length,
+      unprocessedChanged: changed,
       pendingProposals: detail.scenes.reduce((n, s) => n + pendingOf(all[s.id]).length, 0),
       lastError: job?.lastError ?? null,
     }
