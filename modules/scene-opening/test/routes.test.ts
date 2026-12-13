@@ -71,7 +71,7 @@ const mockAi = (...contents: string[]) => {
 
 const url = (scene: SceneMeta, action: string) => `/api/games/${encodeURIComponent(G)}/modules/${MODULE_ID}/scenes/${scene.id}/${action}`
 const post = (scene: SceneMeta, action: string, payload: object) => app.inject({ method: 'POST', url: url(scene, action), payload })
-const generate = async (scene: SceneMeta, payload: Partial<{ brief: string; length: string; secret: string; previous: boolean }> = {}) => {
+const generate = async (scene: SceneMeta, payload: Partial<{ brief: string; length: string; secret: string; secretHints: string; previous: boolean }> = {}) => {
   const res = await post(scene, 'generate', { brief: 'Hororová scéna, pomalé tempo.', length: 'medium', secret: 'always', ...payload })
   expect(res.statusCode).toBe(200)
   return { body: res.json<GenerateResponse>(), raw: res.body }
@@ -211,6 +211,22 @@ describe('generování úvodu', () => {
     expect(run.trace!.messages[1].content).toContain('Rozhodni, jestli scéna tajné pozadí potřebuje.')
     expect(await accept(play, body.runId)).toEqual({ memoryItemId: null })
     expect(await memoryOf(play)).toEqual([])
+  })
+
+  it('nápady pro tajné pozadí jdou jen do běhu, ne do zadání scény ani klientovi', async () => {
+    mockAi(OPENING_WITH_SECRET)
+    const hints = '– hrobník je upír (spíš ano)\n– hrobník je jen podivín'
+    const { body, raw } = await generate(play, { secret: 'auto', secretHints: hints })
+    expect(raw).not.toContain('upír')
+    const run = await runOf(body.runId)
+    expect(run.secret).toBe(true)
+    expect(run.input).toMatchObject({ secret: 'auto', secretHints: hints })
+    expect(run.trace!.messages[1].content).toContain(`## Nápady pro tajné pozadí (od hráče)\n${hints}`)
+    expect(run.trace!.messages[0].content).not.toContain('ŽÁDNÉ – ')
+    expect((await sceneOf(play)).aiPrompt).not.toContain('upír')
+
+    const off = await generate(play, { secret: 'off', secretHints: hints })
+    expect((await runOf(off.body.runId)).trace!.messages[1].content).not.toContain('upír')
   })
 
   it('nech na AI: AI pozadí vytvoří → zapíše se jako obvykle', async () => {

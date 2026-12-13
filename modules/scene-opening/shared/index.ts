@@ -53,6 +53,8 @@ export const DEFAULT_SETTINGS: OpeningSettings = { length: 'medium', secret: 'au
 
 /** Maximální délka zadání scény – stejná jako `SceneInputSchema.aiPrompt` v jádru */
 export const BRIEF_MAX_LENGTH = 5000
+/** Maximální délka nápadů pro tajné pozadí */
+export const SECRET_HINTS_MAX_LENGTH = 2000
 
 // ---------- API modulu ----------
 
@@ -63,6 +65,8 @@ export const GenerateRequestSchema = z.object({
   length: OpeningLengthSchema,
   /** Tajné pozadí (jen hraná scéna; v próze se ignoruje) */
   secret: SecretModeSchema,
+  /** Hráčovy nápady pro tajné pozadí (možnosti, ze kterých AI vybere) – jen pro tento běh, do scény se neukládají */
+  secretHints: z.string().max(SECRET_HINTS_MAX_LENGTH).default(''),
   /** Poslat AI shrnutí a konec textu předchozí scény (podle pořadí); jen pro tento běh, do scény se nic neukládá */
   previous: z.boolean().default(false),
 })

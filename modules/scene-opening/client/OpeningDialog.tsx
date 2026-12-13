@@ -4,6 +4,7 @@ import { ChipGroup, GenerationTraceButton, NestedDialog, inputClass } from '@sol
 import {
   BRIEF_MAX_LENGTH,
   DEFAULT_SETTINGS,
+  SECRET_HINTS_MAX_LENGTH,
   OpeningSettingsSchema,
   addAdultStyle,
   hasAdultStyle,
@@ -54,6 +55,8 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
   const [brief, setBrief] = useState(() => (scene ? initialBrief(scene, settings.adultStyle) : ''))
   const [length, setLength] = useState<OpeningLength>(settings.length)
   const [secret, setSecret] = useState<SecretMode>(settings.secret)
+  /** Nápady pro tajné pozadí – jen pro tento dialog, nikam se neukládají */
+  const [secretHints, setSecretHints] = useState('')
   const [imagePrompt, setImagePrompt] = useState(settings.imagePrompt)
   const [previous, setPrevious] = useState(settings.previous)
 
@@ -69,7 +72,9 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
   const [copied, setCopied] = useState(false)
 
   const adultStyle = hasAdultStyle(brief)
-  const tooLong = brief.length > BRIEF_MAX_LENGTH
+  const showHints = isPlay && secret !== 'off'
+  const hintsTooLong = showHints && secretHints.length > SECRET_HINTS_MAX_LENGTH
+  const tooLong = brief.length > BRIEF_MAX_LENGTH || hintsTooLong
   const path = `/scenes/${encodeURIComponent(sceneId)}`
 
   const toggleAdultStyle = (checked: boolean) => setBrief(b => (checked ? addAdultStyle(b, settings.adultStyle) : removeAdultStyle(b)))
@@ -97,7 +102,7 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
     }
     try {
       const mode: SecretMode = isPlay ? secret : 'off'
-      const body = { brief, length, secret: mode, previous: prevScene !== null && previous }
+      const body = { brief, length, secret: mode, secretHints: mode === 'off' ? '' : secretHints, previous: prevScene !== null && previous }
       const response = await opening.api.request<GenerateResponse>('POST', `${path}/generate`, body)
       setResult({ runId: response.runId, text: response.text, hasSecret: response.hasSecret, noSecretReason: response.noSecretReason, secret: mode })
       setImage(null)
@@ -156,7 +161,7 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
               <span className="block text-xs opacity-60">Atmosféra, typ scény, co se má nebo nemá stát. Uloží se do scény a dostane ho i každý další generátor v ní.</span>
             </span>
             <textarea value={brief} onChange={e => setBrief(e.target.value)} rows={6} className={`${inputClass} resize-y`} />
-            {tooLong && <span className="text-xs text-amber-300">Zadání je delší než {BRIEF_MAX_LENGTH} znaků ({brief.length}) – zkrať ho.</span>}
+            {brief.length > BRIEF_MAX_LENGTH && <span className="text-xs text-amber-300">Zadání je delší než {BRIEF_MAX_LENGTH} znaků ({brief.length}) – zkrať ho.</span>}
           </label>
 
           <ChipGroup label="Délka úvodu" options={LENGTH_OPTIONS} value={length} labels={LENGTH_LABEL} hints={LENGTH_HINT} onChange={setLength} />
@@ -174,6 +179,30 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
               hints={SECRET_HINT}
               onChange={setSecret}
             />
+          )}
+
+          {showHints && (
+            <label className="flex flex-col gap-1">
+              <span>
+                <span className="font-semibold">Nápady pro tajné pozadí</span>
+                <span className="block text-xs opacity-60">
+                  Možnosti, ze kterých AI jednu vybere (nebo vymyslí lepší) – nebudeš vědět kterou. Jen pro toto generování, do
+                  zadání scény se neuloží. Vyplněné nápady znamenají, že tajné pozadí vznikne vždy.
+                </span>
+              </span>
+              <textarea
+                value={secretHints}
+                onChange={e => setSecretHints(e.target.value)}
+                rows={3}
+                placeholder={'– vyšetřovatel je podplacený a případ zamete (spíš ano)\n– vyšetřovatel opravdu vyšetřuje a nic netuší'}
+                className={`${inputClass} resize-y`}
+              />
+              {hintsTooLong && (
+                <span className="text-xs text-amber-300">
+                  Nápady jsou delší než {SECRET_HINTS_MAX_LENGTH} znaků ({secretHints.length}) – zkrať je.
+                </span>
+              )}
+            </label>
           )}
 
           <div className="flex flex-col gap-1.5">

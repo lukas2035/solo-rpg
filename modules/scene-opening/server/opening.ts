@@ -108,6 +108,8 @@ export interface OpeningMessagesOptions {
   length: OpeningLength
   /** Tajné pozadí: nevytvářet / nechat rozhodnout AI / vytvořit vždy */
   secret: SecretMode
+  /** Hráčovy nápady pro tajné pozadí; použijí se, jen když se pozadí tvoří nebo smí tvořit */
+  secretHints?: string
   sceneText: SceneText | null
   /** Předchozí scéna, na kterou má úvod navázat; null = nenavazovat */
   previous?: PreviousScene | null
@@ -134,6 +136,8 @@ export function buildOpeningMessages(material: GenerationMaterial, options: Open
     const note = options.sceneText.omitted ? '(začátek vynechán)\n\n' : ''
     sections.push(`## Dosavadní text scény (konec)\n${note}${options.sceneText.text}`)
   }
+  const hints = options.secret !== 'off' ? (options.secretHints ?? '').trim() : ''
+  if (hints) sections.push(`## Nápady pro tajné pozadí (od hráče)\n${hints}`)
 
   const task = [
     options.sceneText ? 'Napiš úvod této scény tak, aby plynule navázal na její dosavadní text.' : 'Napiš úvod této scény.',
@@ -143,16 +147,19 @@ export function buildOpeningMessages(material: GenerationMaterial, options: Open
       ? 'Text bude replikou vypravěče na začátku hrané scény; hráč na něj odpoví jednáním svých postav.'
       : 'Scéna je psaná jako souvislá próza; text bude jejím úvodem.',
   ]
-  if (options.secret === 'always') task.push('Za oddělovač `=== TAJNÉ POZADÍ ===` připoj tajné pozadí scény.')
-  if (options.secret === 'auto') {
+  if (options.secret === 'always' || (options.secret === 'auto' && hints)) {
+    task.push('Za oddělovač `=== TAJNÉ POZADÍ ===` připoj tajné pozadí scény.')
+  } else if (options.secret === 'auto') {
     task.push('Rozhodni, jestli scéna tajné pozadí potřebuje. Za oddělovač `=== TAJNÉ POZADÍ ===` připoj buď tajné pozadí, nebo `ŽÁDNÉ – <krátký důvod>`.')
   }
+  if (hints) task.push('Tajné pozadí postav na nápadech hráče (viz výše) a co jsi vybral, v úvodu neprozraď.')
   sections.push(`## Úkol\n${task.join('\n')}`)
 
   const system = [
     options.prompts.system.trim(),
     options.secret !== 'off' ? options.prompts.secret.trim() : '',
-    options.secret === 'auto' ? options.prompts.decide.trim() : '',
+    // Nápady hráče znamenají, že tajné pozadí chce – o jeho potřebnosti se už nerozhoduje
+    options.secret === 'auto' && !hints ? options.prompts.decide.trim() : '',
   ]
     .filter(Boolean)
     .join('\n\n')

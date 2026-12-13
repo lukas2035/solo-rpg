@@ -163,6 +163,25 @@ describe('sestavení zpráv', () => {
     expect(alwaysUser).not.toContain('ŽÁDNÉ')
   })
 
+  it('nápady pro tajné pozadí: sekce ve zprávě, tajné pozadí vždy; při „Ne“ se nepošlou', () => {
+    const hints = '– vyšetřovatel je podplacený\n– vyšetřovatel nic netuší'
+    const build = (secret: 'off' | 'auto' | 'always') =>
+      buildOpeningMessages(material('play', false), { length: 'short', secret, secretHints: `  ${hints}\n`, sceneText: null, prompts }).map(m => m.content)
+
+    for (const mode of ['auto', 'always'] as const) {
+      const [system, user] = build(mode)
+      expect(user).toContain(`## Nápady pro tajné pozadí (od hráče)\n${hints}\n\n## Úkol`)
+      expect(user).toContain('připoj tajné pozadí scény.')
+      expect(user).toContain('Tajné pozadí postav na nápadech hráče')
+      expect(user).not.toContain('ŽÁDNÉ')
+      expect(system).toBe(`${prompts.system}\n\n${prompts.secret}`)
+    }
+
+    const [offSystem, offUser] = build('off')
+    expect(offUser).not.toContain('vyšetřovatel')
+    expect(offSystem).toBe(prompts.system)
+  })
+
   it('navázání na dosavadní text scény', () => {
     const messages = buildOpeningMessages(material('play', false), {
       length: 'short',

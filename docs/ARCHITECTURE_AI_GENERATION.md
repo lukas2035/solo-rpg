@@ -692,6 +692,9 @@ Upřesnění z implementace (fáze 3; modul `modules/scene-opening/`, podrobnost
 - **„Nech na AI“** (rozhodl Lukáš 13. 12. 2026): AI sama posoudí, jestli scéně tajné pozadí prospěje. Když ne,
   napíše za oddělovač `ŽÁDNÉ – důvod` a routa vrátí `noSecretReason`, které dialog ukáže. Starší uložené nastavení
   `secret: true` se čte jako „Nech na AI“, `false` jako „Ne“.
+- **Nápady pro tajné pozadí** (rozhodl Lukáš 13. 12. 2026): pole dialogu s možnostmi, ze kterých AI jednu vybere –
+  hráč tak nastaví otázku, ne odpověď. Posílá se jen v tomto běhu (`secretHints`, ve vstupu tajného běhu), do zadání
+  scény se neukládá, aby nevybrané možnosti neviděly další generátory. Vyplněné nápady = pozadí vznikne vždy.
 - **Zadání scény a příznak 🔞 ukládá routa `generate` na serveru** (`ctx.storage.updateScene`) a vrací
   `sceneUpdated`; klient pak kampaň znovu načte.
 - **`accept` je idempotentní** (podle `runId` položky paměti) a přijme jen úspěšný běh úvodu z téže scény. Položka

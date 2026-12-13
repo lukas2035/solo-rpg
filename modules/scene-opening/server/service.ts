@@ -77,21 +77,23 @@ export class OpeningService {
 
     const mode = scene.mode === 'play' ? request.secret : 'off'
     const secret = mode !== 'off'
+    const secretHints = secret ? request.secretHints.trim() : ''
     const prompts = {
       system: await readPrompt('opening.md'),
       secret: secret ? await readPrompt('secret-background.md') : '',
-      decide: mode === 'auto' ? await readPrompt('secret-decide.md') : '',
+      decide: mode === 'auto' && !secretHints ? await readPrompt('secret-decide.md') : '',
     }
     const { runId, output } = await this.ctx.generation.run<OpeningOutput>({
       game,
       sceneId: scene.id,
       generatorId: GENERATOR_ID,
-      input: { brief: request.brief, length: request.length, secret: mode, previous: request.previous },
+      input: { brief: request.brief, length: request.length, secret: mode, secretHints, previous: request.previous },
       secret,
       buildMessages: async material =>
         buildOpeningMessages(material, {
           length: request.length,
           secret: mode,
+          secretHints,
           prompts,
           sceneText: await this.sceneText(game, material.detail, material.scene),
           previous: request.previous ? await this.previous(game, material.detail, material.scene) : null,

@@ -21,6 +21,10 @@ i v próze.
 - **Tajné pozadí scény** – jen v hrané scéně: *Ne* / *Nech na AI* (výchozí) / *Vždy*. Při „Nech na AI“ AI sama
   rozhodne, jestli scéně skryté dno prospěje (skryté motivy, hrozba, záhada). U klidné nebo přechodové scény ho
   vynechá a dialog ukáže její krátké zdůvodnění.
+- **Nápady pro tajné pozadí** – jen když tajné pozadí není „Ne“. Hráč napíše možnosti (třeba „policie je napojená
+  a případ zamete“ / „policie opravdu vyšetřuje“) a AI jednu vybere nebo vymyslí lepší – hráč neví kterou. Jen pro
+  tento běh: do zadání scény se neukládají, takže je další generátory (Tah vypravěče) nevidí; vybraná varianta
+  skončí ve skryté paměti. Vyplněné nápady znamenají, že pozadí vznikne vždy (i při „Nech na AI“).
 - **Připravit prompt pro Midjourney** – po vygenerování textu se spustí druhý běh. Tlačítkem „Znovu z textu“ jde
   prompt připravit z ručně upraveného úvodu.
 - **Vložit do scény** – hraná scéna: záznam vypravěče; próza: text na konec dokumentu. Teprve teď se tajné pozadí
@@ -42,9 +46,9 @@ Volby dialogu (délka, předchozí scéna, tajné pozadí, Midjourney) si modul 
 Systémové prompty jsou v `server/prompts/` a čtou se při každém běhu (úprava platí bez restartu serveru):
 - `opening.md` – úvod scény;
 - `secret-background.md` – připojí se, když je tajné pozadí „Vždy“ nebo „Nech na AI“; model ho oddělí řádkem
-  `=== TAJNÉ POZADÍ ===`;
-- `secret-decide.md` – připojí se navíc při „Nech na AI“: kdy se pozadí hodí a kdy ne. Když ho AI nevytvoří, napíše
-  za oddělovač `ŽÁDNÉ – důvod`;
+  `=== TAJNÉ POZADÍ ===`. Obsahuje i pravidla pro nápady hráče (sekce zprávy „Nápady pro tajné pozadí“);
+- `secret-decide.md` – připojí se navíc při „Nech na AI“ bez nápadů: kdy se pozadí hodí a kdy ne. Když ho AI
+  nevytvoří, napíše za oddělovač `ŽÁDNÉ – důvod`;
 - `image-prompt.md` – prompt pro Midjourney (upravená kopie promptu jádra).
 
 Zpráva pro AI obsahuje zadání kampaně, zadání scény, kontext (builder), skrytou paměť, předchozí scénu (je‑li volba zapnutá; shrnutí a konec textu), scénu (místo se stavem,
@@ -54,7 +58,7 @@ a bez skryté paměti.
 
 ## Rozšiřující body
 Server (`server/`), routy pod `/api/games/:game/modules/scene-opening`:
-- `POST /scenes/:scene/generate` – `{ brief, length, secret: 'off' | 'auto' | 'always', previous }` →
+- `POST /scenes/:scene/generate` – `{ brief, length, secret: 'off' | 'auto' | 'always', secretHints, previous }` →
   `{ runId, text, hasSecret, noSecretReason, sceneUpdated }`; tajné pozadí nikdy nevrací;
 - `POST /scenes/:scene/image-prompt` – `{ parentRunId, text }` → `{ runId, prompt }`;
 - `POST /scenes/:scene/accept` – `{ runId }` → `{ memoryItemId }`; zapíše tajné pozadí do skryté paměti,
