@@ -187,7 +187,7 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
                 <span className="font-semibold">Nápady pro tajné pozadí</span>
                 <span className="block text-xs opacity-60">
                   Možnosti, ze kterých AI jednu vybere (nebo vymyslí lepší) – nebudeš vědět kterou. Jen pro toto generování, do
-                  zadání scény se neuloží. Vyplněné nápady znamenají, že tajné pozadí vznikne vždy.
+                  zadání scény se neuloží.
                 </span>
               </span>
               <textarea
@@ -197,6 +197,17 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
                 placeholder={'– vyšetřovatel je podplacený a případ zamete (spíš ano)\n– vyšetřovatel opravdu vyšetřuje a nic netuší'}
                 className={`${inputClass} resize-y`}
               />
+              {secret === 'auto' && (
+                <span className="flex flex-col text-xs">
+                  <span className="opacity-60">ℹ️ „Nech na AI“ se chová podle toho, jestli je toto pole vyplněné:</span>
+                  <span className={secretHints.trim() ? 'opacity-60' : 'font-semibold'}>
+                    • prázdné → AI sama rozhodne, jestli tajné pozadí vytvoří (může, ale nemusí);
+                  </span>
+                  <span className={secretHints.trim() ? 'font-semibold' : 'opacity-60'}>
+                    • vyplněné → tajné pozadí vznikne vždy; AI jen vybere z nápadů, nebo vymyslí lepší.
+                  </span>
+                </span>
+              )}
               {hintsTooLong && (
                 <span className="text-xs text-amber-300">
                   Nápady jsou delší než {SECRET_HINTS_MAX_LENGTH} znaků ({secretHints.length}) – zkrať je.
