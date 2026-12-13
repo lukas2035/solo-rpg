@@ -1766,6 +1766,25 @@ export const AiRequestsResponseSchema = z.object({
 })
 export type AiRequestsResponse = z.infer<typeof AiRequestsResponseSchema>
 
+/** Kurz USD → CZK z denního kurzovního lístku ČNB */
+export const UsdCzkRateSchema = z.object({
+  /** Kolik Kč stojí 1 USD */
+  rate: z.number().positive(),
+  /** Den, ke kterému kurz platí (YYYY-MM-DD, datum lístku ČNB) */
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+})
+export type UsdCzkRate = z.infer<typeof UsdCzkRateSchema>
+
+/** Zobrazení cen AI – nastavení celé aplikace (`GET/PUT /api/settings/currency`) */
+export const CurrencySettingsSchema = z.object({
+  /** Ukazovat ceny v Kč místo v USD (jen když je kurz) */
+  showCzk: z.boolean(),
+  /** Uložený kurz; null = ještě nestažený */
+  usdCzk: UsdCzkRateSchema.nullable(),
+})
+export type CurrencySettings = z.infer<typeof CurrencySettingsSchema>
+export const DEFAULT_CURRENCY_SETTINGS: CurrencySettings = { showCzk: false, usdCzk: null }
+
 /** Znaky, které nesmí být v názvu hry (název = složka ve vaultu). */
 export const INVALID_GAME_NAME_CHARS = /[\\/:*?"<>|#^[\]]/
 

@@ -8,8 +8,10 @@ import { VaultManager } from './vault/VaultManager.js'
 import { registerGameRoutes } from './routes/games.js'
 import { registerVaultRoutes } from './routes/vault.js'
 import { registerAiRoutes } from './routes/ai.js'
+import { registerSettingsRoutes } from './routes/settings.js'
 import { setAiRequestRecorder } from './ai/usage.js'
 import { AiRequestLog } from './storage/AiRequestLog.js'
+import { AppSettingsStore } from './storage/AppSettingsStore.js'
 import { openDatabase } from './storage/db.js'
 import { FsAssetStore } from './storage/AssetStore.js'
 import { PostgresProvider } from './storage/PostgresProvider.js'
@@ -57,6 +59,7 @@ await modules.setup()
 await registerGameRoutes(app, vault, config, exporter, modules)
 await registerVaultRoutes(app, vault, { storage, assetStore })
 await registerAiRoutes(app, config, aiRequestLog)
+await registerSettingsRoutes(app, new AppSettingsStore(database.db))
 
 // Každý požadavek na AI (i neúspěšný) do historie a jedním řádkem do logu
 setAiRequestRecorder(record => {

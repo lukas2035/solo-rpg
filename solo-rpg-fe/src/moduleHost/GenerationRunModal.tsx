@@ -3,11 +3,11 @@ import type { ContextSection, ContextSource, GenerationRun, GenerationRunSummary
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import * as api from '../utils/api'
+import { czkRateOf, formatCost, useCurrencySettings } from '../utils/currency'
 import { generatorLabel, manifestById } from './registry'
 
 const formatTime = (ms: number) => new Date(ms).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 const formatTokens = (value: number | null) => (value === null ? '—' : value.toLocaleString('cs-CZ'))
-const formatCost = (usd: number | null) => (usd === null ? 'cena neznámá' : `$${usd.toFixed(usd >= 1 ? 2 : usd >= 0.01 ? 3 : 5)}`)
 const errorMessage = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback)
 
 const STATUS_LABELS: Record<GenerationRunSummary['status'], string> = {
@@ -103,6 +103,7 @@ export function GenerationRunModal({ game, runId, onClose }: { game: string; run
   const [error, setError] = useState<string | null>(null)
   const [revealing, setRevealing] = useState(false)
   const [copied, setCopied] = useState(false)
+  const czkRate = czkRateOf(useCurrencySettings())
 
   useEffect(() => {
     let cancelled = false
@@ -148,7 +149,7 @@ export function GenerationRunModal({ game, runId, onClose }: { game: string; run
             )}
             {trace && (
               <span title="Tokeny vstupu / výstupu a cena hlášená providerem (součet všech požadavků běhu)">
-                {formatTokens(trace.tokens.prompt)} vstup · {formatTokens(trace.tokens.completion)} výstup · {formatCost(trace.tokens.costUsd)}
+                {formatTokens(trace.tokens.prompt)} vstup · {formatTokens(trace.tokens.completion)} výstup · {trace.tokens.costUsd === null ? 'cena neznámá' : formatCost(trace.tokens.costUsd, czkRate)}
               </span>
             )}
           </div>

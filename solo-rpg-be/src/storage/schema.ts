@@ -319,3 +319,15 @@ export type LinkRow = typeof links.$inferSelect
 export type SceneEntryRow = typeof sceneEntries.$inferSelect
 export type SceneDocumentRow = typeof sceneDocuments.$inferSelect
 export type AssetRow = typeof assets.$inferSelect
+
+/** Nastavení společná pro celou aplikaci (ne pro kampaň) – jeden JSON per klíč, tvar hlídá Zod schéma klíče */
+export const appSettings = pgTable(
+  'app_settings',
+  {
+    tenantId: text('tenant_id').notNull().default(DEFAULT_TENANT),
+    key: text('key').notNull(),
+    data: jsonb('data').notNull(),
+    ...timestamps,
+  },
+  table => [uniqueIndex('app_settings_tenant_key_idx').on(table.tenantId, table.key)],
+)

@@ -6,6 +6,7 @@ import type {
   AiRequestsResponse,
   AiProviderInfo,
   GameAiConfig,
+  CurrencySettings,
   AssetKind,
   AssetResponse,
   Character,
@@ -171,6 +172,12 @@ export const testSpeech = (body: SpeechTestRequest) => requestBlob('POST', '/api
 /** Historie požadavků na AI od nejnovějšího (`before` = id, od kterého pokračovat ke starším) + souhrny spotřeby */
 export const listAiRequests = (options: { limit?: number; before?: number } = {}) =>
   request<AiRequestsResponse>('GET', `/api/ai/requests?limit=${options.limit ?? 100}${options.before ? `&before=${options.before}` : ''}`)
+
+/** Zobrazení cen AI v Kč a uložený kurz USD → CZK (nastavení celé aplikace) */
+export const getCurrencySettings = () => request<CurrencySettings>('GET', '/api/settings/currency')
+export const saveCurrencySettings = (body: { showCzk: boolean }) => request<CurrencySettings>('PUT', '/api/settings/currency', body)
+/** Stáhne aktuální kurz z ČNB a uloží ho i s datem, ke kterému platí */
+export const refreshUsdCzkRate = () => request<CurrencySettings>('POST', '/api/settings/currency/refresh')
 
 // ---------- AI generování: běhy a skrytá paměť scény (docs/ARCHITECTURE_AI_GENERATION.md §6.4, §7.3) ----------
 
