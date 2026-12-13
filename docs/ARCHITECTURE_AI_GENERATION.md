@@ -658,8 +658,9 @@ Ověření, že kontrakt stačí. Závazné jsou první tři (zadání ve fází
 - **Režimy:** `play` i `prose` (v próze bez tajného pozadí).
 - **Dialog:** **zadání scény** (§5b; předvyplněné tím, co scéna už má, při generování se uloží do scény) – jediné
   textové pole, samostatný jednorázový pokyn tu **není** (u začátku scény by říkal totéž; rozhodl Lukáš) –,
-  délka (krátký / střední / delší), zaškrtávátko **„Styl pro 🔞 scény“** (viz níže), zaškrtávátka **„Vytvořit tajné pozadí
-  scény“** (jen hraná scéna, výchozí zapnuto) a **„Připravit prompt pro Midjourney“**, Generovat. Výsledek:
+  délka (krátký / střední / delší), zaškrtávátko **„Styl pro 🔞 scény“** (viz níže), volba **„Tajné pozadí scény“**
+  *Ne / Nech na AI / Vždy* (jen hraná scéna, výchozí „Nech na AI“; do 13. 12. 2026 zaškrtávátko „Vytvořit tajné
+  pozadí scény“), zaškrtávátko **„Připravit prompt pro Midjourney“**, Generovat. Výsledek:
   upravitelný text, „Vložit do scény“, „Znovu“, 🔍; prompt obrázku v samostatném poli s tlačítkem „Kopírovat“.
 - **Styl pro 🔞 scény** (rozhodl Lukáš 7. 12. 2026; místo samostatného modulu typů scén, dokud jsou typy jen dva):
   - Zaškrtnutí **připíše na konec pole „Zadání scény“ blok se stylem** – od té chvíle je to obyčejný text zadání,
@@ -688,6 +689,9 @@ Upřesnění z implementace (fáze 3; modul `modules/scene-opening/`, podrobnost
 - **Oddělovač tajného pozadí** je řádek `=== TAJNÉ POZADÍ ===` (ne JSON – próza v JSON hůř drží formát). Parsování
   toleruje drobné odchylky modelu (`**TAJNÉ POZADÍ**`, `## Tajné pozadí`, bez diakritiky). Když model oddělovač
   nevrátí, běh se neodmítá: celý text je úvod a tajné pozadí nevznikne (`hasSecret: false`; dialog to hráči řekne).
+- **„Nech na AI“** (rozhodl Lukáš 13. 12. 2026): AI sama posoudí, jestli scéně tajné pozadí prospěje. Když ne,
+  napíše za oddělovač `ŽÁDNÉ – důvod` a routa vrátí `noSecretReason`, které dialog ukáže. Starší uložené nastavení
+  `secret: true` se čte jako „Nech na AI“, `false` jako „Ne“.
 - **Zadání scény a příznak 🔞 ukládá routa `generate` na serveru** (`ctx.storage.updateScene`) a vrací
   `sceneUpdated`; klient pak kampaň znovu načte.
 - **`accept` je idempotentní** (podle `runId` položky paměti) a přijme jen úspěšný běh úvodu z téže scény. Položka
@@ -697,7 +701,8 @@ Upřesnění z implementace (fáze 3; modul `modules/scene-opening/`, podrobnost
 - **Materiál scény:** místo se svým stavem (`StoryLocation.state`; do úklidu 9. 12. 2026 popis místa bez tajemství);
   postavy v hrané scéně rozdělené na hráčovy a ostatní (`aiCharacters`). Konec dosavadního textu: hraná scéna ~1500 tokenů přepisu, próza posledních
   5000 znaků (obojí oříznuté na hranici repliky / odstavce).
-- **Prompty** jsou tři soubory v `server/prompts/` (úvod, tajné pozadí, prompt obrázku) a čtou se při každém běhu.
+- **Prompty** jsou čtyři soubory v `server/prompts/` (úvod, tajné pozadí, rozhodnutí o tajném pozadí, prompt
+  obrázku) a čtou se při každém běhu.
 - **Ikona** 🌅 (🎬 měl v době vzniku `experimental-narrator`, dnes odstraněný).
 - Snapshoty zpráv testují čisté `buildOpeningMessages` s testovacími prompty – úprava promptů snapshot nemění.
 

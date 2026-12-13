@@ -8,6 +8,10 @@ export const GENERATOR_ID = 'opening'
 export const OpeningLengthSchema = z.enum(['short', 'medium', 'long'])
 export type OpeningLength = z.infer<typeof OpeningLengthSchema>
 
+/** Tajné pozadí hrané scény: nevytvářet / nechat rozhodnout AI / vytvořit vždy */
+export const SecretModeSchema = z.enum(['off', 'auto', 'always'])
+export type SecretMode = z.infer<typeof SecretModeSchema>
+
 /** Pevný první řádek bloku stylu pro 🔞 scény – podle něj dialog pozná, že zadání scény styl obsahuje. Neměnit. */
 export const ADULT_STYLE_MARKER = '**Styl scény (🔞):**'
 
@@ -36,7 +40,8 @@ Příklady:
 /** Nastavení modulu per kampaň: poslední volby dialogu a text stylu pro 🔞 scény */
 export const OpeningSettingsSchema = z.object({
   length: OpeningLengthSchema.default('medium'),
-  secret: z.boolean().default(true),
+  /** Dřív zaškrtávátko: uložené `true` (výchozí) se čte jako „nech na AI“, `false` jako „ne“ */
+  secret: z.preprocess(v => (v === true ? 'auto' : v === false ? 'off' : v), SecretModeSchema).default('auto'),
   imagePrompt: z.boolean().default(false),
   /** Navázat na předchozí scénu (její shrnutí a konec textu) */
   previous: z.boolean().default(true),
@@ -44,7 +49,7 @@ export const OpeningSettingsSchema = z.object({
 })
 export type OpeningSettings = z.infer<typeof OpeningSettingsSchema>
 
-export const DEFAULT_SETTINGS: OpeningSettings = { length: 'medium', secret: true, imagePrompt: false, previous: true, adultStyle: DEFAULT_ADULT_STYLE }
+export const DEFAULT_SETTINGS: OpeningSettings = { length: 'medium', secret: 'auto', imagePrompt: false, previous: true, adultStyle: DEFAULT_ADULT_STYLE }
 
 /** Maximální délka zadání scény – stejná jako `SceneInputSchema.aiPrompt` v jádru */
 export const BRIEF_MAX_LENGTH = 5000
@@ -56,8 +61,8 @@ export const GenerateRequestSchema = z.object({
   /** Zadání scény pro AI – před během se uloží do scény (`SceneMeta.aiPrompt`) */
   brief: z.string().max(BRIEF_MAX_LENGTH),
   length: OpeningLengthSchema,
-  /** Vytvořit tajné pozadí (jen hraná scéna; v próze se ignoruje) */
-  secret: z.boolean(),
+  /** Tajné pozadí (jen hraná scéna; v próze se ignoruje) */
+  secret: SecretModeSchema,
   /** Poslat AI shrnutí a konec textu předchozí scény (podle pořadí); jen pro tento běh, do scény se nic neukládá */
   previous: z.boolean().default(false),
 })
@@ -69,6 +74,8 @@ export interface GenerateResponse {
   text: string
   /** Běh obsahuje tajné pozadí, které se při `accept` zapíše do skryté paměti scény */
   hasSecret: boolean
+  /** AI usoudila, že scéna tajné pozadí nepotřebuje – její zdůvodnění ('' = bez zdůvodnění); null = nerozhodla tak */
+  noSecretReason: string | null
   /** Generování změnilo scénu (zadání nebo příznak 🔞) – klient má kampaň znovu načíst */
   sceneUpdated: boolean
 }
@@ -99,8 +106,10 @@ export interface AcceptResponse {
 /** Výstup běhu úvodu uložený v záznamu běhu (`GenerationRun.output`) */
 export const OpeningOutputSchema = z.object({
   text: z.string(),
-  /** Tajné pozadí scény; null = nevzniklo (próza, vypnuto, model ho nevrátil) */
+  /** Tajné pozadí scény; null = nevzniklo (próza, vypnuto, AI ho nepovažovala za potřebné, model ho nevrátil) */
   secret: z.string().nullable(),
+  /** AI tajné pozadí vědomě nevytvořila – její zdůvodnění; null = nerozhodla tak (chybí u starších běhů) */
+  noSecretReason: z.string().nullable().default(null),
 })
 export type OpeningOutput = z.infer<typeof OpeningOutputSchema>
 

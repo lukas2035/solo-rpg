@@ -18,7 +18,9 @@ i v próze.
   scény (`SceneMeta.summary`) a krátký konec jejího textu, jen pro tento běh – do zadání scény se nic neuloží. Chybí‑li
   shrnutí nebo je zastaralé, dialog na to upozorní. Výjimka z hranice kontextu (materiál mimo aktuální scénu jinak
   přináší sestavovač kontextu) – volba se týká jen tohoto generátoru a hráč ji zapíná sám (rozhodl Lukáš).
-- **Vytvořit tajné pozadí scény** – jen v hrané scéně.
+- **Tajné pozadí scény** – jen v hrané scéně: *Ne* / *Nech na AI* (výchozí) / *Vždy*. Při „Nech na AI“ AI sama
+  rozhodne, jestli scéně skryté dno prospěje (skryté motivy, hrozba, záhada). U klidné nebo přechodové scény ho
+  vynechá a dialog ukáže její krátké zdůvodnění.
 - **Připravit prompt pro Midjourney** – po vygenerování textu se spustí druhý běh. Tlačítkem „Znovu z textu“ jde
   prompt připravit z ručně upraveného úvodu.
 - **Vložit do scény** – hraná scéna: záznam vypravěče; próza: text na konec dokumentu. Teprve teď se tajné pozadí
@@ -39,7 +41,10 @@ Volby dialogu (délka, předchozí scéna, tajné pozadí, Midjourney) si modul 
 ## Prompty
 Systémové prompty jsou v `server/prompts/` a čtou se při každém běhu (úprava platí bez restartu serveru):
 - `opening.md` – úvod scény;
-- `secret-background.md` – připojí se, když se tvoří tajné pozadí; model ho oddělí řádkem `=== TAJNÉ POZADÍ ===`;
+- `secret-background.md` – připojí se, když je tajné pozadí „Vždy“ nebo „Nech na AI“; model ho oddělí řádkem
+  `=== TAJNÉ POZADÍ ===`;
+- `secret-decide.md` – připojí se navíc při „Nech na AI“: kdy se pozadí hodí a kdy ne. Když ho AI nevytvoří, napíše
+  za oddělovač `ŽÁDNÉ – důvod`;
 - `image-prompt.md` – prompt pro Midjourney (upravená kopie promptu jádra).
 
 Zpráva pro AI obsahuje zadání kampaně, zadání scény, kontext (builder), skrytou paměť, předchozí scénu (je‑li volba zapnutá; shrnutí a konec textu), scénu (místo se stavem,
@@ -49,8 +54,8 @@ a bez skryté paměti.
 
 ## Rozšiřující body
 Server (`server/`), routy pod `/api/games/:game/modules/scene-opening`:
-- `POST /scenes/:scene/generate` – `{ brief, length, secret, previous }` → `{ runId, text, hasSecret, sceneUpdated }`;
-  tajné pozadí nikdy nevrací;
+- `POST /scenes/:scene/generate` – `{ brief, length, secret: 'off' | 'auto' | 'always', previous }` →
+  `{ runId, text, hasSecret, noSecretReason, sceneUpdated }`; tajné pozadí nikdy nevrací;
 - `POST /scenes/:scene/image-prompt` – `{ parentRunId, text }` → `{ runId, prompt }`;
 - `POST /scenes/:scene/accept` – `{ runId }` → `{ memoryItemId }`; zapíše tajné pozadí do skryté paměti,
   opakované volání nic nezdvojí.

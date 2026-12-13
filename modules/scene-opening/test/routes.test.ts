@@ -71,8 +71,8 @@ const mockAi = (...contents: string[]) => {
 
 const url = (scene: SceneMeta, action: string) => `/api/games/${encodeURIComponent(G)}/modules/${MODULE_ID}/scenes/${scene.id}/${action}`
 const post = (scene: SceneMeta, action: string, payload: object) => app.inject({ method: 'POST', url: url(scene, action), payload })
-const generate = async (scene: SceneMeta, payload: Partial<{ brief: string; length: string; secret: boolean; previous: boolean }> = {}) => {
-  const res = await post(scene, 'generate', { brief: 'Hororová scéna, pomalé tempo.', length: 'medium', secret: true, ...payload })
+const generate = async (scene: SceneMeta, payload: Partial<{ brief: string; length: string; secret: string; previous: boolean }> = {}) => {
+  const res = await post(scene, 'generate', { brief: 'Hororová scéna, pomalé tempo.', length: 'medium', secret: 'always', ...payload })
   expect(res.statusCode).toBe(200)
   return { body: res.json<GenerateResponse>(), raw: res.body }
 }
@@ -154,7 +154,7 @@ describe('generování úvodu', () => {
 
   it('bez builderu je zpráva bez kontextu', async () => {
     mockAi(OPENING)
-    const { body } = await generate(play, { secret: false })
+    const { body } = await generate(play, { secret: 'off' })
     expect(build).not.toHaveBeenCalled()
     const [system, user] = (await runOf(body.runId)).trace!.messages
     expect(user.content).not.toContain('Hrdinové utekli z vesnice.')
@@ -197,9 +197,27 @@ describe('generování úvodu', () => {
   it('model nevrátil oddělovač: úvod je celý text, tajné pozadí nevznikne', async () => {
     mockAi(OPENING)
     const { body } = await generate(play)
-    expect(body).toMatchObject({ text: OPENING, hasSecret: false })
+    expect(body).toMatchObject({ text: OPENING, hasSecret: false, noSecretReason: null })
     expect(await accept(play, body.runId)).toEqual({ memoryItemId: null })
     expect(await memoryOf(play)).toEqual([])
+  })
+
+  it('nech na AI: prompt s rozhodnutím; AI pozadí odmítne → nic do paměti, důvod v odpovědi', async () => {
+    mockAi(`${OPENING}\n\n=== TAJNÉ POZADÍ ===\nŽÁDNÉ – Klidná scéna bez skrytého dna.`)
+    const { body } = await generate(play, { secret: 'auto' })
+    expect(body).toMatchObject({ text: OPENING, hasSecret: false, noSecretReason: 'Klidná scéna bez skrytého dna.' })
+    const run = await runOf(body.runId)
+    expect(run.trace!.messages[0].content).toContain('ŽÁDNÉ – ')
+    expect(run.trace!.messages[1].content).toContain('Rozhodni, jestli scéna tajné pozadí potřebuje.')
+    expect(await accept(play, body.runId)).toEqual({ memoryItemId: null })
+    expect(await memoryOf(play)).toEqual([])
+  })
+
+  it('nech na AI: AI pozadí vytvoří → zapíše se jako obvykle', async () => {
+    mockAi(OPENING_WITH_SECRET)
+    const { body } = await generate(play, { secret: 'auto' })
+    expect(body).toMatchObject({ hasSecret: true, noSecretReason: null })
+    expect((await accept(play, body.runId)).memoryItemId).not.toBeNull()
   })
 
   it('v próze tajné pozadí nevzniká, i když o něj klient požádá', async () => {
@@ -217,7 +235,7 @@ describe('generování úvodu', () => {
   it('navazuje na dosavadní text scény', async () => {
     mockAi(OPENING)
     await storage.saveSceneEntries(G, play.id, [{ id: 'e1', characterName: null, narratorName: 'Vypravěč', text: 'Brána zavrzala.', timestamp: 1 }])
-    const { body } = await generate(play, { secret: false })
+    const { body } = await generate(play, { secret: 'off' })
     expect((await runOf(body.runId)).trace!.messages[1].content).toContain('## Dosavadní text scény (konec)')
   })
 
@@ -238,7 +256,7 @@ describe('generování úvodu', () => {
     expect((await runOf(plain.body.runId)).trace!.messages[1].content).not.toContain('## Předchozí scéna')
 
     // První scéna předchozí nemá – volba nic nepřidá
-    const first = await generate(play, { previous: true, secret: false })
+    const first = await generate(play, { previous: true, secret: 'off' })
     expect((await runOf(first.body.runId)).trace!.messages[1].content).not.toContain('## Předchozí scéna')
   })
 })
@@ -263,7 +281,7 @@ describe('zadání scény a styl 🔞', () => {
   })
 
   it('příliš dlouhé zadání odmítne', async () => {
-    const res = await post(play, 'generate', { brief: 'x'.repeat(5001), length: 'medium', secret: false })
+    const res = await post(play, 'generate', { brief: 'x'.repeat(5001), length: 'medium', secret: 'off' })
     expect(res.statusCode).toBe(400)
   })
 })

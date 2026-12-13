@@ -1,4 +1,14 @@
-import type { OpeningLength } from '../shared/index.js'
+import type { OpeningLength, SecretMode } from '../shared/index.js'
+
+export const SECRET_OPTIONS: readonly SecretMode[] = ['off', 'auto', 'always']
+
+export const SECRET_LABEL: Record<SecretMode, string> = { off: 'Ne', auto: 'Nech na AI', always: 'Vždy' }
+
+export const SECRET_HINT: Record<SecretMode, string> = {
+  off: 'Tajné pozadí se nevytvoří',
+  auto: 'AI ho vytvoří, jen když se scéně hodí (skryté motivy, hrozba, záhada); u klidné scény ho vynechá',
+  always: 'AI tajné pozadí vytvoří vždy',
+}
 
 export const LENGTH_OPTIONS: readonly OpeningLength[] = ['short', 'medium', 'long']
 

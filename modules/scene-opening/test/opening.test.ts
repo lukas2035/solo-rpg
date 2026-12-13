@@ -4,6 +4,7 @@ import type { Character, ProseDoc, StoryEntry } from '@solo-rpg/shared'
 import {
   ADULT_STYLE_MARKER,
   DEFAULT_ADULT_STYLE,
+  OpeningSettingsSchema,
   addAdultStyle,
   hasAdultStyle,
   initialBrief,
@@ -53,20 +54,42 @@ describe('styl pro 🔞 scény v zadání', () => {
   })
 })
 
+describe('nastavení', () => {
+  it('dřívější zaškrtávátko tajného pozadí: true → nech na AI, false → ne; chybí → nech na AI', () => {
+    expect(OpeningSettingsSchema.parse({ secret: true }).secret).toBe('auto')
+    expect(OpeningSettingsSchema.parse({ secret: false }).secret).toBe('off')
+    expect(OpeningSettingsSchema.parse({}).secret).toBe('auto')
+    expect(OpeningSettingsSchema.parse({ secret: 'always' }).secret).toBe('always')
+    expect(OpeningSettingsSchema.safeParse({ secret: 'maybe' }).success).toBe(false)
+  })
+})
+
 describe('parsování odpovědi', () => {
   it('oddělí tajné pozadí podle oddělovače (tolerantně k formátování)', () => {
     for (const separator of ['=== TAJNÉ POZADÍ ===', '**TAJNÉ POZADÍ**', '## Tajné pozadí', '=== TAJNE POZADI ===']) {
       expect(parseOpening(`Mlha leží nad hřbitovem.\n\n${separator}\nHrobník je upír.`, true)).toEqual({
         text: 'Mlha leží nad hřbitovem.',
         secret: 'Hrobník je upír.',
+        noSecretReason: null,
       })
     }
   })
 
   it('bez oddělovače nebo bez žádosti tajné pozadí nevznikne', () => {
-    expect(parseOpening('Jen úvod.', true)).toEqual({ text: 'Jen úvod.', secret: null })
-    expect(parseOpening('Úvod.\n=== TAJNÉ POZADÍ ===\nTajemství.', false)).toEqual({ text: 'Úvod.', secret: null })
-    expect(parseOpening('Úvod.\n\n---\n=== TAJNÉ POZADÍ ===\n', true)).toEqual({ text: 'Úvod.', secret: null })
+    const none = { secret: null, noSecretReason: null }
+    expect(parseOpening('Jen úvod.', true)).toEqual({ text: 'Jen úvod.', ...none })
+    expect(parseOpening('Úvod.\n=== TAJNÉ POZADÍ ===\nTajemství.', false)).toEqual({ text: 'Úvod.', ...none })
+    expect(parseOpening('Úvod.\n\n---\n=== TAJNÉ POZADÍ ===\n', true)).toEqual({ text: 'Úvod.', ...none })
+  })
+
+  it('ŽÁDNÉ za oddělovačem: AI tajné pozadí vědomě nevytvořila, důvod se zachová', () => {
+    for (const answer of ['ŽÁDNÉ – Klidná cesta bez skrytého dna.', '**ŽÁDNÉ:** Klidná cesta bez skrytého dna.', 'ZADNE - Klidná cesta bez skrytého dna.']) {
+      expect(parseOpening(`Úvod.\n=== TAJNÉ POZADÍ ===\n${answer}`, true)).toEqual({ text: 'Úvod.', secret: null, noSecretReason: 'Klidná cesta bez skrytého dna.' })
+    }
+    expect(parseOpening('Úvod.\n=== TAJNÉ POZADÍ ===\nŽÁDNÉ', true)).toEqual({ text: 'Úvod.', secret: null, noSecretReason: '' })
+    // Pozadí, které jen začíná slovem „Žádné“, je pořád pozadí
+    expect(parseOpening('Úvod.\n=== TAJNÉ POZADÍ ===\nŽádné stráže hrob nehlídají.', true).secret).toBe('Žádné stráže hrob nehlídají.')
+    expect(parseOpening('Úvod.\n=== TAJNÉ POZADÍ ===\nŽÁDNÉHO hosta nečekají.', true).secret).toBe('ŽÁDNÉHO hosta nečekají.')
   })
 
   it('prázdný úvod je chyba', () => {
@@ -106,7 +129,7 @@ const material = (mode: 'play' | 'prose', withContext: boolean): GenerationMater
     memoryMarkdown: '',
   }) as unknown as GenerationMaterial
 
-const prompts = { system: 'SYSTÉM ÚVODU', secret: 'SYSTÉM TAJNÉHO POZADÍ' }
+const prompts = { system: 'SYSTÉM ÚVODU', secret: 'SYSTÉM TAJNÉHO POZADÍ', decide: 'ROZHODNI O POZADÍ' }
 
 describe('sestavení zpráv', () => {
   it.each([
@@ -115,17 +138,35 @@ describe('sestavení zpráv', () => {
     ['próza', 'prose', true],
     ['próza bez kontextu', 'prose', false],
   ] as const)('%s', (_label, mode, withContext) => {
-    const messages = buildOpeningMessages(material(mode, withContext), { length: 'medium', secret: mode === 'play', sceneText: null, prompts })
+    const messages = buildOpeningMessages(material(mode, withContext), { length: 'medium', secret: mode === 'play' ? 'always' : 'off', sceneText: null, prompts })
     expect(messages).toMatchSnapshot()
     const user = messages[1].content
     expect(user.includes('## Kontext')).toBe(withContext)
     expect(messages[0].content.includes(prompts.secret)).toBe(mode === 'play')
+    expect(messages[0].content).not.toContain(prompts.decide)
+  })
+
+  it('tajné pozadí podle volby: ne / nech na AI / vždy', () => {
+    const build = (secret: 'off' | 'auto' | 'always') => buildOpeningMessages(material('play', false), { length: 'short', secret, sceneText: null, prompts })
+    const [offSystem, offUser] = build('off').map(m => m.content)
+    expect(offSystem).not.toContain(prompts.secret)
+    expect(offUser).not.toContain('TAJNÉ POZADÍ')
+
+    const [autoSystem, autoUser] = build('auto').map(m => m.content)
+    expect(autoSystem).toBe(`${prompts.system}\n\n${prompts.secret}\n\n${prompts.decide}`)
+    expect(autoUser).toContain('Rozhodni, jestli scéna tajné pozadí potřebuje.')
+    expect(autoUser).toContain('`ŽÁDNÉ – <krátký důvod>`')
+
+    const [alwaysSystem, alwaysUser] = build('always').map(m => m.content)
+    expect(alwaysSystem).toBe(`${prompts.system}\n\n${prompts.secret}`)
+    expect(alwaysUser).toContain('připoj tajné pozadí scény.')
+    expect(alwaysUser).not.toContain('ŽÁDNÉ')
   })
 
   it('navázání na dosavadní text scény', () => {
     const messages = buildOpeningMessages(material('play', false), {
       length: 'short',
-      secret: false,
+      secret: 'off',
       sceneText: { text: 'Vypravěč: Brána zavrzala.', omitted: true },
       prompts,
     })
@@ -134,7 +175,7 @@ describe('sestavení zpráv', () => {
 
   it('navázání na předchozí scénu', () => {
     const previous = { title: 'Útěk z vesnice', summary: 'Hrdinové utekli před davem.', text: { text: 'Klára: Rychle, k hřbitovu!', omitted: true } }
-    const messages = buildOpeningMessages(material('play', false), { length: 'short', secret: false, sceneText: null, previous, prompts })
+    const messages = buildOpeningMessages(material('play', false), { length: 'short', secret: 'off', sceneText: null, previous, prompts })
     expect(messages[1].content).toMatchSnapshot()
     expect(previousSceneMarkdown({ title: 'Prázdná', summary: ' ', text: null })).toBe('')
     expect(previousSceneMarkdown({ title: 'Jen shrnutí', summary: 'Shrnutí.', text: null })).toBe('## Předchozí scéna: Jen shrnutí\n### Shrnutí\nShrnutí.')

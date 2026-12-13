@@ -1,7 +1,7 @@
 ## Tajné pozadí scény
 
-K úvodu vymysli i **tajné pozadí** – co se ve scéně doopravdy děje a hráč to zatím neví. Uvidí ho jen vypravěč
-(AI v dalších krocích této scény) a bude se ho držet.
+**Tajné pozadí** je to, co se ve scéně doopravdy děje a hráč to zatím neví. Uvidí ho jen vypravěč (AI v dalších
+krocích této scény) a bude se ho držet.
 
 - Konkrétní fakta, ne nálada: kdo tu je a proč, co kdo skrývá nebo chystá, co se stalo těsně předtím, co se stane,
   když postavy nezasáhnou, kde jsou stopy, které to prozradí.

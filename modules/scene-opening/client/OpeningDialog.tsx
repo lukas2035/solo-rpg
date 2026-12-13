@@ -15,8 +15,28 @@ import {
   type ImagePromptResponse,
   type OpeningLength,
   type OpeningSettings,
+  type SecretMode,
 } from '../shared/index.js'
-import { LENGTH_HINT, LENGTH_LABEL, LENGTH_OPTIONS, buttonClass, primaryButtonClass } from './labels.js'
+import { LENGTH_HINT, LENGTH_LABEL, LENGTH_OPTIONS, SECRET_HINT, SECRET_LABEL, SECRET_OPTIONS, buttonClass, primaryButtonClass } from './labels.js'
+
+interface OpeningResult {
+  runId: string
+  text: string
+  hasSecret: boolean
+  noSecretReason: string | null
+  /** Volba tajného pozadí, se kterou běh vznikl */
+  secret: SecretMode
+}
+
+/** Poznámka pod vygenerovaným úvodem: co se stalo s tajným pozadím */
+function secretNote(result: OpeningResult): string {
+  if (result.hasSecret) return '🔒 Tajné pozadí je připravené – do skryté paměti scény se uloží, až text vložíš.'
+  if (result.noSecretReason !== null) {
+    return result.noSecretReason ? `AI tajné pozadí nevytvořila: ${result.noSecretReason}` : 'AI usoudila, že tajné pozadí tu není potřeba.'
+  }
+  if (result.secret !== 'off') return 'Tajné pozadí se tentokrát nepodařilo vytvořit (AI ho nevrátila).'
+  return 'Text můžeš před vložením upravit.'
+}
 
 const message = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback)
 
@@ -33,13 +53,13 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
 
   const [brief, setBrief] = useState(() => (scene ? initialBrief(scene, settings.adultStyle) : ''))
   const [length, setLength] = useState<OpeningLength>(settings.length)
-  const [secret, setSecret] = useState(settings.secret)
+  const [secret, setSecret] = useState<SecretMode>(settings.secret)
   const [imagePrompt, setImagePrompt] = useState(settings.imagePrompt)
   const [previous, setPrevious] = useState(settings.previous)
 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [result, setResult] = useState<{ runId: string; text: string; hasSecret: boolean } | null>(null)
+  const [result, setResult] = useState<OpeningResult | null>(null)
   /** Text už je ve scéně (zbývá případně uložit tajné pozadí) */
   const [inserted, setInserted] = useState(false)
 
@@ -76,9 +96,10 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
       opening.saveSettings({ ...settings, length, secret, imagePrompt, previous: prevScene ? previous : settings.previous }).catch(() => {})
     }
     try {
-      const body = { brief, length, secret: isPlay && secret, previous: prevScene !== null && previous }
+      const mode: SecretMode = isPlay ? secret : 'off'
+      const body = { brief, length, secret: mode, previous: prevScene !== null && previous }
       const response = await opening.api.request<GenerateResponse>('POST', `${path}/generate`, body)
-      setResult({ runId: response.runId, text: response.text, hasSecret: response.hasSecret })
+      setResult({ runId: response.runId, text: response.text, hasSecret: response.hasSecret, noSecretReason: response.noSecretReason, secret: mode })
       setImage(null)
       setImageError(null)
       if (response.sceneUpdated) void actions.reload()
@@ -140,6 +161,21 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
 
           <ChipGroup label="Délka úvodu" options={LENGTH_OPTIONS} value={length} labels={LENGTH_LABEL} hints={LENGTH_HINT} onChange={setLength} />
 
+          {isPlay && (
+            <ChipGroup
+              label={
+                <span title="Co se ve scéně doopravdy děje – uvidí ho jen AI, do skryté paměti scény se zapíše při vložení textu">
+                  Tajné pozadí scény
+                </span>
+              }
+              options={SECRET_OPTIONS}
+              value={secret}
+              labels={SECRET_LABEL}
+              hints={SECRET_HINT}
+              onChange={setSecret}
+            />
+          )}
+
           <div className="flex flex-col gap-1.5">
             {prevScene && (
               <div className="flex flex-col gap-0.5">
@@ -159,12 +195,6 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
               <input type="checkbox" checked={adultStyle} onChange={e => toggleAdultStyle(e.target.checked)} />
               Styl pro 🔞 scény
             </label>
-            {isPlay && (
-              <label className={checkboxClass} title="Co se ve scéně doopravdy děje – uvidí ho jen AI, do skryté paměti scény se zapíše při vložení textu">
-                <input type="checkbox" checked={secret} onChange={e => setSecret(e.target.checked)} />
-                Vytvořit tajné pozadí scény
-              </label>
-            )}
             <label className={checkboxClass}>
               <input type="checkbox" checked={imagePrompt} onChange={e => setImagePrompt(e.target.checked)} />
               Připravit prompt pro Midjourney
@@ -183,11 +213,7 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
                 rows={10}
                 className={`${inputClass} resize-y`}
               />
-              <span className="text-xs opacity-60">
-                {result.hasSecret
-                  ? '🔒 Tajné pozadí je připravené – do skryté paměti scény se uloží, až text vložíš.'
-                  : isPlay && secret ? 'Tajné pozadí se tentokrát nepodařilo vytvořit (AI ho nevrátila).' : 'Text můžeš před vložením upravit.'}
-              </span>
+              <span className="text-xs opacity-60">{secretNote(result)}</span>
             </div>
           )}
 

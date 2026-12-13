@@ -1,13 +1,15 @@
 /** Sestavení zpráv a převod odpovědí AI – čisté funkce (bez úložiště), aby šly testovat snapshotem */
 import { formatTranscript, storyEntries, transcriptCutoff, type ChatMessage, type GenerationMaterial } from '@solo-rpg/module-sdk/server'
 import { proseDocToMarkdown, type Character, type ProseDoc, type StoryEntry } from '@solo-rpg/shared'
-import type { OpeningLength, OpeningOutput } from '../shared/index.js'
+import type { OpeningLength, OpeningOutput, SecretMode } from '../shared/index.js'
 
 export interface OpeningPrompts {
   /** `prompts/opening.md` */
   system: string
-  /** `prompts/secret-background.md` – připojí se k systémovému promptu, když se tvoří tajné pozadí */
+  /** `prompts/secret-background.md` – připojí se k systémovému promptu, když se tajné pozadí tvoří nebo smí tvořit */
   secret: string
+  /** `prompts/secret-decide.md` – připojí se navíc, když o tajném pozadí rozhoduje AI */
+  decide: string
 }
 
 /** Konec dosavadního textu scény (má‑li scéna už nějaký text) */
@@ -45,6 +47,11 @@ export const SECRET_EXTRA_TOKENS = 800
 
 /** Oddělovač viditelného úvodu a tajného pozadí v odpovědi (`=== TAJNÉ POZADÍ ===`, tolerantní k formátování modelu) */
 const SECRET_SEPARATOR = /^[ \t]*[=*#_\- \t]*TAJN[ÉE][ \t]+POZAD[ÍI][=*#_:\- \t]*$/imu
+/**
+ * Odpověď za oddělovačem, když AI tajné pozadí nevytvoří: `ŽÁDNÉ – důvod`. Jen velkými písmeny, aby se za ni
+ * nepovažovalo pozadí, které náhodou začíná slovem „Žádné“.
+ */
+const NO_SECRET = /^[*_ \t]*[ŽZ][ÁA]DN[ÉE](?![\p{L}\p{N}])[*_ \t]*(?:[-–—:.][ \t]*)?([\s\S]*)$/u
 
 function characterBlock(character: Character): string {
   const label = character.nickname === character.name ? character.name : `${character.nickname} (${character.name})`
@@ -99,8 +106,8 @@ export function sceneTextFromProse(doc: ProseDoc | null, tailChars = PROSE_TAIL_
 
 export interface OpeningMessagesOptions {
   length: OpeningLength
-  /** Tvořit tajné pozadí */
-  secret: boolean
+  /** Tajné pozadí: nevytvářet / nechat rozhodnout AI / vytvořit vždy */
+  secret: SecretMode
   sceneText: SceneText | null
   /** Předchozí scéna, na kterou má úvod navázat; null = nenavazovat */
   previous?: PreviousScene | null
@@ -136,23 +143,38 @@ export function buildOpeningMessages(material: GenerationMaterial, options: Open
       ? 'Text bude replikou vypravěče na začátku hrané scény; hráč na něj odpoví jednáním svých postav.'
       : 'Scéna je psaná jako souvislá próza; text bude jejím úvodem.',
   ]
-  if (options.secret) task.push('Za oddělovač `=== TAJNÉ POZADÍ ===` připoj tajné pozadí scény.')
+  if (options.secret === 'always') task.push('Za oddělovač `=== TAJNÉ POZADÍ ===` připoj tajné pozadí scény.')
+  if (options.secret === 'auto') {
+    task.push('Rozhodni, jestli scéna tajné pozadí potřebuje. Za oddělovač `=== TAJNÉ POZADÍ ===` připoj buď tajné pozadí, nebo `ŽÁDNÉ – <krátký důvod>`.')
+  }
   sections.push(`## Úkol\n${task.join('\n')}`)
 
-  const system = [options.prompts.system.trim(), options.secret ? options.prompts.secret.trim() : ''].filter(Boolean).join('\n\n')
+  const system = [
+    options.prompts.system.trim(),
+    options.secret !== 'off' ? options.prompts.secret.trim() : '',
+    options.secret === 'auto' ? options.prompts.decide.trim() : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n')
   return [
     { role: 'system', content: system },
     { role: 'user', content: sections.filter(Boolean).join('\n\n') },
   ]
 }
 
-/** Rozdělí odpověď na viditelný úvod a tajné pozadí; prázdný úvod je chyba (běh skončí jako `rejected`) */
+/**
+ * Rozdělí odpověď na viditelný úvod a tajné pozadí; prázdný úvod je chyba (běh skončí jako `rejected`).
+ * `ŽÁDNÉ – důvod` za oddělovačem znamená, že AI tajné pozadí vědomě nevytvořila.
+ */
 export function parseOpening(raw: string, wantSecret: boolean): OpeningOutput {
   const match = SECRET_SEPARATOR.exec(raw)
   const visible = (match ? raw.slice(0, match.index) : raw).trim().replace(/\n[-*_]{3,}$/, '').trim()
   if (!visible) throw new Error('AI nevrátila žádný text úvodu.')
   const secret = match ? raw.slice(match.index + match[0].length).trim() : ''
-  return { text: visible, secret: wantSecret && secret ? secret : null }
+  if (!wantSecret || !secret) return { text: visible, secret: null, noSecretReason: null }
+  const none = NO_SECRET.exec(secret)
+  if (none) return { text: visible, secret: null, noSecretReason: none[1].trim().replace(/^[*_]+|[*_]+$/g, '').trim() }
+  return { text: visible, secret, noSecretReason: null }
 }
 
 export function buildImagePromptMessages(material: GenerationMaterial, text: string, systemPrompt: string): ChatMessage[] {

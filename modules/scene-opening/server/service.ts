@@ -75,18 +75,23 @@ export class OpeningService {
     const sceneUpdated = request.brief !== scene.aiPrompt || adult !== scene.adult
     if (sceneUpdated) await this.ctx.storage.updateScene(game, scene.id, { title: scene.title, aiPrompt: request.brief, adult })
 
-    const secret = request.secret && scene.mode === 'play'
-    const prompts = { system: await readPrompt('opening.md'), secret: secret ? await readPrompt('secret-background.md') : '' }
+    const mode = scene.mode === 'play' ? request.secret : 'off'
+    const secret = mode !== 'off'
+    const prompts = {
+      system: await readPrompt('opening.md'),
+      secret: secret ? await readPrompt('secret-background.md') : '',
+      decide: mode === 'auto' ? await readPrompt('secret-decide.md') : '',
+    }
     const { runId, output } = await this.ctx.generation.run<OpeningOutput>({
       game,
       sceneId: scene.id,
       generatorId: GENERATOR_ID,
-      input: { brief: request.brief, length: request.length, secret, previous: request.previous },
+      input: { brief: request.brief, length: request.length, secret: mode, previous: request.previous },
       secret,
       buildMessages: async material =>
         buildOpeningMessages(material, {
           length: request.length,
-          secret,
+          secret: mode,
           prompts,
           sceneText: await this.sceneText(game, material.detail, material.scene),
           previous: request.previous ? await this.previous(game, material.detail, material.scene) : null,
@@ -94,7 +99,7 @@ export class OpeningService {
       parse: result => parseOpening(result.content, secret),
       options: { maxTokens: MAX_TOKENS[request.length] + (secret ? SECRET_EXTRA_TOKENS : 0) },
     })
-    return { runId, text: output.text, hasSecret: output.secret !== null, sceneUpdated }
+    return { runId, text: output.text, hasSecret: output.secret !== null, noSecretReason: output.noSecretReason, sceneUpdated }
   }
 
   /** Prompt obrázku z hotového (případně upraveného) textu – bez kontextu a bez skryté paměti */
