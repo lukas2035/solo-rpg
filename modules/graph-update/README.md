@@ -61,8 +61,10 @@ proto zpracuj před uzavřením.
 ## Prompty a zprávy
 `server/prompts/update.md` (aktualizace) a `server/prompts/close.md` (uzavření linky). Zpráva aktualizace: zadání
 kampaně a scény → linka scény se stavem a tajemstvím → nadřazené linky → okolí linky v grafu (entity a vazby, včetně
-sousedů nadřazených linek) → rejstřík ostatních entit (jména a další jména) → skrytá paměť scény → shrnutí a text
-scény. Odpověď je JSON se seznamem operací (`createEntity`, `updateState`, `updateSecret`, `addAlias`, `link`,
+sousedů nadřazených linek) → rejstřík ostatních entit (jména a další jména) → skrytá paměť scény → postavy scény
+(id, celé jméno, přezdívka, další jména) → shrnutí a text scény. V textu hrané scény je mluvčí repliky uveden celým
+jménem a id postavy, ne přezdívkou – dvě postavy se stejnou přezdívkou se tak nespletou. Zmínky v textu (oslovení,
+vyprávění) určuje AI z kontextu: přednost má postava ze seznamu postav scény. Odpověď je JSON se seznamem operací (`createEntity`, `updateState`, `updateSecret`, `addAlias`, `link`,
 `updateStoryline`, `setLocation`); neplatné položky se zahodí s důvodem, zbytek se provede.
 
 ## API (`/api/games/:game/modules/graph-update`)

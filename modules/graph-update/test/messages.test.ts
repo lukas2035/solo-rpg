@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { GenerationMaterial } from '@solo-rpg/module-sdk/server'
-import type { GameDetail, GraphEntity, GraphSnapshot, SceneMeta } from '@solo-rpg/shared'
-import { buildUpdateMessages, fillPrompt, parseUpdateResponse, sceneSourceHash } from '../server/messages.js'
+import type { Character, GameDetail, GraphEntity, GraphSnapshot, SceneMeta, StoryEntry } from '@solo-rpg/shared'
+import { buildUpdateMessages, fillPrompt, parseUpdateResponse, sceneSourceHash, sceneTextFromEntries } from '../server/messages.js'
 
 const entity = (id: string, kind: GraphEntity['kind'], name: string, extra: Partial<GraphEntity> = {}): GraphEntity => ({
   id,
@@ -96,7 +96,7 @@ describe('buildUpdateMessages', () => {
     const current = scene('s12', 12, { storylineId: 'stl_sklad', characters: ['Marek Sýkora', 'Martin'], aiCharacters: [] })
     const user = buildUpdateMessages(material(current, [current]), { ...input, graph })[1].content
     expect(user).toContain('`chr_marek` Marek Sýkora – postava hráče (k lince ji nepřipojuj)')
-    expect(user).toContain('`chr_martin` Martin – patří k lince scény (vazba větou o její roli v lince)')
+    expect(user).toContain('`chr_martin` Martin (další jména: zadavatel) – patří k lince scény (vazba větou o její roli v lince)')
     expect(user).toContain('Vystupuje ve scéně „Scéna 11“. _(obecná věta – nahraď konkrétní)_')
   })
 
@@ -168,6 +168,29 @@ describe('pomocné funkce', () => {
     expect(sceneSourceHash('text', 'shrnutí ')).toBe(a)
     expect(sceneSourceHash('text2', 'shrnutí')).not.toBe(a)
     expect(sceneSourceHash('text', 'jiné')).not.toBe(a)
+  })
+
+  it('přepis pro aktualizaci: mluvčí celým jménem a id, ne přezdívkou', () => {
+    const character = (id: string, firstName: string, lastName: string, nickname: string): Character => ({
+      id, name: `${firstName} ${lastName}`, firstName, lastName, nickname, image: null, link: null, sceneAddedAt: null, player: false, notes: '',
+    })
+    const characters = [character('chr_hor', 'Klára', 'Hořková', 'Klára'), character('chr_vrb', 'Klára', 'Vrbová', 'Klára')]
+    const entries: StoryEntry[] = [
+      { id: '1', characterName: null, text: 'Bar je plný.', timestamp: 1 },
+      { id: '2', characterName: 'Klára Hořková', text: 'Ahoj.', timestamp: 2 },
+      { id: '3', characterName: 'Klára Vrbová', text: 'Dobrý večer.', timestamp: 3 },
+      { id: '4', characterName: 'Neznámý', text: 'Hm.', timestamp: 4 },
+    ]
+    expect(sceneTextFromEntries(entries, characters, 'Vypravěč')?.text).toBe(
+      '**Vypravěč**: Bar je plný.\n\n**Klára Hořková** (`chr_hor`): Ahoj.\n\n**Klára Vrbová** (`chr_vrb`): Dobrý večer.\n\n**Neznámý**: Hm.',
+    )
+  })
+
+  it('seznam postav scény ukáže přezdívku, liší-li se od jména', () => {
+    const current = scene('s12', 12, { storylineId: 'stl_sklad', characters: ['Martin'], aiCharacters: ['Martin'] })
+    const characters = [{ id: 'chr_martin', name: 'Martin', firstName: 'Martin', lastName: '', nickname: 'Šéf', image: null, link: null, sceneAddedAt: null, player: false, notes: '' }]
+    const user = buildUpdateMessages(material(current, [current]), { ...input, characters })[1].content
+    expect(user).toContain('`chr_martin` Martin (přezdívka: Šéf; další jména: zadavatel) –')
   })
 })
 

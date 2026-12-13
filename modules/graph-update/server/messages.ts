@@ -1,7 +1,7 @@
 /** Sestavení zpráv a převod odpovědi AI – čisté funkce (bez úložiště), aby šly testovat snapshotem */
 import { createHash } from 'node:crypto'
 import { graphNeighborhood, playerCharacterTest } from '@solo-rpg/module-sdk'
-import { formatTranscript, storyEntries, transcriptCutoff, type ChatMessage, type GenerationMaterial } from '@solo-rpg/module-sdk/server'
+import { storyEntries, transcriptCutoff, type ChatMessage, type GenerationMaterial } from '@solo-rpg/module-sdk/server'
 import { proseDocToMarkdown, type Character, type GraphEntity, type GraphSnapshot, type ProseDoc, type SceneMeta, type StoryEntry } from '@solo-rpg/shared'
 import { UpdateChangeSchema, type DroppedChange, type UpdateChange, type UpdateOutput } from '../shared/index.js'
 
@@ -23,11 +23,24 @@ export interface SceneText {
   omitted: boolean
 }
 
+/**
+ * Přepis hrané scény pro aktualizaci grafu: mluvčí celým jménem a id postavy, ne přezdívkou – dvě postavy se stejnou
+ * přezdívkou („Klára“) i přezdívka, která jméno neprozrazuje („Policejní vyšetřovatel“), jsou tak jednoznačné.
+ */
 export function sceneTextFromEntries(entries: StoryEntry[], characters: Character[], narratorName: string): SceneText | null {
   const story = storyEntries(entries)
   if (story.length === 0) return null
   const cutoff = transcriptCutoff(story.map(e => e.text), SCENE_TEXT_BUDGET_TOKENS)
-  return { text: formatTranscript(story.slice(cutoff), characters, narratorName), omitted: cutoff > 0 }
+  const speaker = (entry: StoryEntry) => {
+    if (entry.characterName === null) return `**${narratorName}**`
+    const character = characters.find(c => c.name === entry.characterName)
+    return character ? `**${character.name}** (\`${character.id}\`)` : `**${entry.characterName}**`
+  }
+  const text = story
+    .slice(cutoff)
+    .map(entry => `${speaker(entry)}:${entry.markdown ? '\n' : ' '}${entry.text}`)
+    .join('\n\n')
+  return { text, omitted: cutoff > 0 }
 }
 
 export function sceneTextFromProse(doc: ProseDoc | null): SceneText | null {
@@ -119,6 +132,8 @@ export interface UpdateMessagesInput {
   /** Texty tajemství entit (id → text) */
   secrets: Record<string, string>
   sceneText: SceneText | null
+  /** Postavy kampaně – přezdívky postav scény (jak jim text scény říká) */
+  characters?: readonly Character[]
 }
 
 const quote = (text: string) => text.trim().split('\n').map(l => `  ${l}`).join('\n')
@@ -204,8 +219,16 @@ export function buildUpdateMessages(material: GenerationMaterial, input: UpdateM
   if (later) head.push(`Zpracováváš **starší scénu** – po ní následuje ještě ${later} ${later === 1 ? 'scéna' : later < 5 ? 'scény' : 'scén'}. Stav entit označených „stav novější“ neměň.`)
   head.push(sg.location ? `Místo: \`${sg.location.id}\` ${sg.location.name}` : scene.location ? `Místo: ${scene.location} (v grafu není)` : 'Místo: neuvedeno')
   if (scene.description.trim()) head.push(`Popis scény:\n${scene.description.trim()}`)
+  const callNames = (entity: GraphEntity) => {
+    const nickname = input.characters?.find(c => c.id === entity.id)?.nickname
+    const parts = [
+      ...(nickname && nickname !== entity.name ? [`přezdívka: ${nickname}`] : []),
+      ...(entity.aliases.length ? [`další jména: ${entity.aliases.join(', ')}`] : []),
+    ]
+    return parts.length ? ` (${parts.join('; ')})` : ''
+  }
   const cast = [
-    ...sg.cast.map(c => `- \`${c.entity.id}\` ${c.entity.name}${c.player ? ' – postava hráče (k lince ji nepřipojuj)' : sg.storylines.length ? ' – patří k lince scény (vazba větou o její roli v lince)' : ''}`),
+    ...sg.cast.map(c => `- \`${c.entity.id}\` ${c.entity.name}${callNames(c.entity)}${c.player ? ' – postava hráče (k lince ji nepřipojuj)' : sg.storylines.length ? ' – patří k lince scény (vazba větou o její roli v lince)' : ''}`),
     ...sg.castMissing.map(n => `- ${n} (v grafu není)`),
   ]
   head.push(`Postavy scény:\n${cast.length ? cast.join('\n') : '- (žádné)'}`)

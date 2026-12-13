@@ -163,7 +163,7 @@ export class GraphUpdateService {
       generatorId: GENERATOR_ID,
       input: { storylineId: scene.storylineId },
       secret: true,
-      buildMessages: material => buildUpdateMessages(material, { prompt, graph, secrets, sceneText: source.text }),
+      buildMessages: material => buildUpdateMessages(material, { prompt, graph, secrets, sceneText: source.text, characters: detail.setup.characters }),
       parse: result => parseUpdateResponse(result.content),
       options: { context: false, memory: true, maxTokens: MAX_TOKENS },
     })
