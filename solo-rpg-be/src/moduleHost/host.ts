@@ -226,6 +226,8 @@ export class ModuleHost {
       return changes
     })
 
+    await this.syncContextBuilder(game, toggled, next)
+
     for (const { id, enabled } of toggled) {
       const { module } = this.require(id)
       const hook = enabled ? module.lifecycle?.onEnabled : module.lifecycle?.onDisabled
@@ -245,6 +247,25 @@ export class ModuleHost {
       }
     }
     return next
+  }
+
+  /**
+   * Kontext pro generátory jde za zapínáním modulů (rozhodl Lukáš 13. 12. 2026; docs/ARCHITECTURE_AI_GENERATION.md §5.2):
+   * zapnutý modul se sestavovačem se rovnou stane sestavovačem kampaně; vypnutím vybraného se přepne na jiný zapnutý
+   * sestavovač, a není‑li žádný, na „žádný“. Ručně jde výběr dál změnit v nastavení AI kampaně.
+   */
+  private async syncContextBuilder(game: string, toggled: readonly { id: string; enabled: boolean }[], state: GameModulesState): Promise<void> {
+    const isBuilder = (id: string) => this.hosted.get(id)?.module.contextBuilder !== undefined
+    const builderToggles = toggled.filter(t => isBuilder(t.id))
+    if (!builderToggles.length) return
+    const aiConfig = await this.deps.storage.getGameAi(game)
+    const current = aiConfig.contextBuilder
+    const enabledBuilders = [...this.hosted.keys()].filter(id => isBuilder(id) && state[id]?.enabled === true)
+    const turnedOn = builderToggles.find(t => t.enabled)?.id
+    const next = turnedOn ?? (current !== null && enabledBuilders.includes(current) ? current : (enabledBuilders[0] ?? null))
+    if (next === current) return
+    await this.deps.storage.saveGameAi(game, { ...aiConfig, contextBuilder: next })
+    this.deps.log.info(`[moduly] ${game}: kontext pro generátory ${current ?? 'žádný'} → ${next ?? 'žádný'}`)
   }
 
   /** Před smazáním scény: `lifecycle.onSceneDeleting` všech modulů (i vypnutých – mohou mít u scény data); chyby se jen zalogují */

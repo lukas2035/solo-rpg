@@ -336,8 +336,11 @@ Builder je obyčejný modul: má `ctx` (`storage`, `data`, `settings`, `ai`, `me
 - `GameAiConfig` (`packages/shared`) dostane `contextBuilder: string | null` (id modulu; výchozí `null`). Ukládá se
   stávajícím endpointem nastavení AI kampaně – nepatří do `GameSettings` (autosave) ani do stavu modulů.
 - **Účinný builder** = modul s tímto id, pokud existuje v registru, má `contextBuilder` a je v kampani **zapnutý**.
-  Jinak žádný. Uložená hodnota se při vypnutí modulu nemaže (po opětovném zapnutí zase platí); neznámé id se
-  zachová beze změny (modul mohl být dočasně odebrán z kódu).
+  Jinak žádný. Neznámé id se zachová beze změny (modul mohl být dočasně odebrán z kódu).
+- **Výběr jde za zapínáním modulů** (rozhodl Lukáš 13. 12. 2026 – dvě místa se snadno rozejdou; `ModuleHost.update`):
+  zapnutí modulu s builderem (i přes `requires`) ho rovnou vybere; vypnutí vybraného přepne na jiný zapnutý builder,
+  a není‑li žádný, na `null`. Ručně jde výběr v dialogu dál změnit (i na „žádný“) – platí do dalšího zapnutí nebo
+  vypnutí modulu s builderem. Dřív se uložená hodnota při vypnutí nemazala a zapnutí ji nenastavovalo.
 - Dialog 🧠 „Nastavení AI“ dostane sekci **„Kontext pro generátory“**: výběr „žádný“ + zapnuté moduly
   s `manifest.contextBuilder` (label a hint z manifestu). Sekce se zobrazí jen tehdy, když registr obsahuje aspoň
   jeden takový modul – bez modulů se dialog nezmění. Je‑li vybraný modul vypnutý, sekce to řekne.

@@ -261,6 +261,40 @@ describe('běh generování', () => {
     expect(lastMaterial!.contextMarkdown).toBe('')
   })
 
+  it('zapnutí modulu s builderem ho vybere za kontext kampaně; vypnutí vybraného přepne na jiný zapnutý, nebo na žádný', async () => {
+    const builder = async () => (await storage.getGameAi(G)).contextBuilder
+    await saveAi({ generationBrief: 'Zadání.' })
+    expect(await builder()).toBeNull()
+
+    // Modul bez builderu výběr nemění
+    await host.update(G, 'gen', { enabled: true })
+    expect(await builder()).toBeNull()
+
+    await host.update(G, 'ctx-a', { enabled: true })
+    expect(await builder()).toBe('ctx-a')
+    // Zbytek nastavení AI zůstane
+    expect((await storage.getGameAi(G)).generationBrief).toBe('Zadání.')
+
+    // Naposledy zapnutý builder se stane vybraným
+    await host.update(G, 'ctx-b', { enabled: true })
+    expect(await builder()).toBe('ctx-b')
+
+    // Vypnutí nevybraného nic nemění, vypnutí vybraného přepne na zbývající zapnutý
+    await host.update(G, 'ctx-a', { enabled: false })
+    expect(await builder()).toBe('ctx-b')
+    await host.update(G, 'ctx-a', { enabled: true })
+    await host.update(G, 'ctx-a', { enabled: false })
+    expect(await builder()).toBe('ctx-b')
+    await host.update(G, 'ctx-b', { enabled: false })
+    expect(await builder()).toBeNull()
+
+    // Ruční výběr „žádný“ při zapnutém builderu platí, dokud se builder znovu nezapne (vypnout a zapnout)
+    await host.update(G, 'ctx-a', { enabled: true })
+    await saveAi({ contextBuilder: null })
+    await host.update(G, 'ctx-a', { enabled: true })
+    expect(await builder()).toBeNull()
+  })
+
   it('výjimka builderu: běh se uloží jako error a chyba jde ven', async () => {
     const spy = mockAi()
     await saveAi({ contextBuilder: 'ctx-a' })

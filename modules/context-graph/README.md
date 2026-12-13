@@ -4,7 +4,8 @@ Sestavovač kontextu pro generátory („Dějová linka a její okolí“). Bez 
 v grafu kampaně a vypíše je do textu, který generátory dostanou jako „Souvislosti z kampaně“. Architektura:
 `docs/ARCHITECTURE_ENTITY_GRAPH.md` §5, `docs/ARCHITECTURE_AI_GENERATION.md` §5.
 
-Zapíná se per kampaň (okno Moduly) a vybírá v 🧠 Nastavení AI → Kontext pro generátory. Tamtéž je **🧭 Ukázat
+Zapíná se per kampaň (okno Moduly); zapnutím se sám vybere v 🧠 Nastavení AI → Kontext pro generátory (tam jde výběr
+změnit). Tamtéž je **🧭 Ukázat
 kontext pro tuto scénu** (náhled v jádru, bez volání AI).
 
 ## Co jde do kontextu (v pořadí čtení)

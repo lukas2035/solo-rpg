@@ -291,7 +291,7 @@ export default function AiSettingsModal({ game, scene = null, onClose }: AiSetti
                       <div className="flex items-center gap-3 flex-wrap">
                         <div className="flex-1 min-w-[260px]">
                           <div className="font-semibold text-[var(--accent)]">Kontext pro generátory</div>
-                          <div className="text-xs opacity-70">Modul, který generátorům sestavuje kontext kampaně (co se dosud stalo, postavy, místa…). Bez něj dostanou jen zadání a aktuální scénu.</div>
+                          <div className="text-xs opacity-70">Modul, který generátorům sestavuje kontext kampaně (co se dosud stalo, postavy, místa…). Bez něj dostanou jen zadání a aktuální scénu. Nastaví se sám, když takový modul v kampani zapneš.</div>
                         </div>
                         <select
                           value={selected ?? ''}
