@@ -15,7 +15,17 @@ import { openDatabase, type Database } from '../../../solo-rpg-be/src/storage/db
 import { GenerationRepository } from '../../../solo-rpg-be/src/storage/GenerationRepository.js'
 import { ModuleRepository } from '../../../solo-rpg-be/src/storage/ModuleRepository.js'
 import { PostgresProvider } from '../../../solo-rpg-be/src/storage/PostgresProvider.js'
-import { MODULE_ID, speechText, splitSpeaker, textHash, VoiceSettingsSchema, type SceneVoices, type VoiceRecording } from '../shared/index.js'
+import {
+  MODULE_ID,
+  speechText,
+  splitSpeaker,
+  textHash,
+  VoiceSettingsSchema,
+  type AltVoiceOption,
+  type SceneRecording,
+  type SceneVoices,
+  type VoiceRecording,
+} from '../shared/index.js'
 import entryVoice from '../server/index.js'
 
 const log = { warn() {}, info() {}, error() {}, debug() {}, trace() {}, fatal() {}, child: () => log } as unknown as FastifyBaseLogger
@@ -190,6 +200,62 @@ describe('namlouvání repliky', () => {
     await storage.saveGameAi(G, { ...ai, ais: ai.ais.filter(a => a.id !== 'speech-male') })
     expect((await narrate('p1')).statusCode).toBe(200)
     expect(String(fetch.mock.calls[2][0])).toContain('/v1/text-to-speech/cgSgspJ2msm6clMCkdW9')
+  })
+
+  it('postava přepnutá ve scéně na alternativní hlas má vlastní nahrávky; ty hlavního hlasu zůstanou', async () => {
+    const fetch = mockSpeech()
+    const marek = await storage.createCharacter(G, { firstName: 'Marek', lastName: 'Novák', nickname: 'Marek' })
+    await storage.saveSceneEntries(G, play.id, [
+      { id: 'm1', characterName: marek.name, text: 'Pojď blíž.', timestamp: 1 },
+      { id: 'n1', characterName: null, narratorName: 'Vypravěč', text: 'Svíčka zhasne.', timestamp: 2 },
+    ])
+    /** Zápis dat modulu jako z FE (obecné datové API); bez `payload` = smazání */
+    const data = (key: string, entity: string, payload?: Record<string, unknown>) => {
+      const url = `/api/games/${encodeURIComponent(G)}/modules/${MODULE_ID}/data/${key}?entity=${entity}`
+      return payload ? app.inject({ method: 'PUT', url, payload }) : app.inject({ method: 'DELETE', url })
+    }
+    await data('characterVoice', marek.id, { ai: 'speech-male' })
+    const main = (await narrate('m1')).json<SceneRecording>()
+    const narrator = (await narrate('n1')).json<SceneRecording>()
+    expect(main.alt).toBeUndefined()
+
+    // Přepnutí ve scéně bez alternativního hlasu postavy nic nemění
+    expect((await data('voiceCast', play.id, { alt: [marek.id] })).statusCode).toBe(200)
+    expect(await voices()).toEqual({ m1: main, n1: narrator })
+
+    await data('characterAltVoice', marek.id, { ai: 'speech' })
+    const options = (await app.inject({ method: 'GET', url: `/api/games/${encodeURIComponent(G)}/modules/${MODULE_ID}/alt-voices` })).json<AltVoiceOption[]>()
+    expect(options).toEqual([{
+      characterId: marek.id,
+      name: marek.name,
+      voice: expect.stringMatching(/^Mužská hlasová AI – Chris/),
+      altVoice: expect.stringMatching(/^Ženská hlasová AI – Jessica/),
+    }])
+    // Alternativní hlas zapnutý: Markova replika je nenamluvená, vypravěč beze změny
+    expect(await voices()).toEqual({ n1: narrator })
+
+    const alt = (await narrate('m1')).json<SceneRecording>()
+    expect(alt.alt).toBe(true)
+    expect(String(fetch.mock.calls[2][0])).toContain('/v1/text-to-speech/cgSgspJ2msm6clMCkdW9')
+    expect(await assetExists(main.ref)).toBe(true)
+    expect(await voices()).toEqual({ m1: alt, n1: narrator })
+
+    // Smazání nahrávky ve scéně s alternativním hlasem smaže jen tu alternativní
+    expect((await app.inject({ method: 'DELETE', url: `${base()}/entries/m1` })).statusCode).toBe(204)
+    expect(await assetExists(alt.ref)).toBe(false)
+    expect(await assetExists(main.ref)).toBe(true)
+    const again = (await narrate('m1')).json<SceneRecording>()
+
+    // Zpět na hlavní hlas: hraje původní nahrávka, alternativní zůstane uložená
+    await data('voiceCast', play.id)
+    expect(await voices()).toEqual({ m1: main, n1: narrator })
+    expect(await assetExists(again.ref)).toBe(true)
+
+    // Smazaná replika uklidí obě varianty
+    await storage.saveSceneEntries(G, play.id, [{ id: 'n1', characterName: null, narratorName: 'Vypravěč', text: 'Svíčka zhasne.', timestamp: 2 }])
+    expect(await voices()).toEqual({ n1: narrator })
+    expect(await assetExists(main.ref)).toBe(false)
+    expect(await assetExists(again.ref)).toBe(false)
   })
 
   it('změnu pozadí ani neznámou repliku namluvit nejde', async () => {

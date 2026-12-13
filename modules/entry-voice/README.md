@@ -70,6 +70,15 @@ hlasovou AI“ s hlasem Chris). Kampaň bez hlasové AI → hláška 503.
 **Hlas postavy:** v dialogu postavy (slot `entity.form`) jde vybrat hlasovou AI, kterou se čtou repliky té postavy;
 „Výchozí hlas“ = podle použití. Vypravěč se čte výchozím hlasem. Smazaná hlasová AI → výchozí hlas. Nahrávky
 namluvené dřív se změnou hlasu nemění (namluv je znovu).
+**Alternativní hlas postavy:** v dialogu postavy jde vybrat i druhý hlas (🎭 Alternativní hlas) pro vybrané scény
+(např. jiný hlas jen pro určitý druh scén, rozhodl Lukáš). Ve scéně se přepíná tlačítkem **🎭 Hlasy** vedle 🎧 Přehrávat
+(v hrané scéně i v próze se zapnutým namlouváním; vidět je, jen když nějaká postava alternativní hlas má). Panel nad
+polem pro psaní / pod prózou (slot `scene.dock` / `scene.proseDock`, otevřený je nejvýš jeden z panelů) ukáže postavy
+s alternativním hlasem a u každé **Hlavní hlas** / **🎭 Alternativní**; volba platí jen pro tuto scénu (počet
+přepnutých postav je v tlačítku). Nahrávky obou variant zůstávají uložené zvlášť: scéna vrací, namlouvá (ručně, hromadně,
+automaticky) a maže jen nahrávky zvolené varianty, takže po přepnutí se repliky bez nahrávky v novém hlasu tváří jako
+nenamluvené (namluví je 🔊 Hromadně) a po přepnutí zpět hrají zase původní nahrávky. Druhá varianta se při přehrávání
+nepoužívá ani jako náhrada. Značka nahrávky alternativního hlasu je **▶️²**.
 Hlasové AI posílá jen text repliky bez jména mluvčího, markdownu, wikilinků a obrázků (`speechText`), nejvýš
 5000 znaků (`MAX_SPEECH_CHARS`, limit providera neověřený).
 
@@ -78,6 +87,11 @@ Hlasové AI posílá jen text repliky bez jména mluvčího, markdownu, wikilink
 - `proseVoice` u scény: `{ enabledAt }` = namlouvání odstavců zapnuté (bez záznamu vypnuté).
 - `characterVoice` u postavy (`scope: 'entity'`, zapisuje FE přes obecné datové API): `{ ai }` = id hlasové AI kampaně;
   bez záznamu = výchozí hlas. BE ho najde podle jména postavy v replice (`characterName`).
+- `characterAltVoice` u postavy (stejně): `{ ai }` = alternativní hlas; bez záznamu = postava ho nemá.
+- `voiceCast` u scény (zapisuje FE přes obecné datové API): `{ alt }` = id postav čtených v této scéně alternativním
+  hlasem; bez záznamu = všechny hlavním. Postava v `alt` bez `characterAltVoice` se čte hlavním hlasem.
+- Kolekce `altVoices` u scény: nahrávky alternativního hlasu, stejný tvar jako `voices`. Úklid smazaných replik,
+  vypnutí prózy, smazání scény i „Smazat data modulu“ platí pro obě kolekce.
   `textHash` = FNV-1a otisk textu repliky (u prózy prostého textu odstavce, `proseTextBlocks`) v době namluvení; FE ho
   porovná s aktuálním textem.
 - Nahrávky = soubory modulu (`ctx.files`), v knihovně zvuků nejsou. Nahrávky smazaných replik se uklidí při
@@ -86,8 +100,11 @@ Hlasové AI posílá jen text repliky bez jména mluvčího, markdownu, wikilink
 
 ## Routy (`/api/games/:game/modules/entry-voice`)
 - `GET /speech-ais` → hlasové AI kampaně `{ id, name, voice }[]` (nabídka hlasu postavy)
-- `GET /scenes/:scene` → `Record<entryId, VoiceRecording>`
-- `POST /scenes/:scene/entries/:entry` → namluví repliku, vrací `VoiceRecording`
-- `DELETE /scenes/:scene/entries/:entry` → smaže nahrávku (204)
+- `GET /alt-voices` → postavy s alternativním hlasem `{ characterId, name, voice, altVoice }[]` (panel 🎭 Hlasy)
+- `GET /scenes/:scene` → `Record<entryId, SceneRecording>` – u každé repliky nahrávka varianty, kterou scéna používá
+  (`alt: true` = alternativní hlas)
+- `POST /scenes/:scene/entries/:entry` → namluví repliku hlasem a do varianty podle `voiceCast`, vrací `SceneRecording`
+- `DELETE /scenes/:scene/entries/:entry` → smaže nahrávku používané varianty (204)
 - `PUT /scenes/:scene/prose` → zapne namlouvání prózy (`ProseVoice`); `DELETE /scenes/:scene/prose` → vypne a smaže nahrávky (204)
-- `POST /scenes/:scene/blocks/:block` → namluví odstavec prózy, vrací `VoiceRecording`; `DELETE` → smaže nahrávku (204)
+- `POST /scenes/:scene/blocks/:block` → namluví odstavec prózy, vrací `SceneRecording`; `DELETE` → smaže nahrávku
+  používané varianty (204)

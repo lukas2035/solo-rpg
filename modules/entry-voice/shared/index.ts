@@ -8,6 +8,23 @@ export const VOICE_USAGE = 'voice'
 export const CharacterVoiceSchema = z.object({ ai: z.string().min(1).max(64) })
 export type CharacterVoice = z.infer<typeof CharacterVoiceSchema>
 
+/**
+ * Hlasy postav ve scéně (data `voiceCast` u scény): id postav, které se v této scéně čtou svým alternativním hlasem
+ * (data `characterAltVoice` u postavy, stejný tvar jako `characterVoice`). Bez záznamu = všechny hlavním hlasem.
+ */
+export const VoiceCastSchema = z.object({ alt: z.array(z.string().min(1).max(64)).max(200) })
+export type VoiceCast = z.infer<typeof VoiceCastSchema>
+
+/** Postava s alternativním hlasem – nabídka panelu 🎭 Hlasy (`GET /alt-voices`) */
+export interface AltVoiceOption {
+  characterId: string
+  name: string
+  /** Popis hlavního hlasu („Mužská hlasová AI – Chris“; null = výchozí hlas) */
+  voice: string | null
+  /** Popis alternativního hlasu */
+  altVoice: string
+}
+
 /** Hlasová AI kampaně pro výběr hlasu postavy (`GET /speech-ais`) */
 export interface SpeechAiOption {
   id: string
@@ -57,8 +74,14 @@ export const VoiceRecordingSchema = z.object({
 })
 export type VoiceRecording = z.infer<typeof VoiceRecordingSchema>
 
+/**
+ * Nahrávka, kterou scéna používá: u repliky postavy přepnuté v této scéně na alternativní hlas je to nahrávka
+ * z kolekce `altVoices` (`alt: true`), jinak z `voices`. Druhá varianta zůstává uložená, jen se nepoužívá.
+ */
+export type SceneRecording = VoiceRecording & { alt?: true }
+
 /** GET /scenes/:scene – nahrávky scény podle id repliky (u prózy podle id odstavce) */
-export type SceneVoices = Record<string, VoiceRecording>
+export type SceneVoices = Record<string, SceneRecording>
 
 /** Otisk textu (FNV-1a 32 bit) – stejný na serveru i v prohlížeči */
 export function textHash(text: string): string {

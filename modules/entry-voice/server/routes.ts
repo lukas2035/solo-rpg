@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import type { ProseVoice, SceneVoices, SpeechAiOption, VoiceRecording } from '../shared/index.js'
+import type { AltVoiceOption, ProseVoice, SceneRecording, SceneVoices, SpeechAiOption } from '../shared/index.js'
 import type { VoiceService } from './service.js'
 
 const SceneParams = z.object({ game: z.string().min(1), scene: z.string().min(1) })
@@ -15,6 +15,12 @@ export function registerRoutes(app: FastifyInstance, service: VoiceService): voi
     return service.speechAis(game)
   })
 
+  /** Postavy s alternativním hlasem – nabídka panelu 🎭 Hlasy */
+  app.get('/alt-voices', async (request): Promise<AltVoiceOption[]> => {
+    const { game } = z.object({ game: z.string().min(1) }).parse(request.params)
+    return service.altVoices(game)
+  })
+
   /** Nahrávky scény (replik, u prózy odstavců) */
   app.get('/scenes/:scene', async (request): Promise<SceneVoices> => {
     const { game, scene } = SceneParams.parse(request.params)
@@ -22,7 +28,7 @@ export function registerRoutes(app: FastifyInstance, service: VoiceService): voi
   })
 
   /** Namluví repliku hlasovou AI a uloží nahrávku */
-  app.post('/scenes/:scene/entries/:entry', async (request): Promise<VoiceRecording> => {
+  app.post('/scenes/:scene/entries/:entry', async (request): Promise<SceneRecording> => {
     const { game, scene, entry } = EntryParams.parse(request.params)
     return service.narrate(game, scene, entry)
   })
@@ -48,7 +54,7 @@ export function registerRoutes(app: FastifyInstance, service: VoiceService): voi
   })
 
   /** Namluví odstavec prózy a uloží nahrávku */
-  app.post('/scenes/:scene/blocks/:block', async (request): Promise<VoiceRecording> => {
+  app.post('/scenes/:scene/blocks/:block', async (request): Promise<SceneRecording> => {
     const { game, scene, block } = BlockParams.parse(request.params)
     return service.narrateBlock(game, scene, block)
   })

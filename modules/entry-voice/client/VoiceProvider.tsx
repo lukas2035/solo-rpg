@@ -13,11 +13,23 @@ import {
   type EntryPicker,
 } from '@solo-rpg/module-sdk/client'
 import { proseTextBlocks } from '@solo-rpg/shared'
-import { DEFAULT_SETTINGS, speechText, textHash, VoiceSettingsSchema, type ProseVoice, type SceneVoices, type VoiceRecording, type VoiceSettings } from '../shared/index.js'
+import {
+  DEFAULT_SETTINGS,
+  speechText,
+  textHash,
+  VoiceSettingsSchema,
+  type AltVoiceOption,
+  type ProseVoice,
+  type SceneRecording,
+  type SceneVoices,
+  type VoiceCast,
+  type VoiceSettings,
+} from '../shared/index.js'
 import { VoiceContext, type BulkState, type ListenState, type VoiceContextValue, type VoiceMode } from './voiceContext.js'
 
 const errorMessage = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message : fallback)
 const scenePath = (sceneId: string) => `/scenes/${encodeURIComponent(sceneId)}`
+const castPath = (sceneId: string) => `/data/voiceCast?entity=${encodeURIComponent(sceneId)}`
 /** Cesta k nahrávce repliky hrané scény / odstavce prózy */
 const itemPath = (sceneId: string, mode: VoiceMode, itemId: string) =>
   `${scenePath(sceneId)}/${mode === 'prose' ? 'blocks' : 'entries'}/${encodeURIComponent(itemId)}`
@@ -28,11 +40,12 @@ interface VoiceItem {
   text: string
 }
 
-/** Načtené nahrávky scény a (u prózy) zda je namlouvání zapnuté */
+/** Načtené nahrávky scény, (u prózy) zda je namlouvání zapnuté a postavy čtené ve scéně alternativním hlasem */
 interface LoadedScene {
   sceneId: string
   voices: SceneVoices
   proseEnabled: boolean
+  castAlt: string[]
 }
 /** Kolik automatických namlouvání smí běžet souběžně (hlasová AI má limit souběžných požadavků podle tarifu) */
 const AUTO_PARALLEL = 3
@@ -82,6 +95,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     modeRef.current = mode
   }, [sceneId, mode])
   const voices = sceneId ? loadedHere?.voices ?? null : null
+  const castAltList = loadedHere?.castAlt
+  const castAlt = useMemo(() => new Set(castAltList ?? []), [castAltList])
+  const castAltRef = useRef(castAltList ?? [])
+  useEffect(() => { castAltRef.current = castAltList ?? [] }, [castAltList])
 
   // Próza se zapnutým namlouváním potřebuje stabilní id odstavců
   useProseBlockIds(proseEnabled)
@@ -116,15 +133,26 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       const prose = sceneMode === 'prose'
         ? await apiRef.current.request<ProseVoice | null>('GET', `/data/proseVoice?entity=${encodeURIComponent(id)}`)
         : null
-      const next = sceneMode === 'play' || prose ? await apiRef.current.request<SceneVoices>('GET', scenePath(id)) : {}
-      if (currentSceneRef.current === id) setLoaded({ sceneId: id, voices: next, proseEnabled: !!prose })
+      const [next, cast] = await Promise.all([
+        sceneMode === 'play' || prose ? apiRef.current.request<SceneVoices>('GET', scenePath(id)) : {},
+        apiRef.current.request<VoiceCast | null>('GET', castPath(id)).catch(() => null),
+      ])
+      if (currentSceneRef.current === id) setLoaded({ sceneId: id, voices: next, proseEnabled: !!prose, castAlt: cast?.alt ?? [] })
     } catch { /* bez nahrávek – namlouvat jde dál */ }
   }, [])
 
   useEffect(() => {
     if (currentSceneId && mode) void load(currentSceneId, mode)
   }, [currentSceneId, mode, load])
+  // Postavy s alternativním hlasem (nabídka 🎭 Hlasy): načíst při startu, po načtení kampaně a po uložení postavy
+  const [altVoices, setAltVoices] = useState<AltVoiceOption[]>([])
+  const reloadAltVoices = useCallback(() => {
+    apiRef.current.request<AltVoiceOption[]>('GET', '/alt-voices').then(setAltVoices, () => setAltVoices([]))
+  }, [])
+  useEffect(() => { reloadAltVoices() }, [reloadAltVoices])
+
   useCampaignEvent('campaign.reloaded', () => {
+    reloadAltVoices()
     if (currentSceneRef.current && modeRef.current) void load(currentSceneRef.current, modeRef.current)
   })
 
@@ -289,7 +317,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 
   // ---------- namlouvání ----------
   /** Namluví jednu repliku; chybu ohlásí a vrátí null */
-  const narrateOne = useCallback(async (id: string, entryId: string): Promise<VoiceRecording | null> => {
+  const narrateOne = useCallback(async (id: string, entryId: string): Promise<SceneRecording | null> => {
     const sceneMode = modeRef.current
     if (!sceneMode) return null
     narratingNow.current.add(entryId)
@@ -297,7 +325,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     try {
       // Server čte odstavec z uloženého dokumentu – rozpracovaný text prózy napřed uložit
       if (sceneMode === 'prose') await saveProse()
-      const recording = await apiRef.current.request<VoiceRecording>('POST', itemPath(id, sceneMode, entryId))
+      const recording = await apiRef.current.request<SceneRecording>('POST', itemPath(id, sceneMode, entryId))
       if (sceneIdRef.current === id) {
         // Hned i do ref – přehrávání, které na repliku čeká, ji má pustit ještě před překreslením
         voicesRef.current = { ...voicesRef.current, [entryId]: recording }
@@ -398,10 +426,14 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const bulkOpen = !!bulk && bulkPanel
   const stopRequested = useRef(false)
 
+  /** Panel 🎭 Hlasy (bez výběru replik, jen přepínače postav) */
+  const [castOpen, setCastOpen] = useState(false)
+
   useCampaignEvent('scene.changed', () => {
     haltAudio()
     setListen(() => IDLE)
     setListenOpen(false)
+    setCastOpen(false)
     jobs.current = []
     stopRequested.current = true
     setBulk(null)
@@ -432,6 +464,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     const id = sceneIdRef.current
     if (!id) return
     setListenOpen(false)
+    setCastOpen(false)
     setBulkPanel(true)
     // Rozpracovaný výběr nebo běžící namlouvání této scény zůstane
     setBulk(prev => (prev && prev.sceneId === id ? prev : { sceneId: id, selected: new Set(), fromMode: false, progress: null }))
@@ -493,8 +526,34 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 
   const openListen = useCallback(() => {
     hideBulk()
+    setCastOpen(false)
     setListenOpen(true)
   }, [hideBulk])
+  const openCast = useCallback(() => {
+    hideBulk()
+    setListenOpen(false)
+    setCastOpen(true)
+  }, [hideBulk])
+  const closeCast = useCallback(() => setCastOpen(false), [])
+
+  /**
+   * Přepne postavu ve scéně na alternativní / hlavní hlas. Nahrávky obou variant zůstávají – server pak vrací ty
+   * zvolené varianty, takže namlouvání i přehrávání pracuje jen s nimi.
+   */
+  const setCastAlt = useCallback(async (characterId: string, alt: boolean) => {
+    const id = currentSceneRef.current
+    const sceneMode = modeRef.current
+    if (!id || !sceneMode) return
+    const current = castAltRef.current
+    const next = alt ? [...new Set([...current, characterId])] : current.filter(c => c !== characterId)
+    try {
+      if (next.length) await apiRef.current.request<VoiceCast>('PUT', castPath(id), { alt: next } satisfies VoiceCast)
+      else await apiRef.current.request<void>('DELETE', castPath(id))
+    } catch (error) {
+      notify(errorMessage(error, 'Hlas postavy ve scéně se nepodařilo přepnout.'), 'error')
+    }
+    await load(id, sceneMode)
+  }, [notify, load])
   const closeListen = useCallback(() => setListenOpen(false), [])
   const setLoop = useCallback((loop: boolean) => setListen(s => ({ ...s, loop })), [setListen])
 
@@ -530,7 +589,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     try {
       if (on) {
         await apiRef.current.request<ProseVoice>('PUT', `${scenePath(id)}/prose`)
-        if (currentSceneRef.current === id) setLoaded(prev => ({ sceneId: id, voices: prev?.sceneId === id ? prev.voices : {}, proseEnabled: true }))
+        if (currentSceneRef.current === id) {
+          setLoaded(prev => ({ sceneId: id, voices: prev?.sceneId === id ? prev.voices : {}, proseEnabled: true, castAlt: prev?.sceneId === id ? prev.castAlt : [] }))
+        }
         return
       }
       const count = Object.keys(voicesRef.current ?? {}).length
@@ -576,11 +637,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       settings, recording, isStale, narrating, narrate, playing, toggle, setShowBadges, setAutoOption,
       bulk: bulkView, bulkOpen, eligible, selectedChars, openBulk, closeBulk: hideBulk, selectAll, clearSelection, setFromMode, runBulk, stopBulk,
       listen, listenOpen, playable, openListen, closeListen, playFrom: playFromUser, togglePause, stopListen, skip, setLoop,
+      altVoices, reloadAltVoices, castAlt, setCastAlt, castOpen, openCast, closeCast,
     }),
     [sceneId, mode, proseSceneId, proseEnabled, setProseEnabled,
       settings, recording, isStale, narrating, narrate, playing, toggle, setShowBadges, setAutoOption,
       bulkView, bulkOpen, eligible, selectedChars, openBulk, hideBulk, selectAll, clearSelection, setFromMode, runBulk, stopBulk,
-      listen, listenOpen, playable, openListen, closeListen, playFromUser, togglePause, stopListen, skip, setLoop],
+      listen, listenOpen, playable, openListen, closeListen, playFromUser, togglePause, stopListen, skip, setLoop,
+      altVoices, reloadAltVoices, castAlt, setCastAlt, castOpen, openCast, closeCast],
   )
   return <VoiceContext.Provider value={value}>{children}</VoiceContext.Provider>
 }

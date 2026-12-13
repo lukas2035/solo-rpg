@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { VoiceRecording, VoiceSettings } from '../shared/index.js'
+import type { AltVoiceOption, SceneRecording, VoiceSettings } from '../shared/index.js'
 
 /**
  * Co se ve scéně namlouvá: repliky hrané scény, nebo odstavce prózy (textové bloky s id, jen u scény se zapnutým
@@ -44,8 +44,8 @@ export interface VoiceContextValue {
   /** Zapne / vypne namlouvání odstavců aktuální prózy (vypnutí smaže nahrávky i id odstavců – po potvrzení) */
   setProseEnabled(on: boolean): Promise<void>
   settings: VoiceSettings
-  /** Nahrávka repliky aktuální scény; null = nenamluvená */
-  recording(entryId: string): VoiceRecording | null
+  /** Nahrávka repliky aktuální scény (ve variantě hlasu, kterou scéna používá); null = nenamluvená */
+  recording(entryId: string): SceneRecording | null
   /** Text repliky se od namluvení změnil */
   isStale(entryId: string): boolean
   /** Počet nahrávek aktuální scény */
@@ -98,6 +98,19 @@ export interface VoiceContextValue {
   /** Přeskočí na další (+1) / předchozí (−1) namluvenou repliku */
   skip(step: 1 | -1): void
   setLoop(loop: boolean): void
+
+  /** Postavy kampaně s alternativním hlasem (nabídka 🎭 Hlasy) */
+  altVoices: readonly AltVoiceOption[]
+  /** Znovu načte postavy s alternativním hlasem (po uložení dialogu postavy) */
+  reloadAltVoices(): void
+  /** Postavy (id), které aktuální scéna čte alternativním hlasem */
+  castAlt: ReadonlySet<string>
+  /** Přepne postavu v aktuální scéně na alternativní / hlavní hlas a načte nahrávky zvolené varianty */
+  setCastAlt(characterId: string, alt: boolean): Promise<void>
+  /** Panel 🎭 Hlasy je vidět */
+  castOpen: boolean
+  openCast(): void
+  closeCast(): void
 }
 
 export const VoiceContext = createContext<VoiceContextValue | null>(null)

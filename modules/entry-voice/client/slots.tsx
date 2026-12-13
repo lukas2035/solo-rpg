@@ -20,12 +20,14 @@ export function EntryActions({ sceneId, entryId }: SlotProps['scene.entryActions
   const busy = voice.narrating.has(entryId)
   return (
     <>
-      {recording && !voice.settings.showBadges && <PlayButton entryId={entryId} assetRef={recording.ref} className={actionClass} />}
+      {recording && !voice.settings.showBadges && <PlayButton entryId={entryId} assetRef={recording.ref} className={actionClass} alt={recording.alt} />}
       <button
         type="button"
         onClick={() => void voice.narrate(entryId)}
         disabled={busy}
-        title={recording ? 'Namluvit repliku znovu hlasovou AI (stará nahrávka se nahradí)' : 'Namluvit repliku hlasovou AI – nahrávka se uloží k replice'}
+        title={recording
+          ? `Namluvit repliku znovu hlasovou AI (stará nahrávka ${recording.alt ? 'alternativního hlasu ' : ''}se nahradí)`
+          : 'Namluvit repliku hlasovou AI – nahrávka se uloží k replice'}
         className={`${actionClass} ${busy ? 'animate-pulse' : ''}`}
       >
         🔊 {busy ? 'Namlouvám…' : recording ? 'Namluvit znovu' : 'Namluvit'}
@@ -49,6 +51,7 @@ export function EntryBadges({ sceneId, entryId }: SlotProps['scene.entryBadges']
       className={`px-1 rounded-md border bg-black/80 text-[10px] leading-4 cursor-pointer shadow ${stale ? 'border-amber-400/70' : 'border-[var(--accent)]/40 hover:border-[var(--accent)]'}`}
       compact
       stale={stale}
+      alt={recording.alt}
     />
   )
 }
@@ -73,6 +76,7 @@ export function ProseBlockBadges({ sceneId, blockId }: SlotProps['scene.proseBlo
         className={`${badgeClass} ${stale ? 'border-amber-400/70' : 'border-[var(--accent)]/40 hover:border-[var(--accent)]'}`}
         compact
         stale={stale}
+        alt={recording!.alt}
       />
       {stale && (
         <button
@@ -89,12 +93,12 @@ export function ProseBlockBadges({ sceneId, blockId }: SlotProps['scene.proseBlo
 }
 const badgeClass = 'px-1 rounded-md border bg-black/80 text-[10px] leading-4 cursor-pointer shadow'
 
-function PlayButton({ entryId, assetRef, className, compact, stale }: { entryId: string; assetRef: string; className: string; compact?: boolean; stale?: boolean }) {
+function PlayButton({ entryId, assetRef, className, compact, stale, alt }: { entryId: string; assetRef: string; className: string; compact?: boolean; stale?: boolean; alt?: boolean }) {
   const voice = useVoice()
   const url = useAssetUrl(assetRef)
   const playing = voice.playing === entryId
   const w = words(voice.mode)
-  const title = `${playing ? 'Zastavit nahrávku' : `Přehrát ${w.recorded} ${w.acc}`} (pravým tlačítkem: přehrávat od ${w.from} dál až do konce scény)${stale ? ' – text se od namluvení změnil, nahrávka je ze starší verze' : ''}`
+  const title = `${playing ? 'Zastavit nahrávku' : `Přehrát ${w.recorded} ${w.acc}`} (pravým tlačítkem: přehrávat od ${w.from} dál až do konce scény)${alt ? ' – alternativní hlas postavy (🎭 Hlasy)' : ''}${stale ? ' – text se od namluvení změnil, nahrávka je ze starší verze' : ''}`
   return (
     <button
       type="button"
@@ -108,7 +112,7 @@ function PlayButton({ entryId, assetRef, className, compact, stale }: { entryId:
       title={title}
       className={className}
     >
-      {playing ? '⏹' : '▶️'}{compact ? '' : playing ? ' Zastavit' : ' Přehrát'}{stale ? ' ⚠️' : ''}
+      {playing ? '⏹' : '▶️'}{alt ? '²' : ''}{compact ? '' : playing ? ' Zastavit' : ' Přehrát'}{stale ? ' ⚠️' : ''}
     </button>
   )
 }
@@ -179,6 +183,16 @@ function PanelButtons() {
       >
         🎧 {listening ? (voice.listen.paused ? 'Pozastaveno' : 'Hraje…') : 'Přehrávat'}
       </button>
+      {voice.altVoices.length > 0 && (
+        <button
+          type="button"
+          onClick={() => (voice.castOpen ? voice.closeCast() : voice.openCast())}
+          title="Hlasy postav v této scéně: hlavní, nebo alternativní hlas (nahrávky obou zůstávají uložené)"
+          className={`${inputBarButtonClass} ${voice.castOpen || voice.castAlt.size ? 'bg-[var(--accent)]/20' : ''}`}
+        >
+          🎭 Hlasy{voice.castAlt.size ? ` (${voice.castAlt.size})` : ''}
+        </button>
+      )}
     </>
   )
 }
@@ -226,14 +240,61 @@ export function VoiceDock({ sceneId }: SlotProps['scene.dock']) {
   if (voice.sceneId !== sceneId || voice.mode !== 'play') return null
   if (voice.bulkOpen) return <BulkPanel />
   if (voice.listenOpen) return <ListenPanel />
+  if (voice.castOpen) return <CastPanel />
   return null
 }
 
 /** Slot `scene.proseDock`: totéž pod stránkou prózy */
 export function ProseDock({ sceneId }: SlotProps['scene.proseDock']) {
   const voice = useVoice()
-  if (voice.sceneId !== sceneId || voice.mode !== 'prose' || (!voice.bulkOpen && !voice.listenOpen)) return null
-  return <div className="mx-4 mb-4">{voice.bulkOpen ? <BulkPanel /> : <ListenPanel />}</div>
+  if (voice.sceneId !== sceneId || voice.mode !== 'prose' || (!voice.bulkOpen && !voice.listenOpen && !voice.castOpen)) return null
+  return <div className="mx-4 mb-4">{voice.bulkOpen ? <BulkPanel /> : voice.listenOpen ? <ListenPanel /> : <CastPanel />}</div>
+}
+
+/** Hlasy postav ve scéně: hlavní, nebo alternativní hlas (volba platí jen pro tuto scénu) */
+function CastPanel() {
+  const voice = useVoice()
+  const w = words(voice.mode)
+  return (
+    <div className="flex flex-col gap-2 px-4 py-3 rounded-lg border border-[var(--accent)]/60 bg-black/85 text-sm">
+      <div className="flex items-center gap-3 flex-wrap">
+        <span className="font-bold text-[var(--accent)]">🎭 Hlasy postav v této scéně</span>
+        <button type="button" onClick={voice.closeCast} className={`${panelButtonClass} ml-auto`}>
+          ✕ Zavřít
+        </button>
+      </div>
+      {voice.altVoices.map(option => {
+        const alt = voice.castAlt.has(option.characterId)
+        return (
+          <div key={option.characterId} className="flex items-center gap-2 flex-wrap">
+            <span className="font-semibold min-w-32">{option.name}</span>
+            <button
+              type="button"
+              onClick={() => void voice.setCastAlt(option.characterId, false)}
+              title={option.voice ?? 'Výchozí hlas (podle použití „Namlouvání replik“ v 🧠)'}
+              className={`${panelButtonClass} ${!alt ? 'bg-[var(--accent)]/30 border-[var(--accent)]' : ''}`}
+            >
+              Hlavní hlas
+            </button>
+            <button
+              type="button"
+              onClick={() => void voice.setCastAlt(option.characterId, true)}
+              title={option.altVoice}
+              className={`${panelButtonClass} ${alt ? 'bg-[var(--accent)]/30 border-[var(--accent)]' : ''}`}
+            >
+              🎭 Alternativní
+            </button>
+            <span className="text-xs opacity-60">{alt ? option.altVoice : option.voice ?? 'výchozí hlas'}</span>
+          </div>
+        )
+      })}
+      <div className="text-xs opacity-70">
+        Volba platí jen pro tuto scénu: namlouvání i přehrávání {w.genPlural} postavy použije zvolený hlas. Nahrávky
+        druhého hlasu zůstávají uložené – po přepnutí zpět se hrají zase ony. {voice.mode === 'prose' ? 'Odstavce' : 'Repliky'} bez
+        nahrávky ve zvoleném hlasu namluvíš přes 🔊 Hromadně. Postavu s alternativním hlasem nastavíš v jejím dialogu.
+      </div>
+    </div>
+  )
 }
 
 /** Přehrávání scény – ovládání, pozice a opakování */
