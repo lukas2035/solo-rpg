@@ -23,7 +23,8 @@ Děj, dialogy a informace bez vizuálního dopadu vynech.
 - Začni hlavním motivem (co je na obrázku a co se děje), pak prostředí, světlo, atmosféra, kompozice a styl.
 - Buď konkrétní a vizuální; používej popisná slova, ne vyprávění. Jména postav nahraď jejich vzhledem (Midjourney jména nezná).
 - Rozumná délka je zhruba 40–90 slov.
-- Na konec přidej `--ar 16:9` (úvod scény je širokoúhlý záběr); jiné parametry nepřidávej.
+- Žádné parametry Midjourney (`--ar`, `--style`, `--stylize`, `--v`…) nepřidávej – obrázek bude čtvercový (výchozí
+  poměr Midjourney), kompozici tomu přizpůsob.
 - Midjourney nepovoluje explicitní nahotu ani sexuální obsah – takové detaily do promptu nepřenášej.
 
 ## Výstup
