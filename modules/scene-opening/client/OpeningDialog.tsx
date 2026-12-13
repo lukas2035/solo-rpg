@@ -11,6 +11,7 @@ import {
   initialBrief,
   previousScene,
   removeAdultStyle,
+  secretHintList,
   type AcceptResponse,
   type GenerateResponse,
   type ImagePromptResponse,
@@ -74,6 +75,8 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
   const adultStyle = hasAdultStyle(brief)
   const showHints = isPlay && secret !== 'off'
   const hintsTooLong = showHints && secretHints.length > SECRET_HINTS_MAX_LENGTH
+  /** Stejné pravidlo jako na serveru: aspoň jeden řádek s textem */
+  const hasHints = secretHintList(secretHints).length > 0
   const tooLong = brief.length > BRIEF_MAX_LENGTH || hintsTooLong
   const path = `/scenes/${encodeURIComponent(sceneId)}`
 
@@ -186,24 +189,24 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
               <span>
                 <span className="font-semibold">Nápady pro tajné pozadí</span>
                 <span className="block text-xs opacity-60">
-                  Možnosti, ze kterých AI jednu vybere (nebo vymyslí lepší) – nebudeš vědět kterou. Jen pro toto generování, do
-                  zadání scény se neuloží.
+                  Možnosti, ze kterých AI jednu vybere (nebo vymyslí lepší) – nebudeš vědět kterou. Každý nápad na nový řádek
+                  (Enter), odrážky se doplní samy. Jen pro toto generování, do zadání scény se neuloží.
                 </span>
               </span>
               <textarea
                 value={secretHints}
                 onChange={e => setSecretHints(e.target.value)}
                 rows={3}
-                placeholder={'– vyšetřovatel je podplacený a případ zamete (spíš ano)\n– vyšetřovatel opravdu vyšetřuje a nic netuší'}
+                placeholder={'vyšetřovatel je podplacený a případ zamete (spíš ano)\nvyšetřovatel opravdu vyšetřuje a nic netuší'}
                 className={`${inputClass} resize-y`}
               />
               {secret === 'auto' && (
                 <span className="flex flex-col text-xs">
                   <span className="opacity-60">ℹ️ „Nech na AI“ se chová podle toho, jestli je toto pole vyplněné:</span>
-                  <span className={secretHints.trim() ? 'opacity-60' : 'font-semibold'}>
+                  <span className={hasHints ? 'opacity-60' : 'font-semibold'}>
                     • prázdné → AI sama rozhodne, jestli tajné pozadí vytvoří (může, ale nemusí);
                   </span>
-                  <span className={secretHints.trim() ? 'font-semibold' : 'opacity-60'}>
+                  <span className={hasHints ? 'font-semibold' : 'opacity-60'}>
                     • vyplněné → tajné pozadí vznikne vždy; AI jen vybere z nápadů, nebo vymyslí lepší.
                   </span>
                 </span>

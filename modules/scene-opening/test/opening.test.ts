@@ -10,6 +10,7 @@ import {
   initialBrief,
   previousScene,
   removeAdultStyle,
+  secretHintList,
 } from '../shared/index.js'
 import { buildImagePromptMessages, buildOpeningMessages, parseImagePrompt, parseOpening, previousSceneMarkdown, sceneTextFromEntries, sceneTextFromProse } from '../server/opening.js'
 
@@ -61,6 +62,16 @@ describe('nastavení', () => {
     expect(OpeningSettingsSchema.parse({}).secret).toBe('auto')
     expect(OpeningSettingsSchema.parse({ secret: 'always' }).secret).toBe('always')
     expect(OpeningSettingsSchema.safeParse({ secret: 'maybe' }).success).toBe(false)
+  })
+
+  it('nápady pro tajné pozadí: nápad na řádek, odrážky a čísla se odeberou, prázdné řádky vynechají', () => {
+    expect(secretHintList('policie zamete stopy\n\n  – ghúl vyšetřovatel  \n• někdo jiný\n2) nic se netají')).toEqual([
+      'policie zamete stopy',
+      'ghúl vyšetřovatel',
+      'někdo jiný',
+      'nic se netají',
+    ])
+    expect(secretHintList(' \n-\n– \n')).toEqual([])
   })
 })
 
@@ -164,13 +175,13 @@ describe('sestavení zpráv', () => {
   })
 
   it('nápady pro tajné pozadí: sekce ve zprávě, tajné pozadí vždy; při „Ne“ se nepošlou', () => {
-    const hints = '– vyšetřovatel je podplacený\n– vyšetřovatel nic netuší'
+    const hints = 'vyšetřovatel je podplacený\n– vyšetřovatel nic netuší\n\n-'
     const build = (secret: 'off' | 'auto' | 'always') =>
       buildOpeningMessages(material('play', false), { length: 'short', secret, secretHints: `  ${hints}\n`, sceneText: null, prompts }).map(m => m.content)
 
     for (const mode of ['auto', 'always'] as const) {
       const [system, user] = build(mode)
-      expect(user).toContain(`## Nápady pro tajné pozadí (od hráče)\n${hints}\n\n## Úkol`)
+      expect(user).toContain(`## Nápady pro tajné pozadí (od hráče)\n- vyšetřovatel je podplacený\n- vyšetřovatel nic netuší\n\n## Úkol`)
       expect(user).toContain('připoj tajné pozadí scény.')
       expect(user).toContain('Tajné pozadí postav na nápadech hráče')
       expect(user).not.toContain('ŽÁDNÉ')
@@ -180,6 +191,11 @@ describe('sestavení zpráv', () => {
     const [offSystem, offUser] = build('off')
     expect(offUser).not.toContain('vyšetřovatel')
     expect(offSystem).toBe(prompts.system)
+
+    // Pole se samotnými odrážkami je prázdné: „Nech na AI“ dál rozhoduje
+    const [emptySystem, emptyUser] = buildOpeningMessages(material('play', false), { length: 'short', secret: 'auto', secretHints: '-\n– ', sceneText: null, prompts }).map(m => m.content)
+    expect(emptyUser).not.toContain('## Nápady pro tajné pozadí')
+    expect(emptySystem).toContain(prompts.decide)
   })
 
   it('navázání na dosavadní text scény', () => {

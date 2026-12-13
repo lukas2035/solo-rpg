@@ -215,13 +215,13 @@ describe('generování úvodu', () => {
 
   it('nápady pro tajné pozadí jdou jen do běhu, ne do zadání scény ani klientovi', async () => {
     mockAi(OPENING_WITH_SECRET)
-    const hints = '– hrobník je upír (spíš ano)\n– hrobník je jen podivín'
+    const hints = 'hrobník je upír (spíš ano)\nhrobník je jen podivín'
     const { body, raw } = await generate(play, { secret: 'auto', secretHints: hints })
     expect(raw).not.toContain('upír')
     const run = await runOf(body.runId)
     expect(run.secret).toBe(true)
     expect(run.input).toMatchObject({ secret: 'auto', secretHints: hints })
-    expect(run.trace!.messages[1].content).toContain(`## Nápady pro tajné pozadí (od hráče)\n${hints}`)
+    expect(run.trace!.messages[1].content).toContain(`## Nápady pro tajné pozadí (od hráče)\n- hrobník je upír (spíš ano)\n- hrobník je jen podivín`)
     expect(run.trace!.messages[0].content).not.toContain('ŽÁDNÉ – ')
     expect((await sceneOf(play)).aiPrompt).not.toContain('upír')
 

@@ -1,7 +1,7 @@
 /** Sestavení zpráv a převod odpovědí AI – čisté funkce (bez úložiště), aby šly testovat snapshotem */
 import { formatTranscript, storyEntries, transcriptCutoff, type ChatMessage, type GenerationMaterial } from '@solo-rpg/module-sdk/server'
 import { proseDocToMarkdown, type Character, type ProseDoc, type StoryEntry } from '@solo-rpg/shared'
-import type { OpeningLength, OpeningOutput, SecretMode } from '../shared/index.js'
+import { secretHintList, type OpeningLength, type OpeningOutput, type SecretMode } from '../shared/index.js'
 
 export interface OpeningPrompts {
   /** `prompts/opening.md` */
@@ -136,8 +136,8 @@ export function buildOpeningMessages(material: GenerationMaterial, options: Open
     const note = options.sceneText.omitted ? '(začátek vynechán)\n\n' : ''
     sections.push(`## Dosavadní text scény (konec)\n${note}${options.sceneText.text}`)
   }
-  const hints = options.secret !== 'off' ? (options.secretHints ?? '').trim() : ''
-  if (hints) sections.push(`## Nápady pro tajné pozadí (od hráče)\n${hints}`)
+  const hints = options.secret !== 'off' ? secretHintList(options.secretHints ?? '') : []
+  if (hints.length) sections.push(`## Nápady pro tajné pozadí (od hráče)\n${hints.map(h => `- ${h}`).join('\n')}`)
 
   const task = [
     options.sceneText ? 'Napiš úvod této scény tak, aby plynule navázal na její dosavadní text.' : 'Napiš úvod této scény.',
@@ -147,19 +147,19 @@ export function buildOpeningMessages(material: GenerationMaterial, options: Open
       ? 'Text bude replikou vypravěče na začátku hrané scény; hráč na něj odpoví jednáním svých postav.'
       : 'Scéna je psaná jako souvislá próza; text bude jejím úvodem.',
   ]
-  if (options.secret === 'always' || (options.secret === 'auto' && hints)) {
+  if (options.secret === 'always' || (options.secret === 'auto' && hints.length > 0)) {
     task.push('Za oddělovač `=== TAJNÉ POZADÍ ===` připoj tajné pozadí scény.')
   } else if (options.secret === 'auto') {
     task.push('Rozhodni, jestli scéna tajné pozadí potřebuje. Za oddělovač `=== TAJNÉ POZADÍ ===` připoj buď tajné pozadí, nebo `ŽÁDNÉ – <krátký důvod>`.')
   }
-  if (hints) task.push('Tajné pozadí postav na nápadech hráče (viz výše) a co jsi vybral, v úvodu neprozraď.')
+  if (hints.length) task.push('Tajné pozadí postav na nápadech hráče (viz výše) a co jsi vybral, v úvodu neprozraď.')
   sections.push(`## Úkol\n${task.join('\n')}`)
 
   const system = [
     options.prompts.system.trim(),
     options.secret !== 'off' ? options.prompts.secret.trim() : '',
     // Nápady hráče znamenají, že tajné pozadí chce – o jeho potřebnosti se už nerozhoduje
-    options.secret === 'auto' && !hints ? options.prompts.decide.trim() : '',
+    options.secret === 'auto' && !hints.length ? options.prompts.decide.trim() : '',
   ]
     .filter(Boolean)
     .join('\n\n')

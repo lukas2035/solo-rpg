@@ -6,6 +6,7 @@ import {
   OpeningOutputSchema,
   hasAdultStyle,
   previousScene,
+  secretHintList,
   type AcceptResponse,
   type GenerateRequest,
   type GenerateResponse,
@@ -77,7 +78,8 @@ export class OpeningService {
 
     const mode = scene.mode === 'play' ? request.secret : 'off'
     const secret = mode !== 'off'
-    const secretHints = secret ? request.secretHints.trim() : ''
+    // Nápad na řádek, bez odrážek; prázdné řádky a samotné odrážky se nepočítají
+    const secretHints = secret ? secretHintList(request.secretHints).join('\n') : ''
     const prompts = {
       system: await readPrompt('opening.md'),
       secret: secret ? await readPrompt('secret-background.md') : '',

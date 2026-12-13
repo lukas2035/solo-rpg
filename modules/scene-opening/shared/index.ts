@@ -56,6 +56,14 @@ export const BRIEF_MAX_LENGTH = 5000
 /** Maximální délka nápadů pro tajné pozadí */
 export const SECRET_HINTS_MAX_LENGTH = 2000
 
+/** Nápady pro tajné pozadí: každý neprázdný řádek je jeden nápad; odrážky nebo čísla, která hráč napsal sám, se odeberou */
+export function secretHintList(text: string): string[] {
+  return text
+    .split('\n')
+    .map(line => line.replace(/^\s*(?:[-–—•*+]+|\d+[.)])\s*/, '').trim())
+    .filter(Boolean)
+}
+
 // ---------- API modulu ----------
 
 /** POST /scenes/:scene/generate */

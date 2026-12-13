@@ -22,7 +22,8 @@ i v próze.
   rozhodne, jestli scéně skryté dno prospěje (skryté motivy, hrozba, záhada). U klidné nebo přechodové scény ho
   vynechá a dialog ukáže její krátké zdůvodnění.
 - **Nápady pro tajné pozadí** – jen když tajné pozadí není „Ne“. Hráč napíše možnosti (třeba „policie je napojená
-  a případ zamete“ / „policie opravdu vyšetřuje“) a AI jednu vybere nebo vymyslí lepší – hráč neví kterou. Jen pro
+  a případ zamete“ / „policie opravdu vyšetřuje“) a AI jednu vybere nebo vymyslí lepší – hráč neví kterou. Každý
+  nápad na vlastní řádek; odrážky se doplní samy (napsané odrážky nebo čísla se odeberou, `secretHintList`). Jen pro
   tento běh: do zadání scény se neukládají, takže je další generátory (Tah vypravěče) nevidí; vybraná varianta
   skončí ve skryté paměti. Vyplněné nápady znamenají, že pozadí vznikne vždy (i při „Nech na AI“).
 - **Připravit prompt pro Midjourney** – po vygenerování textu se spustí druhý běh. Tlačítkem „Znovu z textu“ jde
