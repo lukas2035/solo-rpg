@@ -9,6 +9,7 @@ import {
   addAdultStyle,
   hasAdultStyle,
   initialBrief,
+  isOpenScene,
   previousScene,
   removeAdultStyle,
   secretHintList,
@@ -59,7 +60,6 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
   /** Nápady pro tajné pozadí – jen pro tento dialog, nikam se neukládají */
   const [secretHints, setSecretHints] = useState('')
   const [imagePrompt, setImagePrompt] = useState(settings.imagePrompt)
-  const [previous, setPrevious] = useState(settings.previous)
 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -100,12 +100,12 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
     setBusy(true)
     setError(null)
     setInserted(false)
-    if (length !== settings.length || secret !== settings.secret || imagePrompt !== settings.imagePrompt || (prevScene && previous !== settings.previous)) {
-      opening.saveSettings({ ...settings, length, secret, imagePrompt, previous: prevScene ? previous : settings.previous }).catch(() => {})
+    if (length !== settings.length || secret !== settings.secret || imagePrompt !== settings.imagePrompt) {
+      opening.saveSettings({ ...settings, length, secret, imagePrompt }).catch(() => {})
     }
     try {
       const mode: SecretMode = isPlay ? secret : 'off'
-      const body = { brief, length, secret: mode, secretHints: mode === 'off' ? '' : secretHints, previous: prevScene !== null && previous }
+      const body = { brief, length, secret: mode, secretHints: mode === 'off' ? '' : secretHints }
       const response = await opening.api.request<GenerateResponse>('POST', `${path}/generate`, body)
       setResult({ runId: response.runId, text: response.text, hasSecret: response.hasSecret, noSecretReason: response.noSecretReason, secret: mode })
       setImage(null)
@@ -219,21 +219,13 @@ export function OpeningDialog({ sceneId, close }: GeneratorDialogProps) {
             </label>
           )}
 
+          {prevScene && isOpenScene(prevScene) && (
+            <span className="text-xs text-amber-300">
+              ⚠️ Předchozí scéna „{prevScene.title}“ není ukončená – kontext ani graf z ní ještě nemají shrnutí. Ukončíš ji 🏁 v pásu scény té scény.
+            </span>
+          )}
+
           <div className="flex flex-col gap-1.5">
-            {prevScene && (
-              <div className="flex flex-col gap-0.5">
-                <label className={checkboxClass} title="AI dostane shrnutí předchozí scény a konec jejího textu – jen pro toto generování, do zadání scény se nic neuloží">
-                  <input type="checkbox" checked={previous} onChange={e => setPrevious(e.target.checked)} />
-                  Navázat na předchozí scénu „{prevScene.title}“
-                </label>
-                {previous && !prevScene.summary.trim() && (
-                  <span className="ml-6 text-xs text-amber-300">⚠️ Předchozí scéna nemá shrnutí – AI dostane jen konec jejího textu. Shrnutí vytvoříš v dialogu té scény.</span>
-                )}
-                {previous && prevScene.summary.trim() && prevScene.summaryStale && (
-                  <span className="ml-6 text-xs text-amber-300">⚠️ Shrnutí předchozí scény je zastaralé – scéna se od něj změnila.</span>
-                )}
-              </div>
-            )}
             <label className={checkboxClass} title="Připíše na konec zadání blok stylu z nastavení modulu; generování pak scénu označí 🔞">
               <input type="checkbox" checked={adultStyle} onChange={e => toggleAdultStyle(e.target.checked)} />
               Styl pro 🔞 scény

@@ -19,21 +19,9 @@ export interface SceneText {
   omitted: boolean
 }
 
-/** Předchozí scéna, na kterou úvod navazuje */
-export interface PreviousScene {
-  title: string
-  /** Shrnutí scény (`SceneMeta.summary`); prázdné = scéna ho nemá */
-  summary: string
-  /** Konec textu scény */
-  text: SceneText | null
-}
-
 /** Rozpočet pro konec dosavadního textu scény */
 export const SCENE_TEXT_BUDGET_TOKENS = 1500
 const PROSE_TAIL_CHARS = 5000
-/** Rozpočet pro konec textu předchozí scény – hlavní je shrnutí, konec textu jen ukáže, kde děj skončil */
-export const PREVIOUS_TEXT_BUDGET_TOKENS = 600
-export const PREVIOUS_PROSE_TAIL_CHARS = 2000
 
 const LENGTH_TASK: Record<OpeningLength, string> = {
   short: 'Krátký úvod: jeden odstavec, zhruba 60–100 slov.',
@@ -111,26 +99,12 @@ export interface OpeningMessagesOptions {
   /** Hráčovy nápady pro tajné pozadí; použijí se, jen když se pozadí tvoří nebo smí tvořit */
   secretHints?: string
   sceneText: SceneText | null
-  /** Předchozí scéna, na kterou má úvod navázat; null = nenavazovat */
-  previous?: PreviousScene | null
   prompts: OpeningPrompts
-}
-
-/** Shrnutí a konec textu předchozí scény; '' = scéna nemá ani jedno */
-export function previousSceneMarkdown(previous: PreviousScene): string {
-  const parts: string[] = []
-  if (previous.summary.trim()) parts.push(`### Shrnutí\n${previous.summary.trim()}`)
-  if (previous.text) {
-    const note = previous.text.omitted ? '(začátek vynechán)\n\n' : ''
-    parts.push(`### Konec textu\n${note}${previous.text.text}`)
-  }
-  return parts.length ? `## Předchozí scéna: ${previous.title}\n${parts.join('\n\n')}` : ''
 }
 
 export function buildOpeningMessages(material: GenerationMaterial, options: OpeningMessagesOptions): ChatMessage[] {
   const { scene } = material
-  const previous = options.previous ? previousSceneMarkdown(options.previous) : ''
-  const sections = [material.briefMarkdown, material.sceneBriefMarkdown, material.contextMarkdown, material.memoryMarkdown, previous, sceneMarkdown(material)]
+  const sections = [material.briefMarkdown, material.sceneBriefMarkdown, material.contextMarkdown, material.memoryMarkdown, sceneMarkdown(material)]
 
   if (options.sceneText) {
     const note = options.sceneText.omitted ? '(začátek vynechán)\n\n' : ''
@@ -141,7 +115,6 @@ export function buildOpeningMessages(material: GenerationMaterial, options: Open
 
   const task = [
     options.sceneText ? 'Napiš úvod této scény tak, aby plynule navázal na její dosavadní text.' : 'Napiš úvod této scény.',
-    ...(previous ? ['Děj navazuje na předchozí scénu – respektuj, jak skončila; neopakuj ji ani ji znovu nevyprávěj.'] : []),
     LENGTH_TASK[options.length],
     scene.mode === 'play'
       ? 'Text bude replikou vypravěče na začátku hrané scény; hráč na něj odpoví jednáním svých postav.'

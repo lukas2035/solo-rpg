@@ -99,8 +99,20 @@ Jádro žádného AI vypravěče nemá (vestavěný vypravěč 🤖 byl odstran�
 - Kdo z postav scény hraje AI, se volí v dialogu scény (✏️) – 🤖 u vybrané postavy. Tamtéž je **zadání scény pro AI**
   (atmosféra a typ scény), které dostane každý generátor v té scéně. Texty od AI mají značku 🤖 AI.
 - **🚫 Mimo příběh**: zaškrtávátko v dialogu scény (✏️) pro test, odbočku nebo pokus, který na hru nemá vliv. Taková
-  scéna nepotřebuje shrnutí (nehlásí ⚠️, hromadné doplňování ji přeskočí), aktualizace grafu ji nezpracuje a AI ji
-  nebere do kontextu (poslední scény linky, předchozí scéna pro zahájení a pro prompt obrázku). V seznamu scén má 🚫.
+  scéna se neukončuje (nehlásí ⚠️, hromadné ukončení ji přeskočí), aktualizace grafu ji nezpracuje a AI ji
+  nebere do kontextu (poslední scény linky, předchozí scéna pro prompt obrázku). V seznamu scén má 🚫.
+- **Ukončení scény** = uložení jejího shrnutí. Scéna, která má text a nemá aktuální shrnutí (žádné, nebo zastaralé –
+  do scény se od shrnutí dopsalo), je **neukončená**: v seznamu scén má ⏳, je‑li to právě hraná (poslední) scéna,
+  jinak ⚠️. Ukončuje se:
+  - **🏁 v pásu scény** (jen u neukončené scény) – AI napíše shrnutí (u scény s výchozím názvem „Scéna N“ navrhne
+    i název), zkontroluješ ho a uložíš;
+  - **při založení nové scény (+)**, je‑li poslední scéna neukončená – dialog nabídne „Ukončit a pokračovat“ (shrnutí,
+    uložení, pak dialog nové scény) nebo „Pokračovat bez ukončení“;
+  - **🏁 Ukončit starší scény (N)** v pásu scény – hromadně všechny neukončené kromě právě hrané; shrnutí od AI se
+    uloží rovnou, bez kontroly.
+
+  Uložené shrnutí spustí moduly navázané na shrnutí scény – „Aktualizace grafu“ podle něj zaktualizuje graf (je‑li
+  v jejím nastavení zapnuté „Aktualizovat graf po shrnutí scény“).
 - **Shrnutí děje scény**: dialog scény (✏️) má víceřádkové markdown pole „Shrnutí děje scény“ – rychlý kontext pro tebe
   i AI. Tlačítko „🤖 Shrnout pomocí AI“ pošle přepis scény AI přiřazené shrnutí (u 🔞 scén shrnutí pro dospělé)
   s promptem `prompts/scene-summary-prompt.md` (`AI_SUMMARY_PROMPT_PATH`) a výsledek vloží do pole (scéně s výchozím

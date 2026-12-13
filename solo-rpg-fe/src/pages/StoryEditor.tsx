@@ -34,7 +34,8 @@ import SceneSummariesModal from '../components/SceneSummariesModal'
 import ImagePromptModal from '../components/ImagePromptModal'
 import ProseBackgroundModal, { type ProseBackgroundDraft } from '../components/ProseBackgroundModal'
 import SceneBar from '../components/SceneBar'
-import { needsSummary } from '../utils/scenes'
+import SceneEndModal from '../components/SceneEndModal'
+import { forgottenOpenScenes, isOpenScene, lastStoryScene } from '../utils/scenes'
 import GraphPanel from '../components/graph/GraphPanel'
 import GraphHistoryModal from '../components/graph/GraphHistoryModal'
 import GraphMapModal from '../components/graph/GraphMapModal'
@@ -154,6 +155,8 @@ export default function StoryEditor() {
   const [showImagePrompt, setShowImagePrompt] = useState(false)
   const [imagePromptRequest, setImagePromptRequest] = useState('')
   const [sceneModal, setSceneModal] = useState<SceneModalState | null>(null)
+  /** Ukončení scény (🏁, nebo před založením nové scény – pak `beforeCreate`) */
+  const [sceneEnd, setSceneEnd] = useState<{ sceneId: string; beforeCreate: boolean } | null>(null)
   const [graphDialog, setGraphDialog] = useState<GraphDialogTab | null>(null)
   const [locations, setLocations] = useState<StoryLocation[]>([])
   /** Detail entity grafu (prohlížeč grafu) */
@@ -1014,14 +1017,20 @@ export default function StoryEditor() {
     }
   }
 
-  const handleCreateScene = () => setSceneModal({ mode: 'create' })
+  /** Nová scéna: je‑li ta právě hraná (poslední) ještě otevřená, napřed nabídne její ukončení */
+  const handleCreateScene = () => {
+    const playing = lastStoryScene(scenes)
+    if (playing && isOpenScene(playing)) setSceneEnd({ sceneId: playing.id, beforeCreate: true })
+    else setSceneModal({ mode: 'create' })
+  }
+  const endingScene = sceneEnd ? scenes.find(s => s.id === sceneEnd.sceneId) ?? null : null
 
-  /** Projde scény, které potřebují shrnutí (zastaralé, nebo s replikami a bez shrnutí), nechá je shrnout AI a výsledek rovnou uloží */
+  /** Hromadné ukončení: starším neukončeným scénám (kromě právě hrané) nechá AI napsat shrnutí a rovnou ho uloží */
   const fillMissingSummaries = async () => {
     if (bulkSummary) return
-    const missing = scenes.filter(needsSummary)
+    const missing = forgottenOpenScenes(scenes)
     if (missing.length === 0) return
-    if (!window.confirm(`Doplnit pomocí AI shrnutí ${missing.length === 1 ? '1 scéně' : `${missing.length} scénám`} (bez shrnutí nebo se zastaralým)? Scény se zpracují postupně.`)) return
+    if (!window.confirm(`Ukončit ${missing.length === 1 ? '1 starší scénu' : `${missing.length} starších scén`}? AI jim napíše shrnutí a rovnou ho uloží (bez kontroly), scény se zpracují postupně.`)) return
     setSummaryError(null)
     let filled = 0
     let skipped = 0
@@ -1335,6 +1344,7 @@ export default function StoryEditor() {
         onSelect={handleSelectScene}
         onCreate={handleCreateScene}
         onEdit={(id) => setSceneModal({ mode: 'edit', id })}
+        onEnd={(id) => setSceneEnd({ sceneId: id, beforeCreate: false })}
         onShowSummaries={() => setShowSceneSummaries(true)}
         onFillSummaries={fillMissingSummaries}
         summaryProgress={bulkSummary}
@@ -1738,6 +1748,21 @@ export default function StoryEditor() {
           initialRequest={imagePromptRequest}
           onRequestChange={setImagePromptRequest}
           onClose={() => setShowImagePrompt(false)}
+        />
+      )}
+      {sceneEnd && endingScene && (
+        <SceneEndModal
+          key={endingScene.id}
+          game={gameName}
+          scene={endingScene}
+          beforeCreate={sceneEnd.beforeCreate}
+          onEnded={saved => {
+            setScenes(prev => prev.map(s => (s.id === saved.id ? saved : s)))
+            setSceneEnd(null)
+            if (sceneEnd.beforeCreate) setSceneModal({ mode: 'create' })
+          }}
+          onSkip={() => { setSceneEnd(null); setSceneModal({ mode: 'create' }) }}
+          onClose={() => setSceneEnd(null)}
         />
       )}
       {/* Vytvoření / úprava scény; bez scén je dialog povinný */}

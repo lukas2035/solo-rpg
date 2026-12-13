@@ -255,25 +255,15 @@ describe('generování úvodu', () => {
     expect((await runOf(body.runId)).trace!.messages[1].content).toContain('## Dosavadní text scény (konec)')
   })
 
-  it('na přání naváže na předchozí scénu (shrnutí a konec textu), jen pro tento běh', async () => {
+  it('předchozí scénu sám neposílá – na děj navazuje přes kontext (zrušená volba `previous` se ignoruje)', async () => {
     mockAi(OPENING)
     await storage.saveSceneEntries(G, play.id, [{ id: 'e1', characterName: null, narratorName: 'Vypravěč', text: 'Hrobník zmizel v kryptě.', timestamp: 1 }])
     await storage.updateScene(G, play.id, { title: play.title, summary: 'Hrdinové našli kryptu, hrobník utekl.' })
 
-    const linked = await generate(prose, { previous: true })
-    const user = (await runOf(linked.body.runId)).trace!.messages[1].content
-    expect(user).toContain('## Předchozí scéna: Noc na hřbitově')
-    expect(user).toContain('Hrdinové našli kryptu, hrobník utekl.')
-    expect(user).toContain('Hrobník zmizel v kryptě.')
-    expect(user).toContain('Děj navazuje na předchozí scénu')
-    expect((await sceneOf(prose)).aiPrompt).not.toContain('krypt')
-
-    const plain = await generate(prose)
-    expect((await runOf(plain.body.runId)).trace!.messages[1].content).not.toContain('## Předchozí scéna')
-
-    // První scéna předchozí nemá – volba nic nepřidá
-    const first = await generate(play, { previous: true, secret: 'off' })
-    expect((await runOf(first.body.runId)).trace!.messages[1].content).not.toContain('## Předchozí scéna')
+    const { body } = await generate(prose, { previous: true })
+    const user = (await runOf(body.runId)).trace!.messages[1].content
+    expect(user).not.toContain('## Předchozí scéna')
+    expect(user).not.toContain('Hrobník zmizel v kryptě.')
   })
 })
 

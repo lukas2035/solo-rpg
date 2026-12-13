@@ -4,7 +4,7 @@ import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 import type { GraphEntity, SceneMeta } from '@solo-rpg/shared'
 import { inputClass } from '../utils/forms'
-import { needsSummary, sceneBadges } from '../utils/scenes'
+import { isOpenScene, lastStoryScene, sceneBadges } from '../utils/scenes'
 
 interface SceneSummariesModalProps {
   scenes: SceneMeta[]
@@ -150,6 +150,7 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
   }
 
   const withSummary = allSorted.filter(s => s.summary.trim()).length
+  const playingId = lastStoryScene(scenes)?.id ?? null
   const storylineById = new Map(storylines.map(s => [s.id, s]))
   const unassignedCount = allSorted.filter(s => !s.storylineId).length
   const checkedIds = checked.filter(id => scenes.some(s => s.id === id))
@@ -211,7 +212,7 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
             {sorted.length === 0 && <option value="">— žádná scéna —</option>}
             {sorted.map(scene => (
               <option key={scene.id} value={scene.id}>
-                {sceneLabel(scene)}{scene.summary.trim() ? '' : ' (bez shrnutí)'}{sceneBadges(scene)}
+                {sceneLabel(scene)}{scene.summary.trim() ? '' : ' (bez shrnutí)'}{sceneBadges(scene, playingId)}
               </option>
             ))}
           </select>
@@ -304,7 +305,7 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
                 <p className="pt-3 opacity-50 italic">
                   {scene.offStory
                     ? 'Scéna je mimo příběh – shrnutí nepotřebuje.'
-                    : needsSummary(scene) ? 'Scéna zatím nemá shrnutí – doplň ho v úpravě scény nebo tlačítkem „Doplnit shrnutí“.' : 'Scéna je prázdná – zatím není co shrnout.'}
+                    : isOpenScene(scene) ? 'Scéna ještě není ukončená – ukončí ji 🏁 v pásu scény (AI napíše shrnutí), nebo shrnutí doplň v úpravě scény.' : 'Scéna je prázdná – zatím není co shrnout.'}
                 </p>
               )}
             </section>

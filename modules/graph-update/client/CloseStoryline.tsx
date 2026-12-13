@@ -24,7 +24,7 @@ export function CloseStorylineSection({ kind, entityId }: SlotProps['entity.form
     if (openChildren.length) {
       lines.push(`Pozor: linka má ${openChildren.length} rozehraných dílčích linek (${openChildren.map(c => `„${c.name}“`).join(', ')}). Ty zůstanou otevřené a jejich scény do shrnutí nepůjdou – AI dostane jen jejich současný stav. Až je uzavřeš, doplní se shrnutí této linky.`)
     }
-    if (withoutSummary) lines.push(`Pozor: ${withoutSummary} ze scén linky nemá shrnutí – AI o nich bude vědět jen název. Shrnutí doplníš tlačítkem „Doplnit shrnutí“.`)
+    if (withoutSummary) lines.push(`Pozor: ${withoutSummary} ze scén linky nemá shrnutí – AI o nich bude vědět jen název. Doplníš ho ukončením scény (🏁 v pásu scény).`)
     lines.push('Celý krok jde vrátit v historii grafu. Pokračovat?')
     if (!window.confirm(lines.join('\n\n'))) return
     setBusy(true)

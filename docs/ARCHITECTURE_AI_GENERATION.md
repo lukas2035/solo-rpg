@@ -815,7 +815,7 @@ grafu entit a do kontextu nejdou. Modul nikdy v kódu nebyl. Původní výhled (
 
 Vezme scény, které mají s aktuální scénou společný aspoň jeden připnutý poznámkový list (`SceneMeta.notes`) a jsou
 před ní; pošle jejich **shrnutí** (`summary`), od nejnovější, dokud se vejdou do rozpočtu, v promptu chronologicky.
-Scény bez shrnutí nebo se zastaralým shrnutím hlásí ve `warnings` (hráč je doplní stávajícím „Doplnit shrnutí“).
+Scény bez shrnutí nebo se zastaralým shrnutím hlásí ve `warnings` (hráč je doplní ukončením scény 🏁).
 Komprese při stovkách scén (výtah z výtahů) je věc tohoto nebo dalšího builderu – kontrakt ji neomezuje.
 
 ### 9.5 Další výhled

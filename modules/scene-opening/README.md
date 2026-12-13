@@ -14,10 +14,10 @@ i v próze.
   řádku `**Styl scény (🔞):**` do konce). Zda je zaškrtnuté, se pozná ze zadání. Generování se stylem označí
   scénu 🔞, takže běh použije AI pro 🔞. Prázdné zadání scény 🔞 má styl předvyplněný.
 - **Délka** – krátký / střední / delší úvod.
-- **Navázat na předchozí scénu „…“** – jen když scéna má předchozí (podle pořadí; scény 🚫 mimo příběh se přeskočí). AI dostane shrnutí předchozí
-  scény (`SceneMeta.summary`) a krátký konec jejího textu, jen pro tento běh – do zadání scény se nic neuloží. Chybí‑li
-  shrnutí nebo je zastaralé, dialog na to upozorní. Výjimka z hranice kontextu (materiál mimo aktuální scénu jinak
-  přináší sestavovač kontextu) – volba se týká jen tohoto generátoru a hráč ji zapíná sám (rozhodl Lukáš).
+- **Upozornění na neukončenou předchozí scénu** – je‑li předchozí scéna (podle pořadí, bez scén 🚫 mimo příběh)
+  neukončená (nemá aktuální shrnutí), dialog na to upozorní: kontext ani graf z ní ještě shrnutí nemají. Generovat jde
+  dál. Předchozí scénu modul sám neposílá – na děj navazuje přes sestavovač kontextu (dřívější volba „Navázat na
+  předchozí scénu“ je zrušená, rozhodl Lukáš 13. 12. 2026).
 - **Tajné pozadí scény** – jen v hrané scéně: *Ne* / *Nech na AI* (výchozí) / *Vždy*. Při „Nech na AI“ AI sama
   rozhodne, jestli scéně skryté dno prospěje (skryté motivy, hrozba, záhada). U klidné nebo přechodové scény ho
   vynechá a dialog ukáže její krátké zdůvodnění.
@@ -31,7 +31,7 @@ i v próze.
 - **Vložit do scény** – hraná scéna: záznam vypravěče; próza: text na konec dokumentu. Teprve teď se tajné pozadí
   zapíše do skryté paměti scény 🔒. Zahozený nebo znovu vygenerovaný text nic nezanechá.
 
-Volby dialogu (délka, předchozí scéna, tajné pozadí, Midjourney) si modul pamatuje v nastavení kampaně.
+Volby dialogu (délka, tajné pozadí, Midjourney) si modul pamatuje v nastavení kampaně.
 
 ## Data
 - **Nastavení modulu v kampani** (`OpeningSettings`): poslední volby dialogu a text stylu pro 🔞 scény
@@ -52,14 +52,14 @@ Systémové prompty jsou v `server/prompts/` a čtou se při každém běhu (úp
   nevytvoří, napíše za oddělovač `ŽÁDNÉ – důvod`;
 - `image-prompt.md` – prompt pro Midjourney (upravená kopie promptu jádra).
 
-Zpráva pro AI obsahuje zadání kampaně, zadání scény, kontext (builder), skrytou paměť, předchozí scénu (je‑li volba zapnutá; shrnutí a konec textu), scénu (místo se stavem,
+Zpráva pro AI obsahuje zadání kampaně, zadání scény, kontext (builder), skrytou paměť, scénu (místo se stavem,
 popis, postavy – v hrané scéně rozdělené na hráčovy a ostatní) a konec dosavadního textu scény, má‑li
 scéna už nějaký text. Prompt obrázku dostane jen zadání, název a místo scény a hotový text úvodu – bez kontextu
 a bez skryté paměti.
 
 ## Rozšiřující body
 Server (`server/`), routy pod `/api/games/:game/modules/scene-opening`:
-- `POST /scenes/:scene/generate` – `{ brief, length, secret: 'off' | 'auto' | 'always', secretHints, previous }` →
+- `POST /scenes/:scene/generate` – `{ brief, length, secret: 'off' | 'auto' | 'always', secretHints }` →
   `{ runId, text, hasSecret, noSecretReason, sceneUpdated }`; tajné pozadí nikdy nevrací;
 - `POST /scenes/:scene/image-prompt` – `{ parentRunId, text }` → `{ runId, prompt }`;
 - `POST /scenes/:scene/accept` – `{ runId }` → `{ memoryItemId }`; zapíše tajné pozadí do skryté paměti,

@@ -43,13 +43,11 @@ export const OpeningSettingsSchema = z.object({
   /** Dřív zaškrtávátko: uložené `true` (výchozí) se čte jako „nech na AI“, `false` jako „ne“ */
   secret: z.preprocess(v => (v === true ? 'auto' : v === false ? 'off' : v), SecretModeSchema).default('auto'),
   imagePrompt: z.boolean().default(false),
-  /** Navázat na předchozí scénu (její shrnutí a konec textu) */
-  previous: z.boolean().default(true),
   adultStyle: z.string().max(4000).default(DEFAULT_ADULT_STYLE),
 })
 export type OpeningSettings = z.infer<typeof OpeningSettingsSchema>
 
-export const DEFAULT_SETTINGS: OpeningSettings = { length: 'medium', secret: 'auto', imagePrompt: false, previous: true, adultStyle: DEFAULT_ADULT_STYLE }
+export const DEFAULT_SETTINGS: OpeningSettings = { length: 'medium', secret: 'auto', imagePrompt: false, adultStyle: DEFAULT_ADULT_STYLE }
 
 /** Maximální délka zadání scény – stejná jako `SceneInputSchema.aiPrompt` v jádru */
 export const BRIEF_MAX_LENGTH = 5000
@@ -75,8 +73,6 @@ export const GenerateRequestSchema = z.object({
   secret: SecretModeSchema,
   /** Hráčovy nápady pro tajné pozadí (možnosti, ze kterých AI vybere) – jen pro tento běh, do scény se neukládají */
   secretHints: z.string().max(SECRET_HINTS_MAX_LENGTH).default(''),
-  /** Poslat AI shrnutí a konec textu předchozí scény (podle pořadí); jen pro tento běh, do scény se nic neukládá */
-  previous: z.boolean().default(false),
 })
 export type GenerateRequest = z.infer<typeof GenerateRequestSchema>
 
@@ -135,6 +131,10 @@ export function previousScene<T extends { id: string; order: number; offStory?: 
   for (const s of scenes) if (!s.offStory && s.order < current.order && (!best || s.order > best.order)) best = s
   return best
 }
+
+/** Scéna není ukončená (stejné pravidlo jako v jádru): má text a nemá aktuální shrnutí */
+export const isOpenScene = (s: { offStory?: boolean; summary: string; summaryStale: boolean; entryCount: number }): boolean =>
+  !s.offStory && (s.summaryStale || (s.entryCount > 0 && !s.summary.trim()))
 
 /** Zadání obsahuje blok stylu pro 🔞 scény (= zaškrtávátko je zaškrtnuté) */
 export const hasAdultStyle = (brief: string): boolean => brief.includes(ADULT_STYLE_MARKER)
