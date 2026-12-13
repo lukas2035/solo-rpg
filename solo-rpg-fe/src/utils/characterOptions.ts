@@ -10,6 +10,8 @@ export interface CharacterOption {
   image: string | null
   /** Čas (ms) posledního přidání do scény; null = nikdy */
   sceneAddedAt: number | null
+  /** Postava hráče – po přidání do scény ji AI nehraje (ostatní postavy hraje AI, dokud to hráč nevypne) */
+  player: boolean
 }
 
 /** Postavy od naposledy přidané do scény; nikdy nepřidané na konci v původním pořadí */

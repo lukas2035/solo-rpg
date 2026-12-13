@@ -369,7 +369,7 @@ export default function StoryEditor() {
     [storyEntries, toDisplay, gameName, assetVersion, narratorPortrait]
   )
   const toCharacterOption = useCallback(
-    (c: Character): CharacterOption => ({ name: c.name, firstName: c.firstName, lastName: c.lastName, nickname: c.nickname, image: assetUrl(gameName, c.image, assetVersion), sceneAddedAt: c.sceneAddedAt ?? null }),
+    (c: Character): CharacterOption => ({ name: c.name, firstName: c.firstName, lastName: c.lastName, nickname: c.nickname, image: assetUrl(gameName, c.image, assetVersion), sceneAddedAt: c.sceneAddedAt ?? null, player: c.player === true }),
     [gameName, assetVersion]
   )
   const sceneCharacterOptions = useMemo(
@@ -559,15 +559,14 @@ export default function StoryEditor() {
     setCharacters(prev => prev.map(c => (names.includes(c.name) ? { ...c, sceneAddedAt: now } : c)))
   }
 
-  /** Potvrzení výběru postav z dialogu u pásu postav: nastaví postavy aktuální scény */
+  /**
+   * Potvrzení výběru postav z dialogu u pásu postav: nastaví postavy aktuální scény. Bez seznamu 🤖 – server odebraným
+   * postavám 🤖 zruší a nově přidané (kromě postav hráče) dá AI.
+   */
   const handleCharacterPickerConfirm = async (names: string[]) => {
     const scene = currentScene
     if (!scene) return
-    const saved = await api.updateScene(gameName, scene.id, {
-      title: scene.title,
-      characters: names,
-      aiCharacters: scene.aiCharacters.filter(n => names.includes(n)),
-    })
+    const saved = await api.updateScene(gameName, scene.id, { title: scene.title, characters: names })
     setScenes(prev => prev.map(s => (s.id === saved.id ? saved : s)))
     markAddedToScene(saved.characters.filter(n => !scene.characters.includes(n)))
   }

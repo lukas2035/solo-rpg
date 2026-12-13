@@ -140,6 +140,29 @@ describe('postavy a scény', () => {
     await expect(storage.updateScene(G, 'scn_nope', { title: 'x' })).rejects.toBeInstanceOf(NotFoundError)
   })
 
+  it('nově přidanou postavu, která není postavou hráče, hraje AI; výslovný seznam 🤖 má přednost', async () => {
+    await storage.createCharacter(G, { firstName: 'Hráčka', lastName: 'Jedna', nickname: 'Hráčka', player: true })
+    await storage.createCharacter(G, { firstName: 'Strážný', lastName: 'Karel', nickname: 'Karel' })
+    await storage.createCharacter(G, { firstName: 'Kněz', lastName: 'Ondřej', nickname: 'Ondřej' })
+
+    // Nová scéna s postavami bez seznamu 🤖: AI hraje všechny kromě postavy hráče
+    const a = await storage.createScene(G, { title: 'Auto', characters: ['Hráčka Jedna', 'Strážný Karel'] })
+    expect(a.aiCharacters).toEqual(['Strážný Karel'])
+
+    // Ruční vypnutí 🤖 zůstane; přidaná postava 🤖 dostane, postava hráče ne
+    await storage.updateScene(G, a.id, { title: 'Auto', aiCharacters: [] })
+    const added = await storage.updateScene(G, a.id, { title: 'Auto', characters: ['Hráčka Jedna', 'Strážný Karel', 'Kněz Ondřej'] })
+    expect(added.aiCharacters).toEqual(['Kněz Ondřej'])
+
+    // Navazující scéna převezme volby 🤖 souseda; postava, která v sousední scéně nebyla, dostane 🤖
+    const next = await storage.createScene(G, { title: 'Další', characters: ['Hráčka Jedna', 'Strážný Karel', 'Kněz Ondřej', 'Aria Nox'] })
+    expect([...next.aiCharacters].sort()).toEqual(['Aria Nox', 'Kněz Ondřej'])
+
+    // Výslovný seznam (dialog scény) platí, jak je
+    const explicit = await storage.updateScene(G, next.id, { title: 'Další', characters: ['Strážný Karel', 'Kněz Ondřej'], aiCharacters: ['Strážný Karel'] })
+    expect(explicit.aiCharacters).toEqual(['Strážný Karel'])
+  })
+
   it('repliky: uloží a vrátí v pořadí; jméno smazané postavy zůstane ze snímku', async () => {
     const tmpChar = await storage.createCharacter(G, { firstName: 'Tmp', lastName: '', nickname: 'Tmp' })
     const [scene] = await storage.listScenes(G)

@@ -587,7 +587,7 @@ export const SceneMetaSchema = z.object({
   location: z.string().nullable(),
   /** Id dějové linky, do které scéna patří; null = žádná */
   storylineId: z.string().nullable(),
-  /** Celá jména postav scény hraných AI (frontmatter `aiCharacters` jako wikilinky) – AI píše jejich repliky; repliky ostatních píše hráč. Postavu hráče určuje `Character.player`, ne tento seznam. */
+  /** Celá jména postav scény hraných AI (frontmatter `aiCharacters` jako wikilinky) – AI píše jejich repliky; repliky ostatních píše hráč. Postavu hráče určuje `Character.player`, ne tento seznam. Nově přidanou postavu, která není postavou hráče, server zařadí sem sám (lze vypnout). */
   aiCharacters: z.array(z.string()),
   /** Volitelný doplňující/shrnující popis situace jen pro AI (frontmatter `aiPrompt`) – generátory modulů ho vkládají za popis scény */
   aiPrompt: z.string(),

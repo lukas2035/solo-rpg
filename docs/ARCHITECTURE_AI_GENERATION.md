@@ -276,6 +276,10 @@ Aby se formátování neopisovalo:
 - **Kdo koho hraje** (`SceneMeta.characters`, `aiCharacters`; vypravěč je v kampani jediný – jméno
   `campaignNarratorName(setup.narratorName)`) a **pravidla hry** (`GameSettings.rules`)
   zůstávají daty jádra – jsou to fakta o scéně a kampani, ne nastavení jedné AI. Generátor je čte z `material`.
+  **Výchozí 🤖** (rozhodl Lukáš 13. 12. 2026): postava nově přidaná do scény, která není postavou hráče
+  (`Character.player`), dostane 🤖 – AI ji hraje, dokud to hráč ve scéně nevypne. Server to dělá při uložení scény
+  bez výslovného `aiCharacters` (výběr postav v pásu, přidání do scény, nová scéna – převzaté postavy si nesou volbu
+  sousední scény); dialog scény posílá seznam výslovně a 🤖 u nově vybrané postavy zaškrtne sám.
   Zda pravidla do promptu poslat, je přepínač generátoru (nastavení modulu), ne věc builderu: pravidla musí jít
   poslat i bez builderu a builder je vyměnitelný.
 - `proseDocToMarkdown` je v `@solo-rpg/shared` – próza se do promptu převádí jím.

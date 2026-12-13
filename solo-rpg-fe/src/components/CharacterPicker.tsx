@@ -57,7 +57,16 @@ export default function CharacterPicker({ game, label, allCharacters, selected, 
   const selectedCount = selected.filter(exists).length
   const hiddenCount = allCharacters.length - shown.length
 
-  const toggle = (name: string) => onChange(selected.includes(name) ? selected.filter(n => n !== name) : [...selected, name])
+  /** Nově vybrané postavy, které nejsou postavou hráče, rovnou hraje AI (🤖 jde vypnout ručně) */
+  const change = (next: string[], extra: readonly CharacterOption[] = []) => {
+    onChange(next)
+    if (!aiSelected || !onAiChange) return
+    const options = [...allCharacters, ...extra]
+    // Postava právě založená v dialogu výběru ještě nemusí být v `allCharacters` – bez příznaku hráče ji hraje AI
+    const added = next.filter(name => !selected.includes(name) && !aiSelected.includes(name) && !options.some(c => c.name === name && c.player))
+    if (added.length) onAiChange([...aiSelected, ...added])
+  }
+  const toggle = (name: string) => change(selected.includes(name) ? selected.filter(n => n !== name) : [...selected, name])
   const toggleAi = (name: string) => {
     if (!aiSelected || !onAiChange) return
     onAiChange(aiSelected.includes(name) ? aiSelected.filter(n => n !== name) : [...aiSelected, name])
@@ -66,7 +75,7 @@ export default function CharacterPicker({ game, label, allCharacters, selected, 
   const handleCreate = async (values: CharacterFormValues) => {
     if (!onCreateCharacter) return
     const created = await onCreateCharacter(values)
-    if (!selected.includes(created.name)) onChange([...selected, created.name])
+    if (!selected.includes(created.name)) change([...selected, created.name], [created])
   }
 
   const buttonClass = 'px-2 py-1 rounded-md border border-dashed border-[var(--accent)]/70 text-xs text-[var(--accent)] hover:border-solid hover:bg-black/40 transition-all whitespace-nowrap'
@@ -145,7 +154,7 @@ export default function CharacterPicker({ game, label, allCharacters, selected, 
           allCharacters={allCharacters}
           selected={selected}
           priorityNames={priorityNames}
-          onConfirm={onChange}
+          onConfirm={names => change(names)}
           onCreateCharacter={onCreateCharacter}
           onClose={() => setDialogOpen(false)}
         />

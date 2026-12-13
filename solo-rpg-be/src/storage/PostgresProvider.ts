@@ -1042,6 +1042,14 @@ export class PostgresProvider implements StorageProvider {
     }
   }
 
+  /**
+   * Postavy nově přidané do scény, které nejsou postavou hráče – AI je hraje, dokud to hráč ve scéně nevypne
+   * (rozhodl Lukáš 13. 12. 2026). Platí jen bez výslovného seznamu `aiCharacters` (dialog scény si výchozí stav řeší sám).
+   */
+  private aiByDefault(snap: Snapshot, addedIds: readonly string[]): string[] {
+    return addedIds.filter(id => snap.require('character', id).fields.player !== true)
+  }
+
   async createScene(name: string, input: SceneInput): Promise<SceneMeta> {
     return this.mutate(name, async (tx, snap, paths) => {
       const scenes = snap.list('scene')
@@ -1057,8 +1065,12 @@ export class PostgresProvider implements StorageProvider {
       const mode = input.mode ?? 'play'
       const proseBackground = input.proseBackground ?? neighbor?.fields.proseBackground ?? DEFAULT_PROSE_BACKGROUND
       const proseFont = input.proseFont ?? neighbor?.fields.proseFont ?? PROSE_FONT_LIGHT
-      const aiCandidates = input.aiCharacters ? snap.resolveMany('character', input.aiCharacters) : neighbor ? snap.many(neighbor, 'aiCharacters').map(c => c.row.id) : []
-      const aiCharacterIds = aiCandidates.filter(id => characterIds.includes(id))
+      // Převzaté postavy si nesou volbu 🤖 ze sousední scény; postavy, které v ní nebyly, hraje AI, nejsou‑li hráčovy
+      const neighborIds = new Set(neighbor ? snap.many(neighbor, 'characters').map(c => c.row.id) : [])
+      const aiCandidates = input.aiCharacters
+        ? snap.resolveMany('character', input.aiCharacters)
+        : [...(neighbor ? snap.many(neighbor, 'aiCharacters').map(c => c.row.id) : []), ...this.aiByDefault(snap, characterIds.filter(id => !neighborIds.has(id)))]
+      const aiCharacterIds = [...new Set(aiCandidates)].filter(id => characterIds.includes(id))
 
       const id = await this.insertEntity(tx, snap.game.id, 'scene', {
         name: title,
@@ -1101,9 +1113,12 @@ export class PostgresProvider implements StorageProvider {
       snap.assertNameFree('scene', title, sceneId)
 
       const characterIds = input.characters ? snap.resolveMany('character', input.characters) : snap.many(current, 'characters').map(c => c.row.id)
-      const aiCandidates = input.aiCharacters ? snap.resolveMany('character', input.aiCharacters) : snap.many(current, 'aiCharacters').map(c => c.row.id)
+      const previousIds = new Set(snap.many(current, 'characters').map(c => c.row.id))
+      const aiCandidates = input.aiCharacters
+        ? snap.resolveMany('character', input.aiCharacters)
+        : [...snap.many(current, 'aiCharacters').map(c => c.row.id), ...this.aiByDefault(snap, characterIds.filter(id => !previousIds.has(id)))]
       // AI může hrát jen postavy, které ve scéně jsou
-      const aiCharacterIds = aiCandidates.filter(id => characterIds.includes(id))
+      const aiCharacterIds = [...new Set(aiCandidates)].filter(id => characterIds.includes(id))
 
       const description = input.description ?? current.fields.description
       const summary = input.summary ?? current.fields.summary
@@ -1129,7 +1144,6 @@ export class PostgresProvider implements StorageProvider {
         image: this.imageColumns(input.image, paths, current.row),
       })
       await this.setLinks(tx, snap.game.id, sceneId, 'characters', characterIds)
-      const previousIds = new Set(snap.many(current, 'characters').map(c => c.row.id))
       await this.markAddedToScene(tx, snap, characterIds.filter(id => !previousIds.has(id)))
       await this.setLinks(tx, snap.game.id, sceneId, 'aiCharacters', aiCharacterIds)
       // Změna místa a dějové linky scény je změna grafu – jde do historie jako úprava hráče
