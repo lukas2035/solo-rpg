@@ -24,14 +24,16 @@ interface SceneBarProps {
   storylines?: GraphEntity[]
   /** „Entita do scény“ – založit / připojit entitu k lince scény */
   onAddEntity?: () => void
+  /** Předvolba kampaně `trackSceneEnd`: vypnutá = bez značek ⏳/⚠️ a bez hromadného ukončení (🏁 skryje vynecháním `onEnd`) */
+  trackSceneEnd?: boolean
 }
 
 /** Tenký pás pro přepínání scén (každá scéna = samostatný .md soubor ve vaultu) */
-export default function SceneBar({ scenes, currentSceneId, onSelect, onCreate, onEdit, onEnd, onShowSummaries, onFillSummaries, summaryProgress = null, onImagePrompt, storylines = [], onAddEntity }: SceneBarProps) {
+export default function SceneBar({ scenes, currentSceneId, onSelect, onCreate, onEdit, onEnd, onShowSummaries, onFillSummaries, summaryProgress = null, onImagePrompt, storylines = [], onAddEntity, trackSceneEnd = true }: SceneBarProps) {
   const current = scenes.find(s => s.id === currentSceneId) ?? null
   const sceneStoryline = current?.storylineId ? storylines.find(s => s.id === current.storylineId) ?? null : null
   const playingId = lastStoryScene(scenes)?.id ?? null
-  const missingSummaries = forgottenOpenScenes(scenes).length
+  const missingSummaries = trackSceneEnd ? forgottenOpenScenes(scenes).length : 0
   // Předchozí / následující v pořadí rozbalovacího seznamu
   const index = current ? scenes.indexOf(current) : -1
   const previous = index > 0 ? scenes[index - 1] : null
@@ -49,7 +51,7 @@ export default function SceneBar({ scenes, currentSceneId, onSelect, onCreate, o
         {scenes.length === 0 && <option value="">— žádná scéna —</option>}
         {scenes.map(scene => (
           <option key={scene.id} value={scene.id}>
-            {String(scene.order).padStart(2, '0')} · {scene.title}{sceneBadges(scene, playingId)}
+            {String(scene.order).padStart(2, '0')} · {scene.title}{sceneBadges(scene, playingId, trackSceneEnd)}
           </option>
         ))}
       </select>

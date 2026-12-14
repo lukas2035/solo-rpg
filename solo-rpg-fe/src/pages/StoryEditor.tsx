@@ -1017,10 +1017,10 @@ export default function StoryEditor() {
     }
   }
 
-  /** Nová scéna: je‑li ta právě hraná (poslední) ještě otevřená, napřed nabídne její ukončení */
+  /** Nová scéna: je‑li ta právě hraná (poslední) ještě otevřená, napřed nabídne její ukončení (hlídá‑li to kampaň) */
   const handleCreateScene = () => {
     const playing = lastStoryScene(scenes)
-    if (playing && isOpenScene(playing)) setSceneEnd({ sceneId: playing.id, beforeCreate: true })
+    if (preferences.trackSceneEnd && playing && isOpenScene(playing)) setSceneEnd({ sceneId: playing.id, beforeCreate: true })
     else setSceneModal({ mode: 'create' })
   }
   const endingScene = sceneEnd ? scenes.find(s => s.id === sceneEnd.sceneId) ?? null : null
@@ -1344,10 +1344,11 @@ export default function StoryEditor() {
         onSelect={handleSelectScene}
         onCreate={handleCreateScene}
         onEdit={(id) => setSceneModal({ mode: 'edit', id })}
-        onEnd={(id) => setSceneEnd({ sceneId: id, beforeCreate: false })}
+        onEnd={preferences.trackSceneEnd ? (id) => setSceneEnd({ sceneId: id, beforeCreate: false }) : undefined}
         onShowSummaries={() => setShowSceneSummaries(true)}
-        onFillSummaries={fillMissingSummaries}
+        onFillSummaries={preferences.trackSceneEnd ? fillMissingSummaries : undefined}
         summaryProgress={bulkSummary}
+        trackSceneEnd={preferences.trackSceneEnd}
         onImagePrompt={() => setShowImagePrompt(true)}
         storylines={storylines}
         onAddEntity={() => setSceneEntityOpen(true)}
@@ -1736,6 +1737,7 @@ export default function StoryEditor() {
           storylines={storylines}
           onAssignStoryline={assignScenesStoryline}
           suspended={sceneModal !== null}
+          trackSceneEnd={preferences.trackSceneEnd}
           onClose={() => setShowSceneSummaries(false)}
         />
       )}

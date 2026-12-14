@@ -20,6 +20,8 @@ interface SceneSummariesModalProps {
   onAssignStoryline?: (sceneIds: string[], storylineId: string | null) => Promise<void>
   /** Nad přehledem je otevřený jiný dialog (úprava scény) – Esc patří jemu */
   suspended?: boolean
+  /** Předvolba kampaně `trackSceneEnd`: vypnutá = bez značek ⏳/⚠️ */
+  trackSceneEnd?: boolean
   onClose: () => void
 }
 
@@ -50,7 +52,7 @@ const sceneLabel = (scene: SceneMeta) => `${String(scene.order).padStart(2, '0')
  * Kvůli výkonu (markdown desítek scén) se nevykresluje vše najednou, ale jen úsek kolem zvolené scény, který se při
  * scrollování k jeho okraji rozšiřuje nahoru i dolů – viz `SCENE_SUMMARIES_CHUNK`.
  */
-export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScene, onEditScene, storylines = [], onAssignStoryline, suspended = false, onClose }: SceneSummariesModalProps) {
+export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScene, onEditScene, storylines = [], onAssignStoryline, suspended = false, trackSceneEnd = true, onClose }: SceneSummariesModalProps) {
   /** Filtr „jen scény bez linky“ */
   const [onlyUnassigned, setOnlyUnassigned] = useState(false)
   const allSorted = [...scenes].sort((a, b) => a.order - b.order)
@@ -212,7 +214,7 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
             {sorted.length === 0 && <option value="">— žádná scéna —</option>}
             {sorted.map(scene => (
               <option key={scene.id} value={scene.id}>
-                {sceneLabel(scene)}{scene.summary.trim() ? '' : ' (bez shrnutí)'}{sceneBadges(scene, playingId)}
+                {sceneLabel(scene)}{scene.summary.trim() ? '' : ' (bez shrnutí)'}{sceneBadges(scene, playingId, trackSceneEnd)}
               </option>
             ))}
           </select>
@@ -305,6 +307,7 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
                 <p className="pt-3 opacity-50 italic">
                   {scene.offStory
                     ? 'Scéna je mimo příběh – shrnutí nepotřebuje.'
+                    : !trackSceneEnd && scene.entryCount > 0 ? 'Scéna nemá shrnutí.'
                     : isOpenScene(scene) ? 'Scéna ještě není ukončená – ukončí ji 🏁 v pásu scény (AI napíše shrnutí), nebo shrnutí doplň v úpravě scény.' : 'Scéna je prázdná – zatím není co shrnout.'}
                 </p>
               )}

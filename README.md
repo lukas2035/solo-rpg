@@ -111,6 +111,9 @@ Jádro žádného AI vypravěče nemá (vestavěný vypravěč 🤖 byl odstran�
   - **🏁 Ukončit starší scény (N)** v pásu scény – hromadně všechny neukončené kromě právě hrané; shrnutí od AI se
     uloží rovnou, bez kontroly.
 
+  Kampaň hraná čistě sólo může v nastavení kampaně (🎬 Nové scény) vypnout **„Hlídat ukončení scén“**: zmizí značky
+  ⏳/⚠️, 🏁 v pásu scény, dotaz před novou scénou i hromadné ukončení – hraje se bez jakýchkoli upozornění.
+
   Uložené shrnutí spustí moduly navázané na shrnutí scény – „Aktualizace grafu“ podle něj zaktualizuje graf (je‑li
   v jejím nastavení zapnuté „Aktualizovat graf po shrnutí scény“).
 - **Shrnutí děje scény**: dialog scény (✏️) má víceřádkové markdown pole „Shrnutí děje scény“ – rychlý kontext pro tebe

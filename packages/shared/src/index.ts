@@ -269,6 +269,11 @@ export const CampaignPreferencesSchema = z.object({
   interactiveAutoProseImage: z.boolean().default(true),
   /** Interaktivní pohled, próza: obrázky v textu jako malé ikonky (neruší při čtení; velký obrázek je vlevo) */
   interactiveProseImageIcons: z.boolean().default(false),
+  /**
+   * Hlídat ukončení scén: značky ⏳/⚠️ u scén bez aktuálního shrnutí, 🏁 v pásu scény, dotaz na ukončení před novou
+   * scénou a hromadné ukončení starších scén. Vypnuto = nic z toho (kampaň hraná čistě sólo, bez shrnutí)
+   */
+  trackSceneEnd: z.boolean().default(true),
   /** Výchozí hodnota příznaku 🔞 (`SceneMeta.adult`) pro nové scény */
   newSceneAdult: z.boolean().default(false),
   /** Druh ruční korekce celé scény (🩹) – určuje prompt korektora */

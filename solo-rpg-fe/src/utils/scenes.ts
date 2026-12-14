@@ -21,7 +21,8 @@ export const forgottenOpenScenes = (scenes: readonly SceneMeta[]): SceneMeta[] =
 
 /**
  * Značky za názvem scény v seznamech: 🚫 = mimo příběh, 🔞 = obsah pro dospělé; otevřená scéna: ⏳ = právě hraná
- * (poslední), ⚠️ = starší neukončená. `playingId` = id poslední scény příběhu (`lastStoryScene`).
+ * (poslední), ⚠️ = starší neukončená. `playingId` = id poslední scény příběhu (`lastStoryScene`); `trackEnd` = předvolba
+ * kampaně `trackSceneEnd` (vypnutá = bez značek otevřené scény).
  */
-export const sceneBadges = (s: SceneMeta, playingId: string | null): string =>
-  `${s.offStory ? ' 🚫' : ''}${s.adult ? ' 🔞' : ''}${isOpenScene(s) ? (s.id === playingId ? ' ⏳' : ' ⚠️') : ''}`
+export const sceneBadges = (s: SceneMeta, playingId: string | null, trackEnd = true): string =>
+  `${s.offStory ? ' 🚫' : ''}${s.adult ? ' 🔞' : ''}${trackEnd && isOpenScene(s) ? (s.id === playingId ? ' ⏳' : ' ⚠️') : ''}`

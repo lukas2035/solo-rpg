@@ -261,6 +261,12 @@ export default function CampaignSettingsModal({ gameName, onRename, narratorImag
             label="🔞 Obsah pro dospělé – výchozí hodnota"
             hint="Předvyplní příznak 🔞 v dialogu nové scény (shrnutí takové scény dělá AI pro obsah pro dospělé)."
           />
+          <Toggle
+            checked={preferences.trackSceneEnd}
+            onChange={v => setPreference('trackSceneEnd', v)}
+            label="🏁 Hlídat ukončení scén"
+            hint="Scény bez shrnutí označí ⏳/⚠️, v pásu scény nabídne 🏁 a před novou scénou se zeptá na ukončení. Vypnuto = hraní bez jakýchkoli upozornění, shrnutí scén se nepíšou."
+          />
         </section>
 
         <section className={sectionClass}>
