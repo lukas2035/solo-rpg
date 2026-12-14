@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { sessionDraftElapsedMs, sessionDraftRunningSince, type SessionDraft, type SessionDraftEvent } from '@solo-rpg/shared'
+import { SESSION_DESCRIPTION_MAX, sessionDraftElapsedMs, sessionDraftRunningSince, type SessionDraft, type SessionDraftEvent } from '@solo-rpg/shared'
 import * as api from '../utils/api'
 
 /**
@@ -60,7 +60,7 @@ function readLegacy(game: string): SessionDraft | null {
     }
     if (runningSince !== null) events.push({ type: 'start', at: Math.max(runningSince, events.at(-1)?.at ?? 0) })
     const fun = typeof old.fun === 'number' && old.fun >= 0 && old.fun <= 10 && Number.isInteger(old.fun * 2) ? old.fun : EMPTY.fun
-    const draft: SessionDraft = { events, fun, description: typeof old.description === 'string' ? old.description.slice(0, 10000) : '', adult: false, scenes: [] }
+    const draft: SessionDraft = { events, fun, description: typeof old.description === 'string' ? old.description.slice(0, SESSION_DESCRIPTION_MAX) : '', adult: false, scenes: [] }
     return isEmpty(draft) ? null : draft
   } catch {
     return null

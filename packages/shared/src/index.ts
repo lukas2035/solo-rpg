@@ -882,6 +882,9 @@ export const FunRatingSchema = z
   .max(10)
   .refine(v => Number.isInteger(v * 2), { message: 'Zábavnost musí být v krocích po 0,5.' })
 
+/** Nejvyšší délka popisu herního sezení (znaky) */
+export const SESSION_DESCRIPTION_MAX = 30_000
+
 export const GameSessionSchema = z.object({
   id: z.string().min(1),
   /** Začátek sezení (ms) – datum, kdy bylo odehráno */
@@ -908,7 +911,7 @@ export const GameSessionInputSchema = z.object({
   /** Vynechání (undefined) vlastní dobu zruší */
   customDurationSeconds: z.number().int().min(0).optional(),
   fun: FunRatingSchema,
-  description: z.string().max(10000).optional(),
+  description: z.string().max(SESSION_DESCRIPTION_MAX).optional(),
   /** Vynechání při vytvoření = false, při úpravě = beze změny */
   adult: z.boolean().optional(),
   /** Názvy připojených scén; neexistující se vypustí. Vynechání při vytvoření = žádné, při úpravě = beze změny */
@@ -942,7 +945,7 @@ export const SessionDraftSchema = z.object({
       { message: 'Historie stopek musí střídat start a pauzu a jít v čase vzestupně.' },
     ),
   fun: FunRatingSchema,
-  description: z.string().max(10000),
+  description: z.string().max(SESSION_DESCRIPTION_MAX),
   /** Rozepsané označení „obsah pro dospělé“ (starší uložené stavy ho nemají) */
   adult: z.boolean().default(false),
   /** Názvy scén připojených k rozepsanému sezení (starší uložené stavy je nemají) */

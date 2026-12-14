@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { sessionDurationSeconds, type GameSession, type SceneMeta } from '@solo-rpg/shared'
+import { SESSION_DESCRIPTION_MAX, sessionDurationSeconds, type GameSession, type SceneMeta } from '@solo-rpg/shared'
 import { inputClass } from '../utils/forms'
 import * as api from '../utils/api'
 import type { useSessionTimer } from '../hooks/useSessionTimer'
@@ -343,7 +343,7 @@ export default function SessionModal({ game, timer, scenes, currentSceneId, onCl
               value={state.description}
               onChange={(e) => timer.setDescription(e.target.value)}
               disabled={!loaded}
-              maxLength={10000}
+              maxLength={SESSION_DESCRIPTION_MAX}
               rows={4}
               className={`${inputClass} resize-y text-sm`}
               placeholder="Např. skvělá scéna v klubu, ale vypravěč moc opakoval popisy…"
