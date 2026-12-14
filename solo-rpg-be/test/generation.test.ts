@@ -7,6 +7,7 @@ import { defaultGameAiConfig, type GameAiConfig, type GenerationRun, type SceneM
 import type { ModuleManifest } from '@solo-rpg/module-sdk'
 import { defineServerModule, type ContextRequest, type GenerationMaterial, type GenerationRequest, type ModuleServerContext, type ServerModule } from '@solo-rpg/module-sdk/server'
 import { loadConfig, type Config } from '../src/config.js'
+import { runProseAi } from '../src/ai/proseAi.js'
 import { setAiRequestRecorder, type AiRequestRecord } from '../src/ai/usage.js'
 import { ModuleHost, validateRegistry } from '../src/moduleHost/host.js'
 import { registerModuleRoutes } from '../src/moduleHost/routes.js'
@@ -513,5 +514,52 @@ describe('API jádra', () => {
     expect((await app.inject({ method: 'POST', url: url(`/scenes/${sceneB.id}/memory/${item.id}/reveal`) })).statusCode).toBe(404)
     expect((await app.inject({ method: 'DELETE', url: url(`/scenes/${sceneA.id}/memory/${item.id}`) })).statusCode).toBe(204)
     expect((await app.inject({ method: 'DELETE', url: url(`/scenes/${sceneA.id}/memory/${item.id}`) })).statusCode).toBe(404)
+  })
+})
+
+describe('AI prózy – stopa běhu', () => {
+  const proseConfig = async () => {
+    const promptPath = path.join(tmp, 'prose-prompt.md')
+    await fs.writeFile(promptPath, 'Jsi spisovatel.')
+    return { ...config, ai: { ...config.ai, prosePromptPath: promptPath, proseRewritePromptPath: promptPath, transcriptTokens: 1000 } } as unknown as Config
+  }
+
+  it('uloží běh jádra se zprávami, odpovědí a tokeny; vrátí jeho id', async () => {
+    mockAi('Dveře se otevřely.')
+    const result = await runProseAi(storage, generation, await proseConfig(), G, sceneB.id, { mode: 'continue', prompt: 'Někdo vejde.' }, log)
+    expect(result.text).toBe('Dveře se otevřely.')
+    const stored = await runOf(result.runId)
+    expect(stored).toMatchObject({ status: 'ok', moduleId: 'core', generatorId: 'prose-continue', sceneId: sceneB.id, output: { text: 'Dveře se otevřely.' } })
+    expect(stored.trace).toMatchObject({ ai: { usage: 'prose' }, responseText: 'Dveře se otevřely.', tokens: { prompt: 10, completion: 5 } })
+    expect(stored.trace!.messages[0]).toEqual({ role: 'system', content: 'Jsi spisovatel.' })
+    expect(stored.trace!.messages[1]!.content).toContain('## Pokyn autora\nNěkdo vejde.')
+  })
+
+  it('postavy scény pošle jen se zaškrtnutím a jen když ve scéně nějaké jsou', async () => {
+    await storage.createCharacter(G, { firstName: 'Klára', lastName: 'Nová', nickname: 'Klára', notes: 'Mladá zlodějka.', player: true })
+    await storage.createCharacter(G, { firstName: 'Cizinec', lastName: '', nickname: 'Cizinec' })
+    const cfg = await proseConfig()
+    const userMessage = async (characters?: boolean) => {
+      mockAi('Text.')
+      const result = await runProseAi(storage, generation, cfg, G, sceneB.id, { mode: 'continue', prompt: 'Dál.', characters }, log)
+      vi.restoreAllMocks()
+      return (await runOf(result.runId)).trace!.messages[1]!.content
+    }
+
+    // Scéna bez postav: nic, ani se zaškrtnutím
+    expect(await userMessage(true)).not.toContain('## Postavy ve scéně')
+
+    await storage.updateScene(G, sceneB.id, { title: sceneB.title, characters: ['Klára Nová', 'Cizinec'] })
+    const withCharacters = await userMessage(true)
+    expect(withCharacters).toContain('## Postavy ve scéně\n### Klára (Klára Nová) – postava hráče\nMladá zlodějka.\n### Cizinec')
+    expect(await userMessage(false)).not.toContain('## Postavy ve scéně')
+    expect(await userMessage(undefined)).not.toContain('## Postavy ve scéně')
+  })
+
+  it('neúspěšné volání AI uloží běh s chybou a chybu pošle dál', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('Chyba providera', { status: 500 }))
+    await expect(runProseAi(storage, generation, await proseConfig(), G, sceneB.id, { mode: 'continue', prompt: 'Něco.' }, log)).rejects.toThrow()
+    const [last] = await generation.listRuns(await generation.gameId(G), { sceneId: sceneB.id, limit: 1 })
+    expect(last).toMatchObject({ status: 'error', moduleId: 'core', generatorId: 'prose-continue' })
   })
 })

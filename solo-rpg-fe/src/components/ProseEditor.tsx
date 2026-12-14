@@ -62,6 +62,8 @@ interface ProseEditorProps {
   /** Pošle požadavek AI a vrátí markdown od modelu (pokračování, nebo nový úsek místo označeného). Bez handleru se AI skryje */
   onGenerateAi?: (body: ProseAiRequest) => Promise<string>
   onDeleteAiPrompt?: (entry: ProsePromptEntry) => Promise<void>
+  /** Otevře historii běhů AI scény se stopou (tlačítko 🔍 v dialogu AI); bez handleru se tlačítko skryje */
+  onShowAiRuns?: () => void
   /** Ruční korekce celé scény (🩹): pošle bloky textu korektorovi a vrátí opravené. Bez handleru se tlačítko skryje */
   onCorrect?: (blocks: SceneCorrectionRequest['blocks']) => Promise<SceneCorrectionResponse>
   /** Text prázdného dokumentu */
@@ -447,7 +449,7 @@ const BLOCK_PICK_CLASSES: Record<PickState, string> = {
 /** Blok zvýrazněný modulem mimo režim výběru */
 const BLOCK_HIGHLIGHT_CLASS = 'rounded-sm outline outline-2 outline-offset-4 outline-[var(--accent)] bg-[var(--accent)]/15'
 
-export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, onCorrect, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick, onVisibleImageChange, imageIcons = false, onImageIconsChange, shownImage = null, soundsEnabled = false, imageIconLayout = false, moduleBlocks = false, blockBadges, toolbarEnd, ref }: ProseEditorProps) {
+export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, onShowAiRuns, onCorrect, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick, onVisibleImageChange, imageIcons = false, onImageIconsChange, shownImage = null, soundsEnabled = false, imageIconLayout = false, moduleBlocks = false, blockBadges, toolbarEnd, ref }: ProseEditorProps) {
   const version = useAssetVersion()
   const hostBlocks = useProseBlocksInternal()
   const blocks = moduleBlocks ? hostBlocks : NO_MODULE_BLOCKS
@@ -471,6 +473,8 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
   const [tableMenu, setTableMenu] = useState<{ x: number; y: number } | null>(null)
   // AI dialog: otevřený? + úsek zachycený při otevření (null = dokument je prázdný, úprava není možná)
   const [aiOpen, setAiOpen] = useState(false)
+  /** Zaškrtávátko „Poslat AI postavy scény“ v dialogu AI (výchozí zapnuté) */
+  const [aiSendCharacters, setAiSendCharacters] = useState(true)
   const [aiRange, setAiRange] = useState<AiSelectionRange | null>(null)
   // Nepotvrzený návrh úpravy od AI – přežije zavření dialogu, dokud ho autor nepoužije nebo nezahodí
   const [aiDraft, setAiDraft] = useState<AiDraft | null>(null)
@@ -908,7 +912,7 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
     if (!onGenerateAi) throw new Error('AI není pro tento dokument k dispozici.')
     // Dosavadní text si BE bere z úložiště – rozpracované změny napřed uložit
     await flush(ed, latest.current.sceneId)
-    const text = (await onGenerateAi({ mode: 'continue', prompt })).trim()
+    const text = (await onGenerateAi({ mode: 'continue', prompt, characters: aiSendCharacters })).trim()
     if (!text) throw new Error('AI vrátila prázdný text.')
     const end = ed.state.doc.content.size
     ed.chain().focus('end').insertContentAt(end, text, { contentType: 'markdown' }).run()
@@ -920,7 +924,7 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
   const rewriteAi = async (prompt: string, previous?: string) => {
     if (!aiRange) throw new Error('Není co upravovat.')
     if (!onGenerateAi) throw new Error('AI není pro tento dokument k dispozici.')
-    const text = (await onGenerateAi({ mode: 'rewrite', prompt, selection: aiRange.selection, before: aiRange.before, after: aiRange.after, previous })).trim()
+    const text = (await onGenerateAi({ mode: 'rewrite', prompt, selection: aiRange.selection, before: aiRange.before, after: aiRange.after, previous, characters: aiSendCharacters })).trim()
     if (!text) throw new Error('AI vrátila prázdný text.')
     const fixed = restoreMissingImages(aiRange.selection, text)
     return { text: fixed.text, restoredImages: fixed.restored }
@@ -1265,6 +1269,9 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
           onRewrite={rewriteAi}
           onApplyRewrite={applyRewrite}
           onDeletePrompt={onDeleteAiPrompt ?? (async () => {})}
+          onShowRuns={onShowAiRuns}
+          sendCharacters={aiSendCharacters}
+          onSendCharactersChange={setAiSendCharacters}
           onClose={() => setAiOpen(false)}
         />
       )}

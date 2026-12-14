@@ -1105,6 +1105,8 @@ export const ProseAiRequestSchema = z.discriminatedUnion('mode', [
   z.object({
     mode: z.literal('continue'),
     prompt: z.string().trim().min(1).max(20000),
+    /** Poslat AI postavy scény (jména a popisy); chybí = neposílat */
+    characters: z.boolean().optional(),
   }),
   z.object({
     mode: z.literal('rewrite'),
@@ -1113,6 +1115,8 @@ export const ProseAiRequestSchema = z.discriminatedUnion('mode', [
     before: z.string().max(500000),
     after: z.string().max(500000),
     previous: z.string().max(500000).optional(),
+    /** Poslat AI postavy scény (jména a popisy); chybí = neposílat */
+    characters: z.boolean().optional(),
   }),
 ])
 export type ProseAiRequest = z.infer<typeof ProseAiRequestSchema>
@@ -1121,6 +1125,8 @@ export type ProseAiRequest = z.infer<typeof ProseAiRequestSchema>
 export const ProseAiResponseSchema = z.object({
   text: z.string(),
   prompts: z.array(ProsePromptEntrySchema),
+  /** Běh se stopou (co odešlo AI a co přišlo zpět) v záznamech běhů generování – `module_id = 'core'` */
+  runId: z.string(),
 })
 export type ProseAiResponse = z.infer<typeof ProseAiResponseSchema>
 

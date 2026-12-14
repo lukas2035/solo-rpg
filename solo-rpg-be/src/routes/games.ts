@@ -388,11 +388,11 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
     return reply.code(204).send()
   })
 
-  /** AI v editoru prózy: `continue` = pokračování na konec (BE si vezme dosavadní text), `rewrite` = nový úsek místo označeného. Pokyn i odpověď se uloží do historie scény; text se do dokumentu nezapisuje – to dělá FE. */
+  /** AI v editoru prózy: `continue` = pokračování na konec (BE si vezme dosavadní text), `rewrite` = nový úsek místo označeného. Pokyn i odpověď se uloží do historie scény, běh se stopou do záznamů běhů generování; text se do dokumentu nezapisuje – to dělá FE. */
   app.post('/api/games/:game/scenes/:scene/prose/ai', async (request): Promise<ProseAiResponse> => {
     const { game, scene } = SceneParams.parse(request.params)
     const body = ProseAiRequestSchema.parse(request.body)
-    return runProseAi(vault.storage, config, game, scene, body, request.log)
+    return runProseAi(vault.storage, modules.generation, config, game, scene, body, request.log)
   })
 
   /** Ruční korekce celé scény (tlačítko 🩹): FE pošle bloky textu (próza / repliky), vrátí se opravené; nic se neukládá */

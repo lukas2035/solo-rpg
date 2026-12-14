@@ -32,8 +32,15 @@ export function moduleAiLabel(value: string): string | null {
   return manifest && usage ? `${manifest.icon} ${usage.label}` : null
 }
 
-/** Popisek generátoru z manifestu; generátor nebo modul už v registru není → technické id */
+/** Běhy AI jádra v záznamech běhů generování (`module_id = 'core'`, viz `solo-rpg-be/src/ai/proseAi.ts`) */
+const CORE_GENERATOR_LABELS: Record<string, string> = {
+  'prose-continue': '✍️ Próza – pokračování',
+  'prose-rewrite': '🔁 Próza – úprava textu',
+}
+
+/** Popisek generátoru z manifestu (běhy jádra z `CORE_GENERATOR_LABELS`); generátor nebo modul už v registru není → technické id */
 export function generatorLabel(moduleId: string, generatorId: string): string {
+  if (moduleId === 'core' && CORE_GENERATOR_LABELS[generatorId]) return CORE_GENERATOR_LABELS[generatorId]
   const spec = manifestById(moduleId)?.generators?.find(g => g.id === generatorId)
   return spec ? `${spec.icon} ${spec.label}` : `${moduleId}:${generatorId}`
 }

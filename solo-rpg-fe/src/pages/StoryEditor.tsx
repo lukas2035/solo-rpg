@@ -47,6 +47,7 @@ import * as api from '../utils/api'
 import { buildGameMarkdown, defaultExportNotes, downloadTextFile, exportFileName, proseToPlainMarkdown } from '../utils/exportGame'
 import { assetUrl, useAssetVersion } from '../utils/api'
 import ModuleHostProvider from '../moduleHost/ModuleHostProvider'
+import { GenerationRunModal, GenerationRunsModal } from '../moduleHost/GenerationRunModal'
 import ModuleSlot from '../moduleHost/ModuleSlot'
 import { useModuleFormHost, useModuleRuntime } from '../moduleHost/runtime'
 import { enabledClientModules } from '../moduleHost/registry'
@@ -153,6 +154,8 @@ export default function StoryEditor() {
   const [graphMapOpen, setGraphMapOpen] = useState(false)
   // Dialog 🎨 pro prompt obrázku; zadání se pamatuje mezi otevřeními
   const [showImagePrompt, setShowImagePrompt] = useState(false)
+  /** Historie běhů AI prózy (🔍 v dialogu AI v próze) a otevřená stopa běhu */
+  const [proseRuns, setProseRuns] = useState<{ sceneId: string; runId: string | null } | null>(null)
   const [imagePromptRequest, setImagePromptRequest] = useState('')
   const [sceneModal, setSceneModal] = useState<SceneModalState | null>(null)
   /** Ukončení scény (🏁, nebo před založením nové scény – pak `beforeCreate`) */
@@ -1438,6 +1441,7 @@ export default function StoryEditor() {
               aiPrompts={currentScene.prosePrompts}
               onGenerateAi={handleProseAi}
               onDeleteAiPrompt={handleProseDeletePrompt}
+              onShowAiRuns={() => setProseRuns({ sceneId: currentScene.id, runId: null })}
               onCorrect={blocks => api.correctScene(gameName, currentScene.id, blocks)}
               speakers={[narratorLabel, ...displayCharacters.map(c => c.nickname)]}
               onToggleInteractive={() => setInteractive(v => !v)}
@@ -1746,6 +1750,23 @@ export default function StoryEditor() {
           suspended={sceneModal !== null}
           trackSceneEnd={preferences.trackSceneEnd}
           onClose={() => setShowSceneSummaries(false)}
+        />
+      )}
+      {/* Stopa AI prózy: historie běhů scény → jeden běh (co odešlo AI a co přišlo zpět) */}
+      {proseRuns && (
+        <GenerationRunsModal
+          game={gameName}
+          sceneId={proseRuns.sceneId}
+          onOpenRun={runId => setProseRuns(prev => (prev ? { ...prev, runId } : prev))}
+          onClose={() => setProseRuns(null)}
+        />
+      )}
+      {proseRuns?.runId && (
+        <GenerationRunModal
+          key={proseRuns.runId}
+          game={gameName}
+          runId={proseRuns.runId}
+          onClose={() => setProseRuns(prev => (prev ? { ...prev, runId: null } : prev))}
         />
       )}
       {/* Příprava promptu obrázku pro Midjourney (🎨 v pásu scén) */}

@@ -475,6 +475,13 @@ index (game_id, created_at desc), index (scene_id, created_at desc)
 `ai_requests` dostane nullable sloupec `generation_run_id` (bez FK), aby šla ze stávající historie AI požadavků
 otevřít stopa. Texty promptů se do `ai_requests` dál neukládají.
 
+**Běhy jádra** (14. 12. 2026): AI v editoru prózy (`solo-rpg-be/src/ai/proseAi.ts`) ukládá každé zavolání (i neúspěšné)
+do stejné tabulky s `module_id = 'core'` a `generator_id` `prose-continue` / `prose-rewrite`; `input` = požadavek
+z editoru, `output` = `{ text }` po jazykové korekci, kontext a paměť prázdné (próza je nepoužívá). Stopu otevře
+🔍 „Co odešlo AI“ v dialogu AI v próze (historie běhů scény); `ProseAiResponse.runId` nese id běhu.
+Zaškrtávátko „Poslat AI postavy scény“ (výchozí zapnuté, `ProseAiRequest.characters`) přidá sekci
+`## Postavy ve scéně` (jména, označení postavy hráče, poznámky postavy); scéna bez postav ji nepošle vůbec.
+
 ### 6.2 Ořez
 Po každém uloženém běhu se smažou běhy kampaně starší než nejnovějších **200** (`config.ai.generationRunsKept`,
 výchozí 200). Maže se celý řádek. **Důsledek pro moduly:** běh je pracovní záznam, ne úložiště – co má vydržet, patří

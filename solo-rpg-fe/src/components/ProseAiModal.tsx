@@ -37,6 +37,11 @@ interface ProseAiModalProps {
   /** Potvrzení úpravy: editor nahradí původní úsek */
   onApplyRewrite: (text: string) => void
   onDeletePrompt: (entry: ProsePromptEntry) => Promise<void>
+  /** Otevře historii běhů AI scény se stopou (co odešlo AI a co přišlo zpět); bez handleru se tlačítko skryje */
+  onShowRuns?: () => void
+  /** Poslat AI postavy scény (zaškrtávátko pod pokynem; drží ho editor, aby přežilo zavření dialogu) */
+  sendCharacters: boolean
+  onSendCharactersChange: (send: boolean) => void
   onClose: () => void
 }
 
@@ -50,7 +55,7 @@ const MODE_LABEL: Record<ProseAiMode, string> = { continue: '✍️ Pokračován
  * Pod tím historie této scény – pokyn i odpověď AI (kopírování, znovupoužití pokynu, mazání).
  * Dokud čeká návrh, dialog se zavře jen tlačítky; po „Zavřít“ zůstane návrh v editoru a dialog ho při dalším otevření obnoví.
  */
-export default function ProseAiModal({ prompts, rewriteTarget, draft, onDraftChange, onContinue, onRewrite, onApplyRewrite, onDeletePrompt, onClose }: ProseAiModalProps) {
+export default function ProseAiModal({ prompts, rewriteTarget, draft, onDraftChange, onContinue, onRewrite, onApplyRewrite, onDeletePrompt, onShowRuns, sendCharacters, onSendCharactersChange, onClose }: ProseAiModalProps) {
   const canRewrite = rewriteTarget !== null
   const [mode, setMode] = useState<ProseAiMode>(draft || (canRewrite && !rewriteTarget.whole) ? 'rewrite' : 'continue')
   const [prompt, setPrompt] = useState(draft?.prompt ?? '')
@@ -142,6 +147,16 @@ export default function ProseAiModal({ prompts, rewriteTarget, draft, onDraftCha
       >
         <div className="flex items-center gap-3 flex-wrap">
           <h2 className="text-xl font-bold text-cyan-300">🤖 AI v próze</h2>
+          {onShowRuns && (
+            <button
+              type="button"
+              onClick={onShowRuns}
+              title="Co odešlo AI a co přišlo zpět – historie běhů AI této scény"
+              className="px-2 h-7 rounded-md border border-cyan-500/40 text-xs text-cyan-200 hover:border-cyan-400 transition-colors"
+            >
+              🔍 Co odešlo AI
+            </button>
+          )}
           <div className="flex gap-1 ml-auto">
             <button type="button" disabled={busy || result !== null} onClick={() => setMode('continue')} className={tabClass(mode === 'continue')}>{MODE_LABEL.continue}</button>
             <button
@@ -198,6 +213,10 @@ export default function ProseAiModal({ prompts, rewriteTarget, draft, onDraftCha
               : 'Např.: Rozepiš souboj podrobněji, přidej Klářiny pocity a zkrať úvodní popis místnosti.'}
             className={`${inputClass} text-sm resize-y whitespace-pre-wrap`}
           />
+        </label>
+        <label className="flex items-center gap-2 text-left text-sm text-[var(--text)] cursor-pointer" title="Jména a popisy postav ve scéně; scéna bez postav nepošle nic">
+          <input type="checkbox" checked={sendCharacters} disabled={busy} onChange={e => onSendCharactersChange(e.target.checked)} className="accent-cyan-400" />
+          Poslat AI postavy scény
         </label>
 
         {error && <div className="text-sm text-red-300 border border-red-500/40 rounded-md px-3 py-2 bg-red-900/20">{error}</div>}

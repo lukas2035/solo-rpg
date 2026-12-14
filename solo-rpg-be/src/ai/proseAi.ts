@@ -1,13 +1,22 @@
 import fs from 'node:fs/promises'
-import type { ProseAiRequest, ProseAiResponse, ProsePromptEntry } from '@solo-rpg/shared'
+import type { Character, GenerationRunStatus, GenerationTrace, ProseAiRequest, ProseAiResponse, ProsePromptEntry, SceneMeta } from '@solo-rpg/shared'
 import type { FastifyBaseLogger as Logger } from 'fastify'
 import type { Config } from '../config.js'
+import type { GenerationRepository } from '../storage/GenerationRepository.js'
+import { newPrefixedId } from '../storage/ids.js'
 import type { StorageProvider } from '../vault/StorageProvider.js'
 import { NotFoundError } from '../vault/StorageProvider.js'
 import { proseDocToMarkdown } from '../vault/proseMarkdown.js'
 import { correctText } from './correction.js'
 import { describeAi, requireGameAi } from './gameAi.js'
-import { AiError, chatCompletion, type ChatMessage } from './provider.js'
+import { AiError, chatCompletionWith, type ChatMessage } from './provider.js'
+
+/**
+ * Běhy AI prózy se ukládají do záznamů běhů generování (`generation_runs`) jako jádro (`module_id = 'core'`), aby šla
+ * jejich stopa (co odešlo AI a co přišlo zpět) prohlédnout stejně jako u generátorů modulů.
+ */
+export const PROSE_RUN_MODULE_ID = 'core'
+export const proseRunGeneratorId = (mode: ProseAiRequest['mode']) => (mode === 'rewrite' ? 'prose-rewrite' : 'prose-continue')
 
 /** Maximální počet položek v historii AI scény (nejnovější první) */
 export const MAX_PROSE_PROMPTS = 50
@@ -18,9 +27,11 @@ export const MAX_PROSE_PROMPTS = 50
  *   popis scény a pokyn autora; model napíše pokračování, které FE připíše na konec editoru.
  * - `rewrite`: FE pošle označený úsek a text před/za ním (kontext, oříznutý na rozpočet); model vrátí jen nový úsek,
  *   FE ho ukáže jako diff a po potvrzení jím nahradí původní.
- * Pokyn i odpověď se uloží do historie scény (`prosePrompts`), aby šly znovu použít / zkopírovat.
+ * S `request.characters` jde v obou variantách i sekce postav scény (`proseCharactersMarkdown`).
+ * Pokyn i odpověď se uloží do historie scény (`prosePrompts`), aby šly znovu použít / zkopírovat. Každé zavolání AI
+ * (i neúspěšné) se uloží se stopou do `runs` (viz `PROSE_RUN_MODULE_ID`).
  */
-export async function runProseAi(storage: StorageProvider, config: Config, gameName: string, sceneId: string, request: ProseAiRequest, log?: Logger): Promise<ProseAiResponse> {
+export async function runProseAi(storage: StorageProvider, runs: GenerationRepository, config: Config, gameName: string, sceneId: string, request: ProseAiRequest, log?: Logger): Promise<ProseAiResponse> {
   const detail = await storage.getGame(gameName)
   if (!detail) throw new NotFoundError(`Hra „${gameName}“ neexistuje.`)
   // AI přiřazená v kampani próze (pokračování i přepis)
@@ -43,6 +54,10 @@ export async function runProseAi(storage: StorageProvider, config: Config, gameN
   const sceneLines = [`## Scéna: ${scene.title}`]
   if (scene.description.trim()) sceneLines.push(scene.description.trim())
   sections.push(sceneLines.join('\n'))
+  if (request.characters) {
+    const characters = proseCharactersMarkdown(detail.setup.characters, scene)
+    if (characters) sections.push(characters)
+  }
 
   if (request.mode === 'continue') {
     const doc = await storage.getSceneDocument(gameName, sceneId)
@@ -78,21 +93,91 @@ export async function runProseAi(storage: StorageProvider, config: Config, gameN
     const dump = messages.map(m => `───── ${m.role.toUpperCase()} ─────\n${m.content}`).join('\n\n')
     log?.info(`[AI próza/${request.mode}] ${describeAi(ai)} scéna="${scene.title}"\n${dump}`)
   }
-  const raw = await chatCompletion(ai.provider, messages, {
-    apiKey: ai.apiKey,
-    model: ai.model,
-    maxTokens: config.ai.maxTokens,
-    temperature: config.ai.temperature,
-    meta: { purpose: request.mode === 'rewrite' ? 'prose-rewrite' : 'prose', game: gameName, scene: scene.title },
-  })
+  const runId = newPrefixedId('gen')
+  const started = Date.now()
+  const trace: GenerationTrace = {
+    ai: { name: ai.name, provider: ai.provider, model: ai.model, usage: 'prose' },
+    messages: messages.map(m => ({ role: m.role, content: m.content })),
+    responseText: null,
+    context: { builderId: null, sections: [], sources: [], warnings: [], tokens: 0 },
+    memory: [],
+    tokens: { prompt: null, completion: null, costUsd: null },
+  }
+  const record = async (status: GenerationRunStatus, error: unknown, output: unknown) => {
+    try {
+      const gameId = await runs.gameId(gameName)
+      await runs.insertRun({
+        id: runId,
+        gameId,
+        sceneId,
+        moduleId: PROSE_RUN_MODULE_ID,
+        generatorId: proseRunGeneratorId(request.mode),
+        parentRunId: null,
+        status,
+        error: error === null ? null : (error instanceof Error ? error.message : String(error)).slice(0, 1000),
+        secret: false,
+        input: request,
+        output,
+        trace,
+        durationMs: Date.now() - started,
+      })
+      await runs.pruneRuns(gameId, config.ai.generationRunsKept)
+    } catch (err) {
+      // Stopa je pomůcka – její neuložení AI prózu nezastaví
+      log?.warn(`[AI próza/${request.mode}] stopu běhu ${runId} se nepodařilo uložit: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  let raw: string
+  try {
+    raw = await chatCompletionWith(
+      ai.provider,
+      messages,
+      {
+        apiKey: ai.apiKey,
+        model: ai.model,
+        maxTokens: config.ai.maxTokens,
+        temperature: config.ai.temperature,
+        meta: { purpose: request.mode === 'rewrite' ? 'prose-rewrite' : 'prose', game: gameName, scene: scene.title, generationRunId: runId },
+      },
+      result => {
+        trace.responseText = result.refusal ? `${result.content}\n\n[refusal] ${result.refusal}` : result.content
+        trace.tokens = { prompt: result.usage.promptTokens, completion: result.usage.completionTokens, costUsd: result.usage.costUsd }
+        return result.content
+      },
+    )
+  } catch (error) {
+    if (error instanceof AiError) {
+      if (trace.responseText === null && error.responseText !== undefined) trace.responseText = error.responseText
+      if (error.usage) trace.tokens = { prompt: error.usage.promptTokens, completion: error.usage.completionTokens, costUsd: error.usage.costUsd }
+    }
+    await record('error', error, null)
+    throw error
+  }
   if (config.ai.debug) log?.info(`[AI próza/${request.mode}] odpověď modelu:\n${raw}`)
 
   // Jazyková korekce (je-li zapnutá); když se nepovede, zůstává původní text
   const text = (await correctText(config, aiConfig, raw.trim(), { game: gameName, scene: scene.title, log })).text
+  await record('ok', null, { text })
   const prompts = addEntry(scene.prosePrompts, { mode: request.mode, prompt: request.prompt.trim(), response: text, createdAt: Date.now() })
   const updated = await storage.updateScene(gameName, sceneId, { title: scene.title, prosePrompts: prompts })
 
-  return { text, prompts: updated.prosePrompts }
+  return { text, prompts: updated.prosePrompts, runId }
+}
+
+/**
+ * `## Postavy ve scéně` – postavy scény s popisem (poznámky postavy); scéna bez postav = prázdný řetězec (sekce se
+ * vůbec nepošle). Postavy hráče jsou označené, kdo píše repliky (🤖), próza nepotřebuje.
+ */
+export function proseCharactersMarkdown(characters: readonly Character[], scene: Pick<SceneMeta, 'characters'>): string {
+  const present = characters.filter(c => scene.characters.includes(c.name))
+  if (!present.length) return ''
+  const blocks = present.map(c => {
+    const name = c.nickname === c.name ? c.name : `${c.nickname} (${c.name})`
+    const heading = `### ${name}${c.player ? ' – postava hráče' : ''}`
+    return c.notes.trim() ? `${heading}\n${c.notes.trim()}` : heading
+  })
+  return ['## Postavy ve scéně', ...blocks].join('\n')
 }
 
 /** Přidá položku na začátek historie (každé odeslání = nová položka), oříznuto na MAX_PROSE_PROMPTS */
