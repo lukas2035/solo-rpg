@@ -640,6 +640,13 @@ export default function StoryEditor() {
     } else {
       setCharacters(prev => [...prev, saved])
     }
+    // Postava právě označená jako postava hráče ztratí 🤖 v aktuální scéně (v dalších scénách ho už nepřebírá)
+    // (`scene` je stav před uložením – případné přejmenování v něm ještě není, proto staré jméno)
+    const scene = currentScene
+    if (persisted && saved.player && !editing.player && scene?.aiCharacters.includes(editing.name)) {
+      const updated = await api.updateScene(gameName, scene.id, { title: scene.title, aiCharacters: scene.aiCharacters.filter(n => n !== editing.name) })
+      setScenes(prev => prev.map(s => (s.id === updated.id ? updated : s)))
+    }
     // Nová postava (i z dočasné) patří do scény, ve které vznikla
     if (!persisted) await addCharacterToCurrentScene(saved.name)
     // Sekce modulů v dialogu (chyba nezastaví zavření dialogu, jen se ohlásí)
@@ -1781,7 +1788,7 @@ export default function StoryEditor() {
           defaultAdult={preferences.newSceneAdult}
           defaultTitle={`Scéna ${scenes.length + 1}`}
           defaultCharacters={scenes.length > 0 ? scenes[scenes.length - 1].characters : sceneCharacterOptions.map(c => c.name)}
-          defaultAiCharacters={scenes.length > 0 ? scenes[scenes.length - 1].aiCharacters : []}
+          defaultAiCharacters={scenes.length > 0 ? scenes[scenes.length - 1].aiCharacters.filter(n => !characters.some(c => c.name === n && c.player)) : []}
           defaultLocation={scenes.length > 0 ? scenes[scenes.length - 1].location : null}
           allCharacters={sceneCharacterOptions}
           allLocations={locations}

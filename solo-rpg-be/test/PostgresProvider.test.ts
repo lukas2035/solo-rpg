@@ -163,6 +163,18 @@ describe('postavy a scény', () => {
     expect(explicit.aiCharacters).toEqual(['Strážný Karel'])
   })
 
+  it('postava označená za postavu hráče až po scéně, kde ji hrála AI, 🤖 do nové scény nepřebírá', async () => {
+    const pavel = await storage.createCharacter(G, { firstName: 'Pavel', lastName: 'Druhý', nickname: 'Pavel' })
+    await storage.createCharacter(G, { firstName: 'Strážná', lastName: 'Eva', nickname: 'Eva' })
+    const first = await storage.createScene(G, { title: 'Před', characters: ['Pavel Druhý', 'Strážná Eva'] })
+    expect([...first.aiCharacters].sort()).toEqual(['Pavel Druhý', 'Strážná Eva'])
+
+    await storage.updateCharacter(G, pavel.id, { firstName: 'Pavel', lastName: 'Druhý', nickname: 'Pavel', player: true })
+    const next = await storage.createScene(G, { title: 'Po' })
+    expect(next.characters).toEqual(expect.arrayContaining(['Pavel Druhý', 'Strážná Eva']))
+    expect(next.aiCharacters).toEqual(['Strážná Eva'])
+  })
+
   it('repliky: uloží a vrátí v pořadí; jméno smazané postavy zůstane ze snímku', async () => {
     const tmpChar = await storage.createCharacter(G, { firstName: 'Tmp', lastName: '', nickname: 'Tmp' })
     const [scene] = await storage.listScenes(G)

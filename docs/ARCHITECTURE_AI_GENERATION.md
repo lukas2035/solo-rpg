@@ -280,6 +280,8 @@ Aby se formátování neopisovalo:
   (`Character.player`), dostane 🤖 – AI ji hraje, dokud to hráč ve scéně nevypne. Server to dělá při uložení scény
   bez výslovného `aiCharacters` (výběr postav v pásu, přidání do scény, nová scéna – převzaté postavy si nesou volbu
   sousední scény); dialog scény posílá seznam výslovně a 🤖 u nově vybrané postavy zaškrtne sám.
+  Postava hráče 🤖 ze sousední scény nepřebírá (ani v dialogu nové scény) a označením za postavu hráče ho ztratí
+  v aktuální scéně (14. 12. 2026). Ručně ji AI hrát může – v dialogu scény jde 🤖 zapnout.
   Zda pravidla do promptu poslat, je přepínač generátoru (nastavení modulu), ne věc builderu: pravidla musí jít
   poslat i bez builderu a builder je vyměnitelný.
 - `proseDocToMarkdown` je v `@solo-rpg/shared` – próza se do promptu převádí jím.

@@ -1045,6 +1045,7 @@ export class PostgresProvider implements StorageProvider {
   /**
    * Postavy nově přidané do scény, které nejsou postavou hráče – AI je hraje, dokud to hráč ve scéně nevypne
    * (rozhodl Lukáš 13. 12. 2026). Platí jen bez výslovného seznamu `aiCharacters` (dialog scény si výchozí stav řeší sám).
+   * Stejně se filtruje 🤖 převzaté do nové scény: postava hráče ho nepřebírá (14. 12. 2026).
    */
   private aiByDefault(snap: Snapshot, addedIds: readonly string[]): string[] {
     return addedIds.filter(id => snap.require('character', id).fields.player !== true)
@@ -1065,11 +1066,12 @@ export class PostgresProvider implements StorageProvider {
       const mode = input.mode ?? 'play'
       const proseBackground = input.proseBackground ?? neighbor?.fields.proseBackground ?? DEFAULT_PROSE_BACKGROUND
       const proseFont = input.proseFont ?? neighbor?.fields.proseFont ?? PROSE_FONT_LIGHT
-      // Převzaté postavy si nesou volbu 🤖 ze sousední scény; postavy, které v ní nebyly, hraje AI, nejsou‑li hráčovy
+      // Převzaté postavy si nesou volbu 🤖 ze sousední scény, kromě postav hráče (mohly jimi být označené až po ní);
+      // postavy, které v ní nebyly, hraje AI, nejsou‑li hráčovy
       const neighborIds = new Set(neighbor ? snap.many(neighbor, 'characters').map(c => c.row.id) : [])
       const aiCandidates = input.aiCharacters
         ? snap.resolveMany('character', input.aiCharacters)
-        : [...(neighbor ? snap.many(neighbor, 'aiCharacters').map(c => c.row.id) : []), ...this.aiByDefault(snap, characterIds.filter(id => !neighborIds.has(id)))]
+        : [...this.aiByDefault(snap, neighbor ? snap.many(neighbor, 'aiCharacters').map(c => c.row.id) : []), ...this.aiByDefault(snap, characterIds.filter(id => !neighborIds.has(id)))]
       const aiCharacterIds = [...new Set(aiCandidates)].filter(id => characterIds.includes(id))
 
       const id = await this.insertEntity(tx, snap.game.id, 'scene', {
