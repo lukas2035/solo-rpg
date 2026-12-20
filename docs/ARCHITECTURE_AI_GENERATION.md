@@ -728,7 +728,7 @@ Upřesnění z implementace (fáze 3; modul `modules/scene-opening/`, podrobnost
 ### 9.2 `random-table` – „Náhodná tabulka“
 - **Co dělá:** podle zadání („co vidí detektiv s pracovnicí skladu v noci ve skladu“) vyrobí tabulku **6 / 10 / 20**
   možností (výchozí 20), z níž se hodem vybere jedna.
-- **Režimy:** `play` (próza později).
+- **Režimy:** `play` i `prose` (próza od 20. 12. 2026).
 - **Dva způsoby:**
   - **Viditelná:** tabulka se ukáže; „🎲 Hodit“ (číslo vylosuje aplikace) nebo ruční zadání čísla; vybraný řádek jde
     vložit do scény tak, jak je, nebo nechat vyložit AI.
@@ -761,6 +761,16 @@ Upřesnění z implementace (fáze 4; modul `modules/random-table/`, podrobnosti
 - **Nastavení modulu** = poslední volby dialogu (velikost, skrytá); formulář v okně Moduly modul nemá.
 - `sceneMarkdown` a konec přepisu jsou zkopírované ze `scene-opening` (moduly se navzájem neimportují); při třetím
   výskytu je čas přesunout je do `module-sdk`.
+- **Próza** (20. 12. 2026): AI dostane konec textu prózy (posledních ~5000 znaků od hranice odstavce, obrázky
+  vynechané) a postavy scény bez dělení na hráčovy a ostatní (postava hráče označená podle `Character.player`).
+  Výklad má úkol navázat jako další text prózy (styl, osoba, čas); „Vložit do scény“ ho přidá na konec dokumentu.
+  Skrytá tabulka funguje i v próze, ale AI v próze (jádro) skrytou paměť nečte – výsledek zná jen výklad.
+- **Tabulka do scény** (20. 12. 2026): viditelnou tabulku jde vložit do scény celou – markdown s otázkou a GFM
+  tabulkou přes `insertIntoScene` (hraná scéna: replika vypravěče, próza: tabulka v dokumentu); padlý řádek tučně.
+  Skrytou tabulku vložit nejde. Dialog ukazuje řádky jako tabulku.
+- **Celá scéna** (20. 12. 2026): zaškrtávátko „Poslat AI celou scénu“ v dialogu pošle celý dosavadní text scény
+  (přepis i prózu) bez ořezu, sekce se pak jmenuje „Dosavadní text scény (celý)“. Volba je ve vstupu běhu tabulky
+  (`fullScene`, starší běhy bez pole = ne) a výklad ji od tabulky přebírá; dialog si ji pamatuje v nastavení modulu.
 
 ### 9.3 `narrator-turn` – „Tah vypravěče“
 - **Co dělá:** hráč odehrál svůj tah („podívám se za roh“), teď je na tahu vypravěč: odpoví za svět a za postavy

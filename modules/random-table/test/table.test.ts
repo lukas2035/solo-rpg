@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { GenerationMaterial } from '@solo-rpg/module-sdk/server'
-import type { Character } from '@solo-rpg/shared'
-import { TableSettingsSchema, memoryTitle } from '../shared/index.js'
-import { buildInterpretMessages, buildTableMessages, hiddenRollMarkdown, parseInterpretation, parseTable } from '../server/table.js'
+import type { Character, ProseDoc } from '@solo-rpg/shared'
+import { TableSettingsSchema, memoryTitle, tableMarkdown } from '../shared/index.js'
+import { buildInterpretMessages, buildTableMessages, hiddenRollMarkdown, parseInterpretation, parseTable, sceneTextFromProse } from '../server/table.js'
 
 const rows = (n: number) => Array.from({ length: n }, (_, i) => `Možnost ${i + 1}.`)
 
@@ -50,15 +50,15 @@ describe('výklad a skrytá paměť', () => {
   })
 
   it('nastavení má výchozí hodnoty', () => {
-    expect(TableSettingsSchema.parse({})).toEqual({ size: 20, hidden: false })
+    expect(TableSettingsSchema.parse({})).toEqual({ size: 20, hidden: false, fullScene: false })
     expect(TableSettingsSchema.safeParse({ size: 12 }).success).toBe(false)
   })
 })
 
-const character = (name: string, nickname: string, notes = ''): Character => ({ name, nickname, notes }) as unknown as Character
-const characters = [character('Klára Nová', 'Klára', 'Mladá kněžka.'), character('Hrobník Josef', 'Hrobník', 'Shrbený stařec.')]
+const character = (name: string, nickname: string, notes = '', player = false): Character => ({ name, nickname, notes, player }) as unknown as Character
+const characters = [character('Klára Nová', 'Klára', 'Mladá kněžka.', true), character('Hrobník Josef', 'Hrobník', 'Shrbený stařec.')]
 
-const material = (withContext: boolean, withMemory: boolean): GenerationMaterial =>
+const material = (withContext: boolean, withMemory: boolean, mode: 'play' | 'prose' = 'play'): GenerationMaterial =>
   ({
     detail: {
       setup: { characters },
@@ -66,7 +66,7 @@ const material = (withContext: boolean, withMemory: boolean): GenerationMaterial
     },
     scene: {
       title: 'Noc na hřbitově',
-      mode: 'play',
+      mode,
       location: 'Hřbitov',
       description: 'Postavy hledají ztracený hrob.',
       characters: ['Klára Nová', 'Hrobník Josef'],
@@ -111,5 +111,76 @@ describe('sestavení zpráv', () => {
     expect(messages).toMatchSnapshot()
     expect(messages[1].content).toContain('Starou mapu krypty.')
     expect(messages[1].content.includes('Výsledek je skrytý')).toBe(hidden)
+  })
+
+  it('próza: postavy bez rozdělení na hráčovy a ostatní (postava hráče označená), výklad navazuje na prózu', () => {
+    const proseText = { text: 'Brána zavrzala a Klára vešla.', omitted: false }
+    const table = buildTableMessages(material(true, false, 'prose'), { prompt: 'Co najde Klára v hrobce?', size: 6, hidden: false, sceneText: proseText, system: 'SYSTÉM TABULKY' })
+    const interpret = buildInterpretMessages(material(true, false, 'prose'), {
+      prompt: 'Co najde Klára v hrobce?',
+      size: 6,
+      roll: 3,
+      row: 'Starou mapu krypty.',
+      hidden: false,
+      memoryTitle: null,
+      sceneText: proseText,
+      system: 'SYSTÉM VÝKLADU',
+    })
+    expect(interpret).toMatchSnapshot()
+    for (const messages of [table, interpret]) {
+      const user = messages[1].content
+      expect(user).toContain('## Postavy ve scéně\n- **Klára (Klára Nová) – postava hráče**')
+      expect(user).not.toContain('## Postavy hráče')
+      expect(user).toContain('Brána zavrzala a Klára vešla.')
+    }
+    expect(interpret[1].content).toContain('souvislá próza')
+    expect(interpret[1].content).toContain('## Dosavadní text scény (konec)')
+    expect(interpret[1].content).not.toContain('repliku vypravěče')
+  })
+})
+
+it('celá scéna: nadpis bez „konec“ a bez poznámky o vynechání', () => {
+  const messages = buildTableMessages(material(false, false), {
+    prompt: 'Co najde Klára v hrobce?',
+    size: 6,
+    hidden: false,
+    sceneText: { text: 'Vypravěč: Brána zavrzala.', omitted: false, whole: true },
+    system: 'SYSTÉM TABULKY',
+  })
+  expect(messages[1].content).toContain('## Dosavadní text scény (celý)\nVypravěč: Brána zavrzala.')
+  expect(messages[1].content).not.toContain('(konec)')
+})
+
+describe('text prózy', () => {
+  const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+  const doc = (...texts: string[]) => ({ type: 'doc', content: texts.map(paragraph) }) as unknown as ProseDoc
+
+  it('prázdná próza nemá text; krátká je celá', () => {
+    expect(sceneTextFromProse(null)).toBeNull()
+    expect(sceneTextFromProse(doc())).toBeNull()
+    expect(sceneTextFromProse(doc('První.', 'Druhý.'))).toEqual({ text: 'První.\n\nDruhý.', omitted: false })
+  })
+
+  it('dlouhá próza: jen konec, uříznutý na hranici odstavce', () => {
+    const text = sceneTextFromProse(doc(...Array.from({ length: 60 }, (_, i) => `Odstavec ${i} ${'x'.repeat(100)}`)))!
+    expect(text.omitted).toBe(true)
+    expect(text.text.startsWith('Odstavec ')).toBe(true)
+    expect(text.text.endsWith(`Odstavec 59 ${'x'.repeat(100)}`)).toBe(true)
+    expect(text.text.length).toBeLessThanOrEqual(5000)
+    expect(sceneTextFromProse(doc(...Array.from({ length: 60 }, (_, i) => `Odstavec ${i} ${'x'.repeat(100)}`)), Infinity)!.omitted).toBe(false)
+  })
+})
+
+describe('tabulka do scény', () => {
+  it('otázka tučně a GFM tabulka s číslem a možností', () => {
+    expect(tableMarkdown('  Co je   v truhle? ', ['Stará mapa.', 'Nic.'])).toBe(
+      '**🎲 Co je v truhle?**\n\n| k2 | Možnost |\n|---:|:---|\n| 1 | Stará mapa. |\n| 2 | Nic. |',
+    )
+  })
+
+  it('padlý řádek tučně; svislítko a zalomení v možnosti nerozbijí tabulku', () => {
+    const markdown = tableMarkdown('Co?', ['A | B', 'Řádek\ndruhý'], 2)
+    expect(markdown).toContain('| 1 | A \\| B |')
+    expect(markdown).toContain('| **2** | **Řádek druhý** |')
   })
 })

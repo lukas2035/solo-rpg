@@ -15,10 +15,11 @@ export type TableSize = z.infer<typeof TableSizeSchema>
 export const TableSettingsSchema = z.object({
   size: TableSizeSchema.default(20),
   hidden: z.boolean().default(false),
+  fullScene: z.boolean().default(false),
 })
 export type TableSettings = z.infer<typeof TableSettingsSchema>
 
-export const DEFAULT_SETTINGS: TableSettings = { size: 20, hidden: false }
+export const DEFAULT_SETTINGS: TableSettings = { size: 20, hidden: false, fullScene: false }
 
 export const PROMPT_MAX_LENGTH = 2000
 
@@ -31,6 +32,8 @@ export const TableRequestSchema = z.object({
   size: TableSizeSchema,
   /** Skrytá tabulka – hráč uvidí jen vyprávění */
   hidden: z.boolean(),
+  /** Poslat AI celý dosavadní text scény místo jeho konce; platí i pro výklad (starší běhy pole nemají → false) */
+  fullScene: z.boolean().default(false),
 })
 export type TableRequest = z.infer<typeof TableRequestSchema>
 
@@ -96,4 +99,22 @@ export type HiddenRoll = z.infer<typeof HiddenRollSchema>
 export function memoryTitle(prompt: string): string {
   const text = prompt.trim().replace(/\s+/g, ' ')
   return `Náhodná tabulka: ${text.length > 60 ? `${text.slice(0, 59).trimEnd()}…` : text}`
+}
+
+/** Text buňky markdown tabulky: jeden řádek, svislítko escapované */
+const cell = (text: string) => text.trim().replace(/\s+/g, ' ').replace(/\|/g, '\\|')
+
+/**
+ * Viditelná tabulka jako markdown pro vložení do scény: otázka tučně a GFM tabulka (číslo | možnost). Hraná scéna ji
+ * ukáže jako repliku vypravěče, próza jako tabulku v dokumentu. `roll` = padlé číslo, jeho řádek je tučně.
+ */
+export function tableMarkdown(prompt: string, rows: readonly string[], roll: number | null = null): string {
+  const lines = [
+    `**🎲 ${prompt.trim().replace(/\s+/g, ' ')}**`,
+    '',
+    `| k${rows.length} | Možnost |`,
+    '|---:|:---|',
+    ...rows.map((row, i) => (i + 1 === roll ? `| **${i + 1}** | **${cell(row)}** |` : `| ${i + 1} | ${cell(row)} |`)),
+  ]
+  return lines.join('\n')
 }

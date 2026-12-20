@@ -27,6 +27,7 @@ import {
   parseInterpretation,
   parseTable,
   sceneTextFromEntries,
+  sceneTextFromProse,
   type SceneText,
 } from './table.js'
 
@@ -61,7 +62,7 @@ export class TableService {
       input: request,
       secret: request.hidden,
       buildMessages: async material =>
-        buildTableMessages(material, { ...request, system, sceneText: await this.sceneText(game, material.detail, material.scene) }),
+        buildTableMessages(material, { ...request, system, sceneText: await this.sceneText(game, material.detail, material.scene, request.fullScene) }),
       parse: result => ({ rows: parseTable(result.content, request.size) }),
       options: { maxTokens: TABLE_MAX_TOKENS[request.size], memory: request.hidden },
     })
@@ -123,7 +124,7 @@ export class TableService {
           hidden: input.hidden,
           memoryTitle: title,
           system,
-          sceneText: await this.sceneText(game, material.detail, material.scene),
+          sceneText: await this.sceneText(game, material.detail, material.scene, input.fullScene),
         }),
       parse: res => parseInterpretation(res.content),
       options: { maxTokens: INTERPRET_MAX_TOKENS },
@@ -131,9 +132,13 @@ export class TableService {
     return { runId: result.runId, text: result.output }
   }
 
-  private async sceneText(game: string, detail: GameDetail, scene: SceneMeta): Promise<SceneText | null> {
-    const entries = (await this.ctx.storage.getSceneEntries(game, scene.id)) ?? []
-    return sceneTextFromEntries(entries, detail.setup.characters, campaignNarratorName(detail.setup.narratorName))
+  /** Konec textu scény; `whole` = celý text bez ořezu (volba hráče v dialogu, platí i pro výklad) */
+  private async sceneText(game: string, detail: GameDetail, scene: SceneMeta, whole: boolean): Promise<SceneText | null> {
+    const limit = whole ? Infinity : undefined
+    const text = scene.mode === 'prose'
+      ? sceneTextFromProse(await this.ctx.storage.getSceneDocument(game, scene.id), limit)
+      : sceneTextFromEntries((await this.ctx.storage.getSceneEntries(game, scene.id)) ?? [], detail.setup.characters, campaignNarratorName(detail.setup.narratorName), limit)
+    return text && whole ? { ...text, whole: true } : text
   }
 
   /** Úspěšný běh tabulky v této scéně */

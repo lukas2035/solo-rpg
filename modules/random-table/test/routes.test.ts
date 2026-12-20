@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify'
-import type { SceneMeta, SceneMemoryItem } from '@solo-rpg/shared'
+import type { ProseDoc, SceneMeta, SceneMemoryItem } from '@solo-rpg/shared'
 // Výjimka §3.4 pravidlo 6: testy modulu smějí sáhnout do jádra, aby ho spustily nad skutečným Postgresem
 import type { Config } from '../../../solo-rpg-be/src/config.js'
 import { loadConfig } from '../../../solo-rpg-be/src/config.js'
@@ -61,7 +61,7 @@ const mockAi = (...contents: string[]) => {
 
 const url = (scene: SceneMeta, action: string) => `/api/games/${encodeURIComponent(G)}/modules/${MODULE_ID}/scenes/${scene.id}/${action}`
 const post = (scene: SceneMeta, action: string, payload: object) => app.inject({ method: 'POST', url: url(scene, action), payload })
-const makeTable = async (payload: Partial<{ prompt: string; size: number; hidden: boolean }> = {}, scene = play) => {
+const makeTable = async (payload: Partial<{ prompt: string; size: number; hidden: boolean; fullScene: boolean }> = {}, scene = play) => {
   const res = await post(scene, 'table', { prompt: PROMPT, size: 20, hidden: false, ...payload })
   expect(res.statusCode).toBe(200)
   return { body: res.json<TableResponse>(), raw: res.body }
@@ -71,8 +71,8 @@ const roll = async (tableRunId: string, value: number | null, scene = play) => {
   expect(res.statusCode).toBe(200)
   return { body: res.json<RollResponse>(), raw: res.body }
 }
-const interpret = async (tableRunId: string, value: number | null) => {
-  const res = await post(play, 'interpret', { tableRunId, roll: value })
+const interpret = async (tableRunId: string, value: number | null, scene = play) => {
+  const res = await post(scene, 'interpret', { tableRunId, roll: value })
   expect(res.statusCode).toBe(200)
   return res.json<InterpretResponse>()
 }
@@ -129,7 +129,7 @@ describe('viditelná tabulka', () => {
     const { body } = await makeTable()
     expect(body).toMatchObject({ size: 20, hidden: false, rows: ROWS })
     const run = await runOf(body.runId)
-    expect(run).toMatchObject({ secret: false, status: 'ok', generatorId: 'table', input: { prompt: PROMPT, size: 20, hidden: false }, output: { rows: ROWS } })
+    expect(run).toMatchObject({ secret: false, status: 'ok', generatorId: 'table', input: { prompt: PROMPT, size: 20, hidden: false, fullScene: false }, output: { rows: ROWS } })
     expect(run.trace!.memory).toEqual([])
     const user = run.trace!.messages[1].content
     expect(user).not.toContain('Truhla je prokletá.')
@@ -248,13 +248,91 @@ describe('chybné vstupy', () => {
     expect(await memoryOf(play)).toEqual([])
   })
 
-  it('cizí běh, jiná scéna a próza: 400', async () => {
+  it('cizí běh a jiná scéna: 400', async () => {
     mockAi(JSON.stringify(SIX), 'Výklad.')
     const table = (await makeTable({ size: 6 })).body
     const result = await interpret(table.runId, 2)
     expect((await post(play, 'roll', { tableRunId: result.runId, roll: 1 })).statusCode).toBe(400)
     expect((await post(play, 'roll', { tableRunId: 'gen_neni', roll: 1 })).statusCode).toBe(400)
     expect((await post(other, 'roll', { tableRunId: table.runId, roll: 1 })).statusCode).toBe(400)
-    expect((await post(prose, 'table', { prompt: PROMPT, size: 6, hidden: false })).statusCode).toBe(400)
+    expect((await post(prose, 'roll', { tableRunId: table.runId, roll: 1 })).statusCode).toBe(400)
+  })
+})
+
+describe('celá scéna', () => {
+  const FIRST = 'ÚPLNÝ ZAČÁTEK SCÉNY.'
+  const longEntries = () => [
+    { id: 'first', characterName: null, narratorName: 'Vypravěč', text: FIRST, timestamp: 1 },
+    ...Array.from({ length: 40 }, (_, i) => ({ id: `e${i}`, characterName: null, narratorName: 'Vypravěč', text: `Odstavec ${i} ${'x'.repeat(300)}`, timestamp: i + 2 })),
+  ]
+  const sentBodies = (fetch: ReturnType<typeof mockAi>) => fetch.mock.calls.map(([, init]) => String((init as RequestInit).body))
+
+  it('bez volby dostane AI jen konec dlouhé scény', async () => {
+    await storage.saveSceneEntries(G, play.id, longEntries())
+    const fetch = mockAi(JSON.stringify(SIX), 'Výklad.')
+    const table = (await makeTable({ size: 6 })).body
+    await interpret(table.runId, 1)
+    for (const body of sentBodies(fetch)) {
+      expect(body).not.toContain(FIRST)
+      expect(body).toContain('Odstavec 39')
+    }
+  })
+
+  it('s volbou dostane celou scénu tabulka i výklad; volba je ve vstupu běhu', async () => {
+    await storage.saveSceneEntries(G, play.id, longEntries())
+    const fetch = mockAi(JSON.stringify(SIX), 'Výklad.')
+    const table = (await makeTable({ size: 6, fullScene: true })).body
+    await interpret(table.runId, 1)
+    const bodies = sentBodies(fetch)
+    expect(bodies).toHaveLength(2)
+    for (const body of bodies) {
+      expect(body).toContain(FIRST)
+      expect(body).toContain('Dosavadní text scény (celý)')
+    }
+    expect((await runOf(table.runId)).input).toMatchObject({ fullScene: true })
+  })
+
+  it('celá próza', async () => {
+    const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const doc = { type: 'doc', content: [paragraph(FIRST), ...Array.from({ length: 60 }, (_, i) => paragraph(`Odstavec ${i} ${'x'.repeat(100)}`))] } as unknown as ProseDoc
+    await storage.saveSceneDocument(G, prose.id, doc)
+    const fetch = mockAi(JSON.stringify(SIX))
+    await makeTable({ size: 6 }, prose)
+    await makeTable({ size: 6, fullScene: true }, prose)
+    const [cut, whole] = sentBodies(fetch)
+    expect(cut).not.toContain(FIRST)
+    expect(whole).toContain(FIRST)
+  })
+})
+
+describe('próza', () => {
+  const PROSE = 'Ráno bylo mlhavé a Klára sešla do krypty.'
+  const proseDoc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: PROSE }] }] } as unknown as ProseDoc
+
+  it('tabulka, hod i výklad fungují; AI dostane konec prózy a úkol pro prózu', async () => {
+    await storage.saveSceneDocument(G, prose.id, proseDoc)
+    const fetch = mockAi(JSON.stringify(SIX), 'Mlha se rozestoupila.')
+    const table = (await makeTable({ size: 6 }, prose)).body
+    expect(table.rows).toEqual(SIX)
+    const rolled = (await roll(table.runId, 4, prose)).body
+    expect(rolled.row).toBe(SIX[3])
+    const result = await interpret(table.runId, 4, prose)
+    expect(result.text).toBe('Mlha se rozestoupila.')
+
+    const bodies = fetch.mock.calls.map(([, init]) => String((init as RequestInit).body))
+    expect(bodies).toHaveLength(2)
+    for (const body of bodies) expect(body).toContain(PROSE)
+    expect(bodies[1]).toContain('souvislá próza')
+    expect((await runOf(result.runId)).parentRunId).toBe(table.runId)
+  })
+
+  it('skrytá tabulka v próze zapíše hod do skryté paměti scény', async () => {
+    mockAi(JSON.stringify(SIX), 'Něco se pohnulo.')
+    const table = (await makeTable({ size: 6, hidden: true }, prose)).body
+    expect(table.rows).toBeNull()
+    const rolled = (await roll(table.runId, 2, prose)).body
+    expect(rolled).toMatchObject({ roll: null, row: null })
+    expect((await memoryOf(prose)).map(item => item.runId)).toEqual([table.runId])
+    expect((await interpret(table.runId, null, prose)).text).toBe('Něco se pohnulo.')
   })
 })

@@ -1,5 +1,51 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`sestavení zpráv > próza: postavy bez rozdělení na hráčovy a ostatní (postava hráče označená), výklad navazuje na prózu 1`] = `
+[
+  {
+    "content": "SYSTÉM VÝKLADU",
+    "role": "system",
+  },
+  {
+    "content": "## Kampaň
+Temná fantasy.
+
+## Zadání scény
+Hororová scéna.
+
+## Kontext
+### Minulá scéna
+Hrdinové utekli z vesnice.
+
+## Scéna: Noc na hřbitově
+Místo: Hřbitov
+Stav místa:
+Starý hřbitov za vsí.
+Popis scény:
+Postavy hledají ztracený hrob.
+
+## Postavy ve scéně
+- **Klára (Klára Nová) – postava hráče**
+  Mladá kněžka.
+- **Hrobník (Hrobník Josef)**
+  Shrbený stařec.
+
+## Dosavadní text scény (konec)
+Brána zavrzala a Klára vešla.
+
+## Výsledek hodu
+Otázka hráče: Co najde Klára v hrobce?
+Na tabulce 6 možností padlo číslo 3:
+Starou mapu krypty.
+
+## Úkol
+Vylož výsledek hodu: scéna je psaná jako souvislá próza a výklad bude jejím dalším textem. Napiš, co postavy v tuto chvíli vnímají, a plynule navaž na dosavadní text – stejný styl, vypravěčská osoba i čas.
+Hráč výsledek zná – rozveď ho do živého vyprávění.",
+    "role": "user",
+  },
+]
+`;
+
 exports[`sestavení zpráv > skrytá tabulka s kontextem a pamětí 1`] = `
 [
   {
