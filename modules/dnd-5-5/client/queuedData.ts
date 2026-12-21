@@ -11,8 +11,8 @@ export interface QueuedData<T> {
 }
 
 /** Hodnota kampaně z datového API modulu s frontou ukládání; chyba se ohlásí a hodnota se znovu načte */
-export function useQueuedData<T>(key: string, empty: T, saveError: string): QueuedData<T> {
-  const data = useModuleData<T>(key)
+export function useQueuedData<T>(key: string, empty: T, saveError: string, entityId?: string): QueuedData<T> {
+  const data = useModuleData<T>(key, entityId)
   const { notify } = useCampaignActions()
   const [local, setLocal] = useState<T | null>(null)
   const pending = useRef<T | null>(null)

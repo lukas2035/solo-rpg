@@ -9,10 +9,43 @@ const DDB_ORIGIN = 'https://www.dndbeyond.com'
 /** Sheet, který se tak dlouho neohlásil, bereme jako zavřený (userscript se hlásí po 5 s, tab na pozadí i řidčeji) */
 const STALE_MS = 90_000
 
+export interface DdbAttack {
+  name: string
+  /** „+10“ nebo „DC 14 DEX“; prázdné = bez hodu */
+  toHit: string
+  damage: string
+  range: string
+  notes: string
+}
+
+export interface DdbSpell {
+  name: string
+  /** 0 = cantrip */
+  level: number
+  /** Zkratka D&D Beyond: „1A“, „1BA“, „1R“, „1m“… */
+  activation: string
+  range: string
+  /** „+6“ nebo „DC 14 WIS“; prázdné = bez hodu */
+  hit: string
+  damage: string
+  notes: string
+}
+
+export interface DdbSlots {
+  level: number
+  total: number
+  used: number
+}
+
 export interface DdbState {
   name?: string
   ac: number | null
   hp: { current: number | null; max: number | null; temp: number } | null
+  // null / chybí = sheet je ještě nepřečetl (starší verze userscriptu, nebo záložka ještě nebyla otevřená)
+  attacks?: DdbAttack[] | null
+  spells?: DdbSpell[] | null
+  slots?: DdbSlots[] | null
+  casting?: { modifier: string; attack: string; dc: number } | null
 }
 
 export interface DdbSheet {
@@ -82,6 +115,14 @@ export function openSheets(links: string[]): number {
     else blocked++
   }
   return blocked
+}
+
+/** Požádá sheet, ať znovu projde záložky Spells a Actions (útoky, kouzla a sloty); false = sheet není otevřený */
+export function rescan(characterId: string): boolean {
+  const tab = tabs.get(characterId)
+  if (!tab || tab.closed) return false
+  tab.postMessage({ source: 'solo-rpg', type: 'scan' }, DDB_ORIGIN)
+  return true
 }
 
 export function adjustHp(characterId: string, mode: 'damage' | 'heal', amount: number): Promise<void> {

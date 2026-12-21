@@ -4,6 +4,7 @@ import {
   DndSettingsSchema,
   EncounterSchema,
   MODULE_ID,
+  SheetCardSchema,
   SheetSchema,
   SuppliesSchema,
   XpLogEntrySchema,
@@ -20,6 +21,7 @@ export const manifest = defineManifest<DndSettings>({
     sheet: { scope: 'entity', entityKinds: ['character'], schema: SheetSchema, version: 1, clientWritable: true },
     encounter: { scope: 'campaign', schema: EncounterSchema, version: 1, clientWritable: true },
     supplies: { scope: 'campaign', schema: SuppliesSchema, version: 1, clientWritable: true },
+    'sheet-card': { scope: 'entity', entityKinds: ['character'], schema: SheetCardSchema, version: 1, clientWritable: true },
     'xp-log': { scope: 'campaign', collection: true, schema: XpLogEntrySchema, version: 1 },
   },
 })

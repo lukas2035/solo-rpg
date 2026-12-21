@@ -14,6 +14,8 @@ Modul nic neposílá AI ani nemění texty kampaně. Zapíná se per kampaň (ok
 - **Encounter** (`encounter`, kampaň): položky se snímkem jména, CR, XP a zdroje nestvůry, takže přežijí změnu
   souborů. Vlastní položka nemá CR ani zdroj.
 - **Zásoby** (`supplies`, kampaň): počty `rations` (jídlo), `water`, `torches`; nikdy záporné.
+- **Karta postavy** (`sheet-card`, scope `entity`, verze 1): `attacks`, `spells` – názvy útoků a kouzel ze sheetu
+  D&D Beyond vybrané na kartu v panelu Sheety.
 
 ## Rozšiřující body
 Server (`server/`):
@@ -34,10 +36,13 @@ Klient (`client/`):
 - panel **Družina** (🛡️) – aktivní a pasivní postavy, přidání XP, zvýšení úrovně, historie s „Vrátit“;
 - panel **Encounter** (⚔️) – výběr nestvůr (hledání, filtr zdroje a CR, vlastní položka), obtížnost vůči aktivním
   postavám, „Rozdat XP družině“ (zapíše `kind: 'encounter'` a encounter vyprázdní);
-- panel **Sheety** (📜) – HP a AC postav ze sheetů D&D Beyond, zranění a léčení zapíše do sheetu. Funguje přes
-  most `client/ddbBridge.ts` ↔ userscript `userscripts/dndbeyond-bridge.user.js` (Tampermonkey): sheet otevřený
-  z aplikace (panel nebo 🔗 v liště postav) posílá stav přes `postMessage` oknu, které ho otevřelo, a na pokyn klikne
-  v sheetu na Damage / Heal. Postava se páruje podle ID v odkazu na sheet. Panel jde připnout navrch (📌, §8.4
+- panel **Sheety** (📜) – karty postav ze sheetů D&D Beyond: AC, HP se zraněním a léčením (zapíše do sheetu),
+  volné sloty kouzel, útok kouzlem a DC, vybrané útoky a kouzla (zásah / DC, zranění) a seznam všech s ★ pro výběr
+  (`sheet-card`; bez vybraných útoků ukazuje všechny). Funguje přes most `client/ddbBridge.ts` ↔ userscript
+  `userscripts/dndbeyond-bridge.user.js` (Tampermonkey): sheet otevřený z aplikace (panel nebo 🔗 v liště postav)
+  posílá stav přes `postMessage` oknu, které ho otevřelo, a na pokyn klikne v sheetu na Damage / Heal. Útoky
+  a kouzla jsou v DOM sheetu jen u otevřené záložky, proto userscript po načtení (a na ↻ v kartě) přepne Spells →
+  Actions a vrátí původní záložku. Postava se páruje podle ID v odkazu na sheet. Panel jde připnout navrch (📌, §8.4
   `docs/ARCHITECTURE_MODULES.md`);
 - panel **Zásoby** (🎒) – jídlo, voda, pochodně (−1 / +1 / +5, ruční přepsání) a „Uplynul den“ (−1 jídlo a −1 voda
   za každou aktivní postavu, upozorní, kolik chybělo);

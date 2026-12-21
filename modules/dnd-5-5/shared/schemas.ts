@@ -45,6 +45,14 @@ export const SuppliesSchema = z.object({ rations: count, water: count, torches: 
 export type Supplies = z.infer<typeof SuppliesSchema>
 export const EMPTY_SUPPLIES: Supplies = { rations: 0, water: 0, torches: 0 }
 
+/** Karta postavy v panelu Sheety: útoky a kouzla ze sheetu D&D Beyond vybraná k zobrazení (podle názvu) */
+export const SheetCardSchema = z.object({
+  attacks: z.array(z.string().min(1).max(200)).max(100),
+  spells: z.array(z.string().min(1).max(200)).max(200),
+})
+export type SheetCard = z.infer<typeof SheetCardSchema>
+export const EMPTY_SHEET_CARD: SheetCard = { attacks: [], spells: [] }
+
 export const XpLogKindSchema = z.enum(['character', 'party', 'encounter'])
 export type XpLogKind = z.infer<typeof XpLogKindSchema>
 
