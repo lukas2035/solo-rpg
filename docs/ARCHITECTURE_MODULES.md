@@ -614,6 +614,17 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
     uvnitř modulu pořadí v `panels`). Obsah neaktivní záložky zůstává připojený (neztrácí rozpracovaný stav).
   - U záložky je tlačítko **„odtrhnout“** – panel se přesune do vlastního `FloatingWindow`; zavřením toho okna se
     vrátí mezi záložky. O samostatném okně tedy rozhoduje hráč za běhu, ne modul.
+  - U záložky i v titulku odtrženého okna je tlačítko **📌 „připnout navrch“** – panel se přesune do **okna navrchu**
+    (Document Picture‑in‑Picture, jen Chrome a Edge), které zůstává vidět i nad jinými taby a aplikacemi (21. 12. 2026;
+    Lukáš chtěl bojový přehled družiny vidět při hraní v jiném tabu – místo nového slotu stačilo dát tuhle možnost
+    panelům, viz §8.6). Připnutý může být **nejvýš jeden** panel
+    (prohlížeč dovolí jedno takové okno na stránku; připnutí dalšího to první zavře). Zavřením okna navrchu nebo klikem
+    na 📌 záložku v okně modulů se panel vrátí, kde byl. Okno navrchu dostane kopii stylů aplikace a barvy kampaně;
+    panel v něm běží dál ve stromu Reactu hostu (stejný stav, hooky, akce). Připnutí se nepamatuje – po obnovení
+    stránky ho prohlížeč bez kliknutí znovu otevřít nedovolí. Odchod z editoru, vypnutí modulu nebo přepnutí kampaně
+    okno zavře. Modul nic dalšího nepotřebuje: `actions.openPanel` připnutý panel jen vynese do popředí, `closePanel`
+    okno navrchu zavře. Pozor na `document` / `window` v panelu: v okně navrchu je panel v jiném dokumentu (globální
+    posluchače kláves, `document.activeElement` apod. se týkají hlavního okna).
   - Okno se otevírá a zavírá **tlačítkem v pásu kampaně** (`CharacterBar`, u tlačítek poznámek); tlačítko je vidět
     jen tehdy, když aspoň jeden zapnutý modul má panel. Modul může panel otevřít sám: `actions.openPanel(panelId)`
     (otevře okno a přepne na záložku, nebo vynese odtržené okno do popředí).

@@ -14,8 +14,9 @@ import { ModuleHostInternalContext, PanelElements, SlotStore, panelKey, type Mod
 import { GenerationRunModal, GenerationRunsModal } from './GenerationRunModal'
 import { ModuleRoot } from './ModuleRoot'
 import ModulesModal from './ModulesModal'
-import { MAIN_WINDOW, loadPanelLayout, savePanelLayout, type PanelLayout } from './panelLayout'
-import PanelWindows from './PanelWindows'
+import { MAIN_WINDOW, detachedDefaultBox, loadPanelLayout, savePanelLayout, type PanelLayout } from './panelLayout'
+import PanelWindows, { type PinnedPanel } from './PanelWindows'
+import { openPipWindow } from './pipWindow'
 import { enabledClientModules, enabledManifests, moduleSettings } from './registry'
 import type { ModuleRuntime } from './runtime'
 
@@ -75,9 +76,22 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
   const [layoutState, setLayoutState] = useState(() => ({ game: gameName, layout: loadPanelLayout(gameName) }))
   if (layoutState.game !== gameName) setLayoutState({ game: gameName, layout: loadPanelLayout(gameName) })
   const layout = layoutState.layout
+  /** Panel připnutý do okna navrchu (Document PiP, §8.4) – nejvýš jeden, prohlížeč víc oken navrchu nedovolí */
+  const [pinned, setPinned] = useState<PinnedPanel | null>(null)
 
-  const latest = useRef({ actions, onModulesChange, layout })
-  useEffect(() => { latest.current = { actions, onModulesChange, layout } })
+  const latest = useRef({ actions, onModulesChange, layout, pinned })
+  useEffect(() => { latest.current = { actions, onModulesChange, layout, pinned } })
+
+  // Zavření okna navrchu (✕, nebo ho prohlížeč zavřel kvůli novému) vrátí panel na jeho místo
+  useEffect(() => {
+    if (!pinned) return
+    const onClose = () => setPinned(p => (p?.win === pinned.win ? null : p))
+    pinned.win.addEventListener('pagehide', onClose)
+    return () => pinned.win.removeEventListener('pagehide', onClose)
+  }, [pinned])
+
+  // Odchod z editoru kampaně okno navrchu zavře – panel bez hostu nemá co ukazovat
+  useEffect(() => () => latest.current.pinned?.win.close(), [])
 
   useEffect(() => { savePanelLayout(layoutState.game, layoutState.layout) }, [layoutState])
 
@@ -95,6 +109,24 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
     () => enabled.flatMap(m => (m.panels ?? []).map(panel => ({ key: panelKey(m.manifest.id, panel.id), moduleId: m.manifest.id, panel }))),
     [enabled],
   )
+
+  // Panel, který už není (vypnutý modul, jiná kampaň), nemá v okně navrchu co dělat
+  useEffect(() => {
+    if (pinned && (pinned.game !== gameName || !panels.some(p => p.key === pinned.key))) pinned.win.close()
+  }, [pinned, panels, gameName])
+
+  const pinPanel = useCallback(async (key: string, from: Element) => {
+    const ref = panels.find(p => p.key === key)
+    if (!ref) return
+    const box = latest.current.layout.boxes[key] ?? ref.panel.detachedBox ?? detachedDefaultBox(0)
+    try {
+      const win = await openPipWindow(from, { title: `${ref.panel.icon} ${ref.panel.title}`, width: box.width, height: box.height })
+      if (win) setPinned({ key, game: gameName, win })
+      else latest.current.actions.notify('Okno navrchu umí jen Chrome a Edge.', 'error')
+    } catch (error) {
+      latest.current.actions.notify(`Okno navrchu se nepodařilo otevřít: ${error instanceof Error ? error.message : String(error)}`, 'error')
+    }
+  }, [panels, gameName])
 
   // Nová verze obrázků (nahraný / vyměněný portrét) → nové URL v modulech
   const assetVersion = api.useAssetVersion()
@@ -115,6 +147,11 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
     },
     openPanel(moduleId, panelId) {
       const key = panelKey(moduleId, panelId)
+      const pin = latest.current.pinned
+      if (pin?.key === key) {
+        pin.win.focus()
+        return
+      }
       if (latest.current.layout.detached.includes(key)) {
         setFocused(key)
         return
@@ -124,6 +161,11 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
     },
     closePanel(moduleId, panelId) {
       const key = panelKey(moduleId, panelId)
+      const pin = latest.current.pinned
+      if (pin?.key === key) {
+        pin.win.close()
+        return
+      }
       updateLayout(l => {
         if (l.detached.includes(key)) return { ...l, detached: l.detached.filter(k => k !== key) }
         return l.active === key ? { ...l, open: false } : l
@@ -219,6 +261,8 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
               focused={focused}
               update={updateLayout}
               focus={setFocused}
+              pinned={pinned}
+              onPin={pinPanel}
             />
           )}
           {modalOpen && (

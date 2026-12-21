@@ -34,6 +34,11 @@ Klient (`client/`):
 - panel **Družina** (🛡️) – aktivní a pasivní postavy, přidání XP, zvýšení úrovně, historie s „Vrátit“;
 - panel **Encounter** (⚔️) – výběr nestvůr (hledání, filtr zdroje a CR, vlastní položka), obtížnost vůči aktivním
   postavám, „Rozdat XP družině“ (zapíše `kind: 'encounter'` a encounter vyprázdní);
+- panel **Sheety** (📜) – HP a AC postav ze sheetů D&D Beyond, zranění a léčení zapíše do sheetu. Funguje přes
+  most `client/ddbBridge.ts` ↔ userscript `userscripts/dndbeyond-bridge.user.js` (Tampermonkey): sheet otevřený
+  z aplikace (panel nebo 🔗 v liště postav) posílá stav přes `postMessage` oknu, které ho otevřelo, a na pokyn klikne
+  v sheetu na Damage / Heal. Postava se páruje podle ID v odkazu na sheet. Panel jde připnout navrch (📌, §8.4
+  `docs/ARCHITECTURE_MODULES.md`);
 - panel **Zásoby** (🎒) – jídlo, voda, pochodně (−1 / +1 / +5, ruční přepsání) a „Uplynul den“ (−1 jídlo a −1 voda
   za každou aktivní postavu, upozorní, kolik chybělo);
 - `Settings` – volba XP / milestone v okně Moduly; v režimu milestone je všechno kolem XP skryté;

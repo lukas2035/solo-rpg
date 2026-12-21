@@ -1,7 +1,17 @@
 import { FloatingWindow, type FloatingBox } from '@solo-rpg/module-sdk/ui'
 import { useLayoutEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import type { PanelElements, PanelRef } from './context'
 import { MAIN_WINDOW, detachedDefaultBox, mainWindowDefaultBox, type PanelLayout } from './panelLayout'
+import { pipSupported } from './pipWindow'
+
+/** Panel v okně navrchu (Document PiP) */
+export interface PinnedPanel {
+  key: string
+  /** Kampaň, ve které se panel připnul */
+  game: string
+  win: Window
+}
 
 interface PanelWindowsProps {
   panels: PanelRef[]
@@ -11,15 +21,20 @@ interface PanelWindowsProps {
   focused: string | null
   update(change: (layout: PanelLayout) => PanelLayout): void
   focus(key: string): void
+  pinned: PinnedPanel | null
+  /** Připne panel do okna navrchu; `from` = prvek, odkud se kliklo (barvy kampaně) */
+  onPin(key: string, from: Element): void
 }
 
 /**
  * Okno modulů vlevo od scény se záložkami panelů a odtržené panely ve vlastních oknech (docs/ARCHITECTURE_MODULES.md §8.4).
  * Obsah panelů žije ve stálých DOM prvcích (`PanelElements`), okna si je jen přesouvají.
  */
-export default function PanelWindows({ panels, elements, layout, focused, update, focus }: PanelWindowsProps) {
-  const attached = panels.filter(p => !layout.detached.includes(p.key))
-  const detached = panels.filter(p => layout.detached.includes(p.key))
+export default function PanelWindows({ panels, elements, layout, focused, update, focus, pinned, onPin }: PanelWindowsProps) {
+  const pinnedRef = pinned ? panels.find(p => p.key === pinned.key) ?? null : null
+  const attached = panels.filter(p => !layout.detached.includes(p.key) && p !== pinnedRef)
+  const detached = panels.filter(p => layout.detached.includes(p.key) && p !== pinnedRef)
+  const canPin = pipSupported()
   const active = attached.find(p => p.key === layout.active) ?? attached[0] ?? null
   const saveBox = (key: string) => (box: FloatingBox) => update(l => ({ ...l, boxes: { ...l.boxes, [key]: box } }))
   const detach = (key: string) => {
@@ -64,8 +79,19 @@ export default function PanelWindows({ panels, elements, layout, focused, update
                 >
                   ⇱
                 </button>
+                {canPin && <PinButton onPin={e => onPin(p.key, e.currentTarget)} />}
               </div>
             ))}
+            {pinnedRef && pinned && (
+              <button
+                type="button"
+                onClick={() => pinned.win.close()}
+                title="Panel je v okně navrchu – klikni pro návrat sem"
+                className="flex items-center rounded-md border border-dashed border-[var(--accent)]/50 text-xs px-2 py-1 opacity-70 hover:opacity-100 cursor-pointer"
+              >
+                📌 {pinnedRef.panel.icon} {pinnedRef.panel.title}
+              </button>
+            )}
           </div>
           <div className="flex-1 min-h-0 relative text-sm text-[var(--text)]">
             {attached.length === 0 && <p className="p-3 opacity-70">Všechny panely jsou odtržené do vlastních oken.</p>}
@@ -85,13 +111,41 @@ export default function PanelWindows({ panels, elements, layout, focused, update
           active={focused === p.key}
           onFocus={() => focus(p.key)}
           onClose={() => reattach(p.key)}
+          titleExtra={canPin ? <PinButton onPin={e => onPin(p.key, e.currentTarget)} /> : undefined}
         >
           <div className="flex-1 min-h-0 relative text-sm text-[var(--text)]">
             <PanelMount element={elements.get(p.key)} visible />
           </div>
         </FloatingWindow>
       ))}
+
+      {pinnedRef && pinned && <PinnedWindow win={pinned.win} element={elements.get(pinnedRef.key)} />}
     </>
+  )
+}
+
+function PinButton({ onPin }: { onPin(e: React.MouseEvent<HTMLButtonElement>): void }) {
+  return (
+    <button
+      type="button"
+      onClick={onPin}
+      title="Připnout do okna navrchu – zůstane vidět i nad jinými aplikacemi a taby (jen Chrome a Edge; připnutý může být jen jeden panel)"
+      className="px-1.5 py-1 opacity-60 hover:opacity-100 cursor-pointer text-xs"
+    >
+      📌
+    </button>
+  )
+}
+
+/** Obsah okna navrchu: panel se do něj přesune stejně jako do odtrženého okna */
+function PinnedWindow({ win, element }: { win: Window; element: HTMLDivElement }) {
+  return createPortal(
+    <div className="fixed inset-0 flex flex-col bg-black text-sm text-[var(--text)]">
+      <div className="flex-1 min-h-0 relative">
+        <PanelMount element={element} visible />
+      </div>
+    </div>,
+    win.document.body,
   )
 }
 

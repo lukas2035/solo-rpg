@@ -1,17 +1,16 @@
-/** Document Picture-in-Picture (Chrome / Edge) – okno, které zůstává navrchu nad ostatními okny */
+/** Document Picture-in-Picture (Chrome / Edge) – okno, které zůstává navrchu i nad ostatními aplikacemi */
 interface DocumentPictureInPicture {
   requestWindow(options?: { width?: number; height?: number }): Promise<Window>
+  /** Okno navrchu otevřené touto stránkou (smí být jen jedno) */
+  readonly window: Window | null
 }
 
 const pipApi = (): DocumentPictureInPicture | undefined =>
   (window as unknown as { documentPictureInPicture?: DocumentPictureInPicture }).documentPictureInPicture
 
-export interface SheetTab {
-  link: string
-  name: string
-}
+export const pipSupported = () => !!pipApi()
 
-/** Přenese styly aplikace (Tailwind, proměnné barev) do nového okna */
+/** Přenese styly aplikace (Tailwind, proměnné barev) do okna navrchu */
 function copyStyles(from: Element, target: Window) {
   for (const sheet of Array.from(document.styleSheets)) {
     try {
@@ -28,7 +27,7 @@ function copyStyles(from: Element, target: Window) {
       }
     }
   }
-  // Barvy kampaně můžou být přepsané níž ve stromu – vezmeme je z místa, odkud se okno otevřelo
+  // Barvy kampaně můžou být přepsané níž ve stromu – vezmou se z místa, odkud se okno otevřelo
   const computed = getComputedStyle(from)
   for (const name of ['--accent', '--accent-bg', '--accent-border', '--text', '--text-h', '--bg', '--border']) {
     const value = computed.getPropertyValue(name)
@@ -37,14 +36,14 @@ function copyStyles(from: Element, target: Window) {
 }
 
 /**
- * Otevře okno navrchu. Musí se volat přímo z kliknutí (prohlížeč to jinak nepovolí).
- * Vrací null, když prohlížeč okno navrchu neumí.
+ * Otevře okno navrchu se styly aplikace. Volat přímo z kliknutí (prohlížeč to jinak nepovolí); případné starší okno
+ * navrchu prohlížeč zavře. Vrací null, když prohlížeč okno navrchu neumí.
  */
-export async function openSheetsPip(from: Element): Promise<Window | null> {
+export async function openPipWindow(from: Element, options: { title: string; width: number; height: number }): Promise<Window | null> {
   const api = pipApi()
   if (!api) return null
-  const pip = await api.requestWindow({ width: 440, height: 900 })
-  pip.document.title = 'Character sheety'
+  const pip = await api.requestWindow({ width: Math.round(options.width), height: Math.round(options.height) })
+  pip.document.title = options.title
   copyStyles(from, pip)
   return pip
 }
