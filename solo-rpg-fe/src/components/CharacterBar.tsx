@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ModulePanelsButton, ModulesButton } from '../moduleHost/ModuleButtons'
 import ModuleSlot from '../moduleHost/ModuleSlot'
+import SheetsPipWindow from './SheetsPipWindow'
+import { openSheetsPip, type SheetTab } from './sheetsPip'
 
 interface Character {
   id: string
@@ -160,12 +162,11 @@ export default function CharacterBar({
   const sheetLinks = [...new Set(characters.map(c => c.link).filter(isSheetLink))]
 
   const handleOpenAllSheets = () => {
-    // Bez `noopener` ve features, aby šlo poznat tab zablokovaný prohlížečem (window.open pak vrací null)
+    // Tab si drží `opener` (odkaz na aplikaci): přes něj se k aplikaci připojí skripty v sheetu, např. most modulu
+    // D&D 5.5. Bez `noopener` ve features navíc jde poznat tab zablokovaný prohlížečem (window.open vrací null).
     let blocked = 0
     for (const link of sheetLinks) {
-      const tab = window.open(link, '_blank')
-      if (tab) tab.opener = null
-      else blocked++
+      if (!window.open(link, '_blank')) blocked++
     }
     if (blocked > 0) {
       window.alert(
@@ -173,6 +174,37 @@ export default function CharacterBar({
         'Povol této stránce vyskakovací okna: klikni na ikonku zablokovaného okna vpravo v adresním řádku ' +
         'a zvol „Vždy povolit vyskakovací okna a přesměrování“. Pak klikni na tlačítko znovu.'
       )
+    }
+  }
+
+  // Sheety v okně navrchu; víc postav se stejným odkazem sdílí jeden tab
+  const sheetTabs: SheetTab[] = sheetLinks.map(link => ({
+    link,
+    name: characters.filter(c => c.link === link).map(c => c.nickname).join(', '),
+  }))
+  const [sheetsPip, setSheetsPip] = useState<Window | null>(null)
+
+  useEffect(() => {
+    if (!sheetsPip) return
+    const onClose = () => setSheetsPip(null)
+    sheetsPip.addEventListener('pagehide', onClose)
+    return () => sheetsPip.removeEventListener('pagehide', onClose)
+  }, [sheetsPip])
+
+  // Odchod ze stránky kampaně okno zavře – bez ní by v něm nebylo co ukazovat
+  useEffect(() => () => sheetsPip?.close(), [sheetsPip])
+
+  const handleToggleSheetsPip = async (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (sheetsPip) {
+      sheetsPip.close()
+      return
+    }
+    try {
+      const pip = await openSheetsPip(e.currentTarget)
+      if (pip) setSheetsPip(pip)
+      else window.alert('Okno, které zůstává navrchu, umí jen Chrome a Edge.')
+    } catch (err) {
+      window.alert(`Okno se sheety se nepodařilo otevřít: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
 
@@ -249,7 +281,8 @@ export default function CharacterBar({
                   <a
                     href={character.link}
                     target="_blank"
-                    rel="noopener noreferrer"
+                    // `opener` jako u „otevřít všechny sheety“ – skripty v sheetu se přes něj připojí k aplikaci
+                    rel="opener"
                     title={`Otevřít character sheet v novém tabu – Ctrl+klik nebo kolečko myši ho otevře na pozadí (${character.link})`}
                     onClick={(e) => e.stopPropagation()}
                     className="w-[calc((100%-0.5rem)/3)] aspect-square rounded-md border border-[var(--accent)]/70 bg-black/80 text-sm flex items-center justify-center hover:bg-black hover:border-[var(--accent)] transition-colors"
@@ -484,8 +517,23 @@ export default function CharacterBar({
               </span>
             </button>
           )}
+          {sheetLinks.length > 0 && (
+            <button
+              type="button"
+              onClick={handleToggleSheetsPip}
+              title={sheetsPip
+                ? 'Zavřít okno s character sheety'
+                : `Otevřít character sheety postav scény v jednom okně, které zůstává navrchu (taby, přepínání i klávesami 1–${sheetLinks.length}; jen Chrome a Edge)`}
+              className={`w-8 h-8 rounded-md border bg-black/50 flex items-center justify-center cursor-pointer text-sm text-[var(--accent)] hover:bg-black/80 hover:border-[var(--accent)] transition-all ${
+                sheetsPip ? 'border-[var(--accent)] bg-[var(--accent)]/20' : 'border-[var(--accent)]/60'
+              }`}
+            >
+              📑
+            </button>
+          )}
         </div>
       </div>
+      {sheetsPip && <SheetsPipWindow pip={sheetsPip} sheets={sheetTabs} />}
     </div>
   )
 }

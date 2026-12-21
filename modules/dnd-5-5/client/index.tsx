@@ -5,6 +5,7 @@ import { EncounterPanel } from './EncounterPanel.js'
 import { PartyProvider } from './party.js'
 import { PartyPanel } from './PartyPanel.js'
 import { DndSettingsForm } from './Settings.js'
+import { SheetsPanel } from './SheetsPanel.js'
 import { SuppliesPanel } from './SuppliesPanel.js'
 
 const dndClient = defineClientModule({
@@ -17,6 +18,7 @@ const dndClient = defineClientModule({
     { id: 'party', title: 'Družina', icon: '🛡️', component: PartyPanel },
     { id: 'encounter', title: 'Encounter', icon: '⚔️', component: EncounterPanel },
     { id: 'supplies', title: 'Zásoby', icon: '🎒', component: SuppliesPanel },
+    { id: 'sheets', title: 'Sheety', icon: '📜', component: SheetsPanel },
   ],
   Settings: DndSettingsForm,
 })
