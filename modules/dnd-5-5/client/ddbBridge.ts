@@ -80,7 +80,7 @@ function onMessage(event: MessageEvent) {
     pendingRequests.delete(data.requestId)
     window.clearTimeout(request.timer)
     if (data.ok) request.resolve()
-    else request.reject(new Error(data.error || 'D&D Beyond změnu HP odmítl'))
+    else request.reject(new Error(data.error || 'D&D Beyond změnu odmítl'))
   }
 }
 
@@ -125,16 +125,24 @@ export function rescan(characterId: string): boolean {
   return true
 }
 
-export function adjustHp(characterId: string, mode: 'damage' | 'heal', amount: number): Promise<void> {
+/** Pokyn sheetu, na který userscript odpoví výsledkem; `noAnswer` = hláška, když neodpoví */
+function request(characterId: string, message: Record<string, unknown>, noAnswer: string): Promise<void> {
   const tab = tabs.get(characterId)
   if (!tab || tab.closed) return Promise.reject(new Error('Sheet postavy není otevřený – otevři ho tlačítkem v panelu'))
   const requestId = crypto.randomUUID()
   return new Promise((resolve, reject) => {
     const timer = window.setTimeout(() => {
       pendingRequests.delete(requestId)
-      reject(new Error('Sheet neodpověděl – je nainstalovaný userscript a tab je otevřený?'))
-    }, 15_000)
+      reject(new Error(noAnswer))
+    }, 20_000)
     pendingRequests.set(requestId, { resolve, reject, timer })
-    tab.postMessage({ source: 'solo-rpg', type: 'hp', mode, amount, requestId }, DDB_ORIGIN)
+    tab.postMessage({ source: 'solo-rpg', ...message, requestId }, DDB_ORIGIN)
   })
 }
+
+export const adjustHp = (characterId: string, mode: 'damage' | 'heal', amount: number) =>
+  request(characterId, { type: 'hp', mode, amount }, 'Sheet neodpověděl – je nainstalovaný userscript a tab je otevřený?')
+
+/** Utratí (`use`) nebo vrátí jeden slot kouzel dané úrovně */
+export const changeSlot = (characterId: string, level: number, use: boolean) =>
+  request(characterId, { type: 'slot', level, use }, 'Sheet neodpověděl – je v Tampermonkey userscript verze 1.2 a tab je otevřený?')

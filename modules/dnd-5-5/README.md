@@ -37,7 +37,8 @@ Klient (`client/`):
 - panel **Encounter** (⚔️) – výběr nestvůr (hledání, filtr zdroje a CR, vlastní položka), obtížnost vůči aktivním
   postavám, „Rozdat XP družině“ (zapíše `kind: 'encounter'` a encounter vyprázdní);
 - panel **Sheety** (📜) – karty postav ze sheetů D&D Beyond: AC, HP se zraněním a léčením (zapíše do sheetu),
-  volné sloty kouzel, útok kouzlem a DC, vybrané útoky a kouzla (zásah / DC, zranění) a seznam všech s ★ pro výběr
+  sloty kouzel (jako v D&D Beyond: ● utracený, ○ volný; klik na ○ utratí, na ● vrátí – userscript klikne na slot
+  v záložce Spells), útok kouzlem a DC, vybrané útoky a kouzla (zásah / DC, zranění) a seznam všech s ★ pro výběr
   (`sheet-card`; bez vybraných útoků ukazuje všechny). Funguje přes most `client/ddbBridge.ts` ↔ userscript
   `userscripts/dndbeyond-bridge.user.js` (Tampermonkey): sheet otevřený z aplikace (panel nebo 🔗 v liště postav)
   posílá stav přes `postMessage` oknu, které ho otevřelo, a na pokyn klikne v sheetu na Damage / Heal. Útoky

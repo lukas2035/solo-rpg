@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Solo RPG – most do D&D Beyond
 // @namespace    solo-rpg
-// @version      1.1
-// @description  Sheet D&D Beyond otevřený z aplikace Solo RPG posílá aplikaci HP, AC, útoky, kouzla a sloty a na její pokyn ubere nebo přidá HP.
+// @version      1.2
+// @description  Sheet D&D Beyond otevřený z aplikace Solo RPG posílá aplikaci HP, AC, útoky, kouzla a sloty a na její pokyn upraví HP a utratí nebo vrátí slot.
 // @match        https://www.dndbeyond.com/characters/*
 // @run-at       document-idle
 // @noframes
@@ -93,6 +93,16 @@
     }
   }
 
+  /** Úroveň skupiny kouzel podle nadpisu („Cantrip“ → 0, „2nd Level“ → 2); NaN = jiná skupina */
+  function groupLevel(group) {
+    const heading = text(group.querySelector('.ct-content-group__header-content'))
+    return /cantrip/i.test(heading) ? 0 : parseInt(heading, 10)
+  }
+  const spellGroups = panel => Array.from(panel.querySelectorAll('.ct-content-group'))
+    .filter(g => g.querySelector('.ct-spells-level') && !Number.isNaN(groupLevel(g)))
+  const groupSlots = group => Array.from(group.querySelectorAll('.ct-content-group__header .ct-slot-manager__slot'))
+  const isUsed = slot => slot.getAttribute('aria-checked') === 'true'
+
   function readSpells() {
     const panel = document.querySelector('.ct-primary-box__tab--spells')
     if (!panel) return
@@ -102,16 +112,10 @@
     details.slots = []
     details.spells = []
     const seen = new Set()
-    for (const group of panel.querySelectorAll('.ct-content-group')) {
-      if (!group.querySelector('.ct-spells-level')) continue
-      const heading = text(group.querySelector('.ct-content-group__header-content'))
-      const level = /cantrip/i.test(heading) ? 0 : parseInt(heading, 10)
-      if (Number.isNaN(level)) continue
-      const slots = group.querySelectorAll('.ct-content-group__header .ct-slot-manager__slot')
-      if (slots.length > 0) {
-        const used = Array.from(slots).filter(s => s.getAttribute('aria-checked') === 'true').length
-        details.slots.push({ level, total: slots.length, used })
-      }
+    for (const group of spellGroups(panel)) {
+      const level = groupLevel(group)
+      const slots = groupSlots(group)
+      if (slots.length > 0) details.slots.push({ level, total: slots.length, used: slots.filter(isUsed).length })
       // Vyšší úrovně opakují kouzla nižších (seslání vyšším slotem) – bereme každé kouzlo jen na jeho úrovni
       for (const spell of group.querySelectorAll('.ct-spells-spell')) {
         const name = text(spell.querySelector('.ct-spells-spell__label'))
@@ -133,21 +137,57 @@
   const tabButton = id => document.querySelector(`.ct-primary-box button[data-testid="${id}"]`)
   const activeTab = () => document.querySelector('.ct-primary-box button[data-testid][aria-checked="true"]')?.dataset.testid
 
-  /** Přepne záložku hlavního boxu a počká, až se vykreslí (tab na pozadí má časovače zpomalené) */
+  /** Počká, až platí podmínka (tab na pozadí má časovače zpomalené, proto velkorysý limit) */
+  async function waitFor(condition, timeout = 10000) {
+    for (let waited = 0; waited < timeout; waited += 100) {
+      if (condition()) return true
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    return condition()
+  }
+
+  /** Přepne záložku hlavního boxu a počká, až se vykreslí */
   async function showTab(id, panelSelector) {
     const button = tabButton(id)
     if (!button) return false
     if (!document.querySelector(panelSelector)) button.click()
-    for (let waited = 0; waited < 10000; waited += 100) {
-      if (document.querySelector(panelSelector)) return true
-      await new Promise(resolve => setTimeout(resolve, 100))
+    return waitFor(() => !!document.querySelector(panelSelector))
+  }
+
+  // Operace přepínající záložky běží po jedné, ať si nepřepínají záložku pod rukama
+  let queue = Promise.resolve()
+  const serial = task => (queue = queue.then(task, task))
+
+  /** Utratí (use = true) nebo vrátí jeden slot kouzel dané úrovně a vrátí sheet na záložku, kde byl */
+  async function changeSlot(level, use) {
+    const before = activeTab()
+    try {
+      if (!(await showTab('SPELLS', '.ct-primary-box__tab--spells'))) throw new Error('Na sheetu není záložka Spells')
+      const usedNow = () => {
+        const group = spellGroups(document.querySelector('.ct-primary-box__tab--spells')).find(g => groupLevel(g) === level)
+        const slots = group ? groupSlots(group) : []
+        return { slots, used: slots.filter(isUsed).length }
+      }
+      const { slots, used } = usedNow()
+      if (slots.length === 0) throw new Error(`Postava nemá sloty ${level}. úrovně`)
+      if (use && used >= slots.length) throw new Error(`Žádný volný slot ${level}. úrovně`)
+      if (!use && used === 0) throw new Error(`Žádný utracený slot ${level}. úrovně`)
+      // První volný / poslední utracený – funguje, ať D&D Beyond klik na slot bere jako přepnutí jednoho, nebo „do tohoto místa“
+      slots[use ? used : used - 1].click()
+      const expected = use ? used + 1 : used - 1
+      if (!(await waitFor(() => usedNow().used === expected, 5000))) throw new Error('D&D Beyond slot nezměnil')
+      readSpells()
+    } finally {
+      if (before && before !== activeTab()) tabButton(before)?.click()
     }
-    return false
   }
 
   let scanning = false
   /** Projde záložky Spells a Actions (kouzla a útoky) a vrátí sheet na záložku, kde byl */
-  async function scanTabs() {
+  function scanTabs() {
+    return serial(scanTabsNow)
+  }
+  async function scanTabsNow() {
     if (scanning) return
     scanning = true
     try {
@@ -224,6 +264,18 @@
       sendState(true)
     } else if (data.type === 'scan') {
       void scanTabs()
+    } else if (data.type === 'slot') {
+      void serial(async () => {
+        try {
+          const level = Math.floor(Number(data.level))
+          if (!(level >= 1 && level <= 9)) throw new Error('Neplatná úroveň slotu')
+          await changeSlot(level, data.use === true)
+          send({ type: 'result', requestId: data.requestId, ok: true })
+        } catch (error) {
+          send({ type: 'result', requestId: data.requestId, ok: false, error: String(error && error.message || error) })
+        }
+        sendState(true)
+      })
     }
   })
 

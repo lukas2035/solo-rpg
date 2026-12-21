@@ -4,6 +4,7 @@ import { inputClass } from '@solo-rpg/module-sdk/ui'
 import { EMPTY_SHEET_CARD, type SheetCard } from '../shared/index.js'
 import {
   adjustHp,
+  changeSlot,
   ddbCharacterId,
   isConnected,
   openSheets,
@@ -73,6 +74,13 @@ export function SheetsPanel() {
               notify(error instanceof Error ? error.message : 'HP se nepodařilo změnit.', 'error')
             }
           }}
+          onSlot={async (level, use) => {
+            try {
+              await changeSlot(ddbId, level, use)
+            } catch (error) {
+              notify(error instanceof Error ? error.message : 'Slot se nepodařilo změnit.', 'error')
+            }
+          }}
         />
       ))}
     </div>
@@ -87,9 +95,10 @@ interface CharacterCardProps {
   onOpen(): void
   onRescan(): void
   onAdjust(mode: 'damage' | 'heal', amount: number): Promise<void>
+  onSlot(level: number, use: boolean): Promise<void>
 }
 
-function CharacterCard({ characterId, name, sheet, connected, onOpen, onRescan, onAdjust }: CharacterCardProps) {
+function CharacterCard({ characterId, name, sheet, connected, onOpen, onRescan, onAdjust, onSlot }: CharacterCardProps) {
   const card = useQueuedData<SheetCard>('sheet-card', EMPTY_SHEET_CARD, 'Výběr útoků a kouzel se nepodařilo uložit.', characterId)
   const state = sheet?.state
   const hp = state?.hp
@@ -126,7 +135,7 @@ function CharacterCard({ characterId, name, sheet, connected, onOpen, onRescan, 
 
       {connected && <HpForm name={name} onAdjust={onAdjust} />}
 
-      {state?.slots && state.slots.length > 0 && <SlotsRow slots={state.slots} casting={state.casting ?? null} />}
+      {state?.slots && state.slots.length > 0 && <SlotsRow slots={state.slots} casting={state.casting ?? null} onSlot={connected ? onSlot : null} />}
 
       {(shownAttacks.length > 0 || shownSpells.length > 0) && (
         <div className="flex flex-col">
@@ -190,19 +199,53 @@ function HpForm({ name, onAdjust }: { name: string; onAdjust: CharacterCardProps
   )
 }
 
-function SlotsRow({ slots, casting }: { slots: DdbSlots[]; casting: { attack: string; dc: number } | null }) {
+interface SlotsRowProps {
+  slots: DdbSlots[]
+  casting: { attack: string; dc: number } | null
+  /** null = sheet není připojený, sloty jen ukazujeme */
+  onSlot: ((level: number, use: boolean) => Promise<void>) | null
+}
+
+/** Sloty kouzel jako v D&D Beyond: ● utracený (klik = vrátit), ○ volný (klik = utratit); utracené jsou vlevo */
+function SlotsRow({ slots, casting, onSlot }: SlotsRowProps) {
+  const [busy, setBusy] = useState<number | null>(null)
+
+  const click = async (level: number, use: boolean) => {
+    if (!onSlot || busy !== null) return
+    setBusy(level)
+    await onSlot(level, use)
+    setBusy(null)
+  }
+
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-      {slots.map(s => (
-        <span key={s.level} className="flex items-center gap-1" title={`Sloty ${s.level}. úrovně: volné ${s.total - s.used} z ${s.total}`}>
-          <span className="opacity-60">{s.level}.</span>
-          <span className="tracking-tight">
-            {Array.from({ length: s.total }, (_, i) => (
-              <span key={i} className={i < s.total - s.used ? 'text-[var(--accent)]' : 'opacity-30'}>{i < s.total - s.used ? '●' : '○'}</span>
-            ))}
+      {slots.map(s => {
+        const free = s.total - s.used
+        return (
+          <span key={s.level} className={`flex items-center gap-1 ${busy === s.level ? 'animate-pulse' : ''}`}
+            title={`Sloty ${s.level}. úrovně: volné ${free} z ${s.total}`}>
+            <span className="opacity-60">{s.level}.</span>
+            <span className="flex">
+              {Array.from({ length: s.total }, (_, i) => {
+                const available = i >= s.used
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    disabled={!onSlot || busy !== null}
+                    onClick={() => void click(s.level, available)}
+                    aria-label={available ? `Utratit slot ${s.level}. úrovně` : `Vrátit slot ${s.level}. úrovně`}
+                    title={onSlot ? (available ? 'Utratit slot' : 'Vrátit slot') : undefined}
+                    className={`px-px leading-none enabled:cursor-pointer enabled:hover:scale-125 transition-transform ${available ? 'opacity-70' : 'text-[var(--accent)]'}`}
+                  >
+                    {available ? '○' : '●'}
+                  </button>
+                )
+              })}
+            </span>
           </span>
-        </span>
-      ))}
+        )
+      })}
       {casting && <span className="opacity-60 ml-auto tabular-nums">kouzla {casting.attack} · DC {casting.dc}</span>}
     </div>
   )
