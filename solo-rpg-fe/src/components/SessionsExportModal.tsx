@@ -10,22 +10,31 @@ interface SessionsExportModalProps {
   onClose: () => void
 }
 
+type ExportTarget = 'copy' | 'download'
+
 /**
  * Dialog „Exportovat sezení“: hráč zaškrtne sezení, která se mají dostat do Markdownu,
- * a zkopíruje je do schránky nebo stáhne jako `.md` soubor. Výchozí stav = všechna sezení.
+ * a zkopíruje je do schránky nebo stáhne jako `.md` soubor. Výchozí stav = všechna sezení i s obsahem připojených scén.
+ * Když by v exportu chyběl obsah scén, dialog na to předem upozorní a nechá si to potvrdit.
  */
 export default function SessionsExportModal({ game, sessions, onClose }: SessionsExportModalProps) {
   const ordered = [...sessions].sort((a, b) => b.startedAt - a.startedAt)
   const [selected, setSelected] = useState<Set<string>>(() => new Set(ordered.map(s => s.id)))
   const [status, setStatus] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
-  const [includeScenes, setIncludeScenes] = useState(false)
+  const [includeScenes, setIncludeScenes] = useState(true)
   const [busy, setBusy] = useState(false)
+  /** Export čekající na potvrzení, že v něm nebude obsah scén */
+  const [pendingExport, setPendingExport] = useState<ExportTarget | null>(null)
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (pendingExport) setPendingExport(null)
+      else onClose()
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, pendingExport])
 
   const isSelection = selected.size < ordered.length
   const chosen = ordered.filter(s => selected.has(s.id))
@@ -48,9 +57,9 @@ export default function SessionsExportModal({ game, sessions, onClose }: Session
       return next
     })
 
-  const markdown = async (): Promise<string> => {
+  const markdown = async (withScenes: boolean): Promise<string> => {
     const sceneTitles = new Set(sessionSceneTitles(chosen))
-    if (!includeScenes || !sceneTitles.size) return buildSessionsMarkdown(game, chosen, ordered.length)
+    if (!withScenes || !sceneTitles.size) return buildSessionsMarkdown(game, chosen, ordered.length)
     // Obsah se načítá jen pro scény připojené k vybraným sezením
     const detail = await api.getGame(game)
     const entriesByScene: Record<string, StoryEntry[]> = {}
@@ -73,32 +82,38 @@ export default function SessionsExportModal({ game, sessions, onClose }: Session
     return buildSessionsMarkdown(game, chosen, ordered.length, appendix)
   }
 
-  const scenesNote = () => (includeScenes && chosenSceneCount ? ` včetně ${chosenSceneCount} připojených scén` : '')
-
-  const handleCopy = async () => {
+  const runExport = async (target: ExportTarget, withScenes: boolean) => {
     if (!chosen.length || busy) return
+    setPendingExport(null)
+    setStatus(null)
     setBusy(true)
+    const attachesScenes = withScenes && chosenSceneCount > 0
+    const scenesNote = attachesScenes ? ` včetně ${chosenSceneCount} připojených scén` : ' bez obsahu scén'
     try {
-      await navigator.clipboard.writeText(await markdown())
-      setStatus({ kind: 'ok', text: `Zkopírováno ${chosen.length} sezení${scenesNote()} do schránky.` })
+      const text = await markdown(withScenes)
+      if (target === 'copy') {
+        await navigator.clipboard.writeText(text)
+        setStatus({ kind: 'ok', text: `Zkopírováno ${chosen.length} sezení${scenesNote} do schránky.` })
+      } else {
+        downloadTextFile(sessionsExportFileName(game, isSelection), text)
+        setStatus({ kind: 'ok', text: `Staženo ${chosen.length} sezení${scenesNote} jako .md soubor.` })
+      }
     } catch {
-      setStatus({ kind: 'error', text: includeScenes && chosenSceneCount ? 'Načtení scén nebo kopírování do schránky selhalo.' : 'Kopírování do schránky selhalo.' })
+      const failed = target === 'copy' ? 'kopírování do schránky' : 'stažení souboru'
+      setStatus({ kind: 'error', text: attachesScenes ? `Načtení scén nebo ${failed} selhalo.` : `Export selhal (${failed}).` })
     } finally {
       setBusy(false)
     }
   }
 
-  const handleDownload = async () => {
-    if (!chosen.length || busy) return
-    setBusy(true)
-    try {
-      downloadTextFile(sessionsExportFileName(game, isSelection), await markdown())
-      setStatus({ kind: 'ok', text: `Staženo ${chosen.length} sezení${scenesNote()} jako .md soubor.` })
-    } catch {
-      setStatus({ kind: 'error', text: 'Načtení scén pro export selhalo.' })
-    } finally {
-      setBusy(false)
-    }
+  const requestExport = (target: ExportTarget) => {
+    if (includeScenes && chosenSceneCount) void runExport(target, true)
+    else setPendingExport(target)
+  }
+
+  const exportWithScenes = (target: ExportTarget) => {
+    setIncludeScenes(true)
+    void runExport(target, true)
   }
 
   return (
@@ -170,7 +185,7 @@ export default function SessionsExportModal({ game, sessions, onClose }: Session
         >
           <input
             type="checkbox"
-            checked={includeScenes}
+            checked={includeScenes && chosenSceneCount > 0}
             disabled={!chosenSceneCount}
             onChange={(e) => setIncludeScenes(e.target.checked)}
             className="mt-0.5 w-4 h-4 accent-[var(--accent)] cursor-pointer"
@@ -190,14 +205,49 @@ export default function SessionsExportModal({ game, sessions, onClose }: Session
           <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors">
             Zavřít
           </button>
-          <button type="button" onClick={() => void handleCopy()} disabled={!chosen.length || busy} className="px-4 py-2 rounded-lg border border-[var(--accent)]/60 text-[var(--accent)] font-semibold hover:border-[var(--accent)] hover:bg-black/60 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+          <button type="button" onClick={() => requestExport('copy')} disabled={!chosen.length || busy} className="px-4 py-2 rounded-lg border border-[var(--accent)]/60 text-[var(--accent)] font-semibold hover:border-[var(--accent)] hover:bg-black/60 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
             📋 Kopírovat do schránky
           </button>
-          <button type="button" onClick={() => void handleDownload()} disabled={!chosen.length || busy} className="px-4 py-2 rounded-lg bg-[var(--accent)] text-white font-semibold hover:opacity-80 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed">
+          <button type="button" onClick={() => requestExport('download')} disabled={!chosen.length || busy} className="px-4 py-2 rounded-lg bg-[var(--accent)] text-white font-semibold hover:opacity-80 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed">
             ⬇️ Stáhnout .md
           </button>
         </div>
       </div>
+
+      {pendingExport && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/80 flex items-center justify-center p-4"
+          onClick={(e) => { e.stopPropagation(); setPendingExport(null) }}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="sessions-export-warning"
+            className="bg-[#111] border-2 border-amber-400/70 rounded-xl p-6 w-[640px] max-w-full max-h-full overflow-y-auto flex flex-col gap-4 text-left text-[var(--text)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="sessions-export-warning" className="text-xl font-bold !text-amber-300">⚠️ Pozor, v exportu není obsah scén</h2>
+            <p className="text-sm opacity-80">
+              {chosenSceneCount
+                ? `Exportují se jen údaje o sezeních, tvoje hodnocení a popisy. Text připojených scén (${chosenSceneCount}) v exportu nebude, protože volba „Exportovat i připojené scény“ je odškrtnutá.`
+                : 'Vybraná sezení nemají připojené žádné scény, takže se exportují jen údaje o sezeních, tvoje hodnocení a popisy. Scény můžeš připojit úpravou sezení.'}
+            </p>
+            <div className="flex flex-wrap gap-2 justify-end text-sm">
+              <button type="button" autoFocus onClick={() => setPendingExport(null)} className="px-4 py-2 rounded-lg border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors mr-auto">
+                Zpět k exportu
+              </button>
+              <button type="button" onClick={() => void runExport(pendingExport, false)} className="px-4 py-2 rounded-lg border border-amber-400/70 text-amber-300 hover:bg-amber-400/10 transition-colors">
+                Exportovat bez scén
+              </button>
+              {chosenSceneCount > 0 && (
+                <button type="button" onClick={() => exportWithScenes(pendingExport)} className="px-4 py-2 rounded-lg bg-[var(--accent)] text-white font-semibold hover:opacity-80 transition-opacity">
+                  🎬 Přidat scény a exportovat
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
