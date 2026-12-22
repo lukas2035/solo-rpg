@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useBackdropClose } from '../utils/backdropClose'
 import { DEFAULT_PROSE_BACKGROUND, PROSE_FONT_LIGHT, type ImageRef, type Note, type ProseDoc, type SceneMeta } from '@solo-rpg/shared'
 import * as api from '../utils/api'
 import ProseEditor from './ProseEditor'
@@ -206,6 +207,7 @@ interface NoteTitleDialogProps {
 
 function NoteTitleDialog({ mode, initial, existing, onSubmit, onClose }: NoteTitleDialogProps) {
   const [value, setValue] = useState(initial)
+  const backdropProps = useBackdropClose(onClose)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
@@ -215,7 +217,7 @@ function NoteTitleDialog({ mode, initial, existing, onSubmit, onClose }: NoteTit
   const duplicate = existing.some(t => t.localeCompare(trimmed, 'cs', { sensitivity: 'accent' }) === 0)
 
   return (
-    <div className="fixed inset-0 z-[60] bg-black/70 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[60] bg-black/70 flex items-center justify-center p-4" {...backdropProps}>
       <form
         onSubmit={e => { e.preventDefault(); if (trimmed && !duplicate) onSubmit(trimmed) }}
         onClick={e => e.stopPropagation()}

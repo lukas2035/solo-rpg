@@ -3,6 +3,8 @@ import { CORRECTION_MODES, DEFAULT_NARRATOR_NAME, INTERACTIVE_TEXT_WIDTH_DEFAULT
 import type { CampaignPreferences, CorrectionMode, GameSettings } from '@solo-rpg/shared'
 import { useModuleHostInternal } from '../moduleHost/context'
 import ImageDropField from './ImageDropField'
+import { isCtrlEnter, useChangedSinceOpen, useUnsavedGuard } from '../hooks/useUnsavedGuard'
+import UnsavedChangesDialog from './UnsavedChangesDialog'
 import { inputClass } from '../utils/forms'
 import { clampInteractiveTextWidth, maxInteractiveTextWidth, useViewportWidth } from '../utils/interactiveView'
 
@@ -86,12 +88,15 @@ export default function CampaignSettingsModal({ gameName, onRename, narratorImag
   // Posuvník jde do šířky okna (vlevo musí zůstat místo na obrázek); uložená větší šířka z širšího monitoru se neořízne
   const widthMax = Math.max(maxInteractiveTextWidth(viewportWidth), preferences.interactiveTextWidth)
 
+  const dirty = useChangedSinceOpen([narratorName, narratorImageChanged, preferences])
+  const guard = useUnsavedGuard({ dirty, blocked: saving, onClose, onSave: () => void handleSubmit() })
+  const { requestClose } = guard
   useEffect(() => {
     if (covered) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') requestClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, covered])
+  }, [requestClose, covered])
 
   const setPreference = <K extends keyof CampaignPreferences>(key: K, value: CampaignPreferences[K]) =>
     setPreferences(prev => ({ ...prev, [key]: value }))
@@ -119,10 +124,12 @@ export default function CampaignSettingsModal({ gameName, onRename, narratorImag
   const rulesPreview = settings.rules.trim()
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" {...guard.backdropProps}>
       <form
+        {...guard.formProps}
         onSubmit={handleSubmit}
-        className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 w-[760px] max-w-full max-h-full overflow-y-auto flex flex-col gap-4"
+        onKeyDown={(e) => { if (isCtrlEnter(e)) void handleSubmit() }}
+        className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 w-[760px] max-w-full max-h-full outline-none overflow-y-auto flex flex-col gap-4"
         onClick={e => e.stopPropagation()}
       >
         <h2 className="text-xl font-bold text-[var(--accent)]">⚙️ Nastavení kampaně</h2>
@@ -342,10 +349,11 @@ export default function CampaignSettingsModal({ gameName, onRename, narratorImag
 
         {error && <p className="text-sm text-red-300">{error}</p>}
 
-        <div className="flex gap-3 justify-end">
+        <div className="flex gap-3 justify-end items-center">
+          <span className="text-xs text-[var(--text)] opacity-60">Ctrl+Enter uloží</span>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="px-4 py-2 rounded-lg border border-[var(--accent)]/40 text-[var(--text)] hover:border-[var(--accent)] transition-colors"
           >
             Zrušit
@@ -359,6 +367,7 @@ export default function CampaignSettingsModal({ gameName, onRename, narratorImag
           </button>
         </div>
       </form>
+      <UnsavedChangesDialog guard={guard} title="Nastavení kampaně má neuložené změny" />
     </div>
   )
 }

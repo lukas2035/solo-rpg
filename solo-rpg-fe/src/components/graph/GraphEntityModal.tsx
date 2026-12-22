@@ -4,7 +4,9 @@ import type { GraphEntity, GraphEntityKind, GraphEntityUpdateInput, GraphSnapsho
 import * as api from '../../utils/api'
 import { inputClass, selectAll } from '../../utils/forms'
 import { ancestors, byName, descendantIds, GRAPH_KIND_META, GRAPH_TABS, linksOf, scenesOf } from '../../utils/graph'
+import { isCtrlEnter, useUnsavedGuard } from '../../hooks/useUnsavedGuard'
 import ImageDropField from '../ImageDropField'
+import UnsavedChangesDialog from '../UnsavedChangesDialog'
 import ModuleSlot from '../../moduleHost/ModuleSlot'
 import GraphHistory from './GraphHistory'
 
@@ -42,7 +44,7 @@ const smallButton = 'px-2 py-1 rounded-md border border-[var(--accent)]/40 text-
 
 /** Detail entity grafu (jeden dialog pro všechny druhy): pole, tajemství, vazby, scény, historie, sloučení */
 export default function GraphEntityModal(props: GraphEntityModalProps) {
-  const { game, graph, scenes, entity, createKind, createParentId = null, imageUrl, currentStorylineId, onChanged, onCreated, onOpenEntity, onOpenScene, onCreateChild, onEditCharacter, moduleForm, onModuleErrors, onClose } = props
+  const { game, graph, scenes, entity, createKind, createParentId = null, imageUrl, currentStorylineId, onChanged, onCreated, moduleForm, onModuleErrors, onClose } = props
   const kind = entity?.kind ?? createKind
   const meta = GRAPH_KIND_META[kind]
   const isEdit = entity !== null
@@ -64,6 +66,8 @@ export default function GraphEntityModal(props: GraphEntityModalProps) {
   const [error, setError] = useState<string | null>(null)
   const [existingId, setExistingId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  /** Rozepsaná nová vazba (tlačítko Přidat ji založí hned, jinak se založí při uložení) */
+  const [linkDraft, setLinkDraft] = useState<LinkDraft>(EMPTY_LINK_DRAFT)
   const nameRef = useRef<HTMLInputElement | null>(null)
 
   // Entita se změnila zvenku (modul, jiné okno): pole, která hráč neupravil, převezmou novou hodnotu – Uložit by
@@ -78,11 +82,23 @@ export default function GraphEntityModal(props: GraphEntityModalProps) {
     setBase(entity)
   }
 
+  const dirty =
+    name !== (entity?.name ?? '') || splitAliases(aliases).join('\u0000') !== (entity?.aliases ?? []).join('\u0000') ||
+    state !== (entity?.state ?? '') || notes !== (entity?.notes ?? '') || (secret !== null && secret !== originalSecret) ||
+    parentId !== (entity ? entity.parentId ?? null : createParentId) || imageChanged || linkDraft.targetId !== ''
+  const guard = useUnsavedGuard({ dirty, blocked: busy, onClose, onSave: done => void handleSave(undefined, done) })
+  const { requestClose, requestLeave } = guard
+  // Odchod z detailu jinam formulář zahodí stejně jako zavření
+  const onOpenEntity = (target: GraphEntity) => requestLeave(() => props.onOpenEntity(target))
+  const onOpenScene = (scene: SceneMeta) => requestLeave(() => props.onOpenScene(scene))
+  const onCreateChild = (parent: GraphEntity) => requestLeave(() => props.onCreateChild(parent))
+  const onEditCharacter = (characterId: string) => requestLeave(() => props.onEditCharacter(characterId))
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') requestClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [requestClose])
 
   const parentCandidates = useMemo(() => {
     if (!hasParent) return []
@@ -129,7 +145,8 @@ export default function GraphEntityModal(props: GraphEntityModalProps) {
     return api.storeImage(game, kind === 'location' ? 'location' : 'illustration', image, entityName)
   }
 
-  const handleSave = async (e?: React.FormEvent) => {
+  /** `done` = kam po uložení (z potvrzení neuložených změn); jinak se dialog zavře / přepne na založenou entitu */
+  const handleSave = async (e?: React.FormEvent, done?: () => void) => {
     e?.preventDefault()
     if (busy) return
     const trimmed = name.trim()
@@ -168,11 +185,16 @@ export default function GraphEntityModal(props: GraphEntityModalProps) {
         const ref = await storeImage(trimmed)
         if (ref !== undefined) update.image = ref
         if (Object.keys(update).length) await api.updateGraphEntity(game, id, update)
+        if (linkDraft.targetId) {
+          await api.setGraphLink(game, id, linkDraft.targetId, linkDraft.note.trim())
+          setLinkDraft(EMPTY_LINK_DRAFT)
+        }
       }
       const moduleErrors = await moduleForm.submit(id)
       if (moduleErrors.length) onModuleErrors(moduleErrors)
       await onChanged()
-      if (entity) onClose()
+      if (done) done()
+      else if (entity) onClose()
       else onCreated(id)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Uložení selhalo.')
@@ -200,10 +222,12 @@ export default function GraphEntityModal(props: GraphEntityModalProps) {
   const existing = existingId ? byId.get(existingId) : undefined
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" {...guard.backdropProps}>
       <form
+        {...guard.formProps}
         onSubmit={handleSave}
-        className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 w-[820px] max-w-full max-h-full overflow-y-auto flex flex-col gap-4 text-left text-[var(--text)]"
+        onKeyDown={(e) => { if (isCtrlEnter(e)) void handleSave() }}
+        className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 w-[820px] max-w-full max-h-full outline-none overflow-y-auto flex flex-col gap-4 text-left text-[var(--text)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3">
@@ -319,6 +343,8 @@ export default function GraphEntityModal(props: GraphEntityModalProps) {
                 graph={graph}
                 links={links}
                 busy={busy}
+                draft={linkDraft}
+                onDraftChange={setLinkDraft}
                 onOpen={onOpenEntity}
                 onSet={(otherId, note) => act(() => api.setGraphLink(game, entity.id, otherId, note))}
                 onRemove={(otherId) => act(() => api.removeGraphLink(game, entity.id, otherId))}
@@ -369,8 +395,9 @@ export default function GraphEntityModal(props: GraphEntityModalProps) {
               <MergeButton entity={entity} graph={graph} busy={busy} onMerge={(removeId) => act(() => api.mergeGraphEntities(game, entity.id, removeId))} />
             </>
           )}
-          <div className="ml-auto flex gap-3">
-            <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors">
+          <div className="ml-auto flex gap-3 items-center">
+            {tab === 'detail' && <span className="text-xs opacity-60">Ctrl+Enter uloží</span>}
+            <button type="button" onClick={requestClose} className="px-4 py-2 rounded-lg border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors">
               {tab === 'history' ? 'Zavřít' : 'Zrušit'}
             </button>
             {tab === 'detail' && (
@@ -381,22 +408,27 @@ export default function GraphEntityModal(props: GraphEntityModalProps) {
           </div>
         </div>
       </form>
+      <UnsavedChangesDialog guard={guard} title={isEdit ? `„${entity.name}“ má neuložené změny` : 'Entita ještě není založená'} saveLabel={isEdit ? 'Uložit' : 'Vytvořit'} />
     </div>
   )
 }
 
+interface LinkDraft { targetId: string; note: string }
+const EMPTY_LINK_DRAFT: LinkDraft = { targetId: '', note: '' }
+
 /** Vazby s větami: úprava věty (uloží se při opuštění pole), odebrání, přidání nové */
-function LinksSection({ entity, graph, links, busy, onOpen, onSet, onRemove }: {
+function LinksSection({ entity, graph, links, busy, draft, onDraftChange, onOpen, onSet, onRemove }: {
   entity: GraphEntity
   graph: GraphSnapshot
   links: ReturnType<typeof linksOf>
   busy: boolean
+  draft: LinkDraft
+  onDraftChange: (draft: LinkDraft) => void
   onOpen: (entity: GraphEntity) => void
   onSet: (otherId: string, note: string) => Promise<void>
   onRemove: (otherId: string) => Promise<void>
 }) {
-  const [targetId, setTargetId] = useState('')
-  const [note, setNote] = useState('')
+  const { targetId, note } = draft
   const linked = new Set(links.map(l => l.other.id))
   const candidates = graph.entities.filter(e => e.id !== entity.id && !linked.has(e.id))
 
@@ -416,7 +448,10 @@ function LinksSection({ entity, graph, links, busy, onOpen, onSet, onRemove }: {
                 key={`${link.id}:${link.note}`}
                 placeholder="věta o vztahu (může zůstat prázdná)"
                 onBlur={(e) => { if (e.target.value.trim() !== link.note) void onSet(other.id, e.target.value.trim()) }}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } }}
+                onKeyDown={(e) => {
+                  // Esc: věta se ukládá opuštěním pole, zavření dialogu by ji jinak zahodilo
+                  if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } else if (e.key === 'Escape') e.currentTarget.blur()
+                }}
                 className={`${inputClass} py-1 text-sm flex-1`}
               />
               {link.by === 'ai' && <span className="text-xs opacity-60" title="Větu napsala AI">🤖</span>}
@@ -427,7 +462,7 @@ function LinksSection({ entity, graph, links, busy, onOpen, onSet, onRemove }: {
       )}
       {candidates.length > 0 && (
         <div className="flex items-center gap-2">
-          <select value={targetId} onChange={(e) => setTargetId(e.target.value)} className={`${inputClass} py-1 text-sm max-w-[16rem]`}>
+          <select value={targetId} onChange={(e) => onDraftChange({ targetId: e.target.value, note })} className={`${inputClass} py-1 text-sm max-w-[16rem]`}>
             <option value="">＋ Přidat vazbu s…</option>
             {GRAPH_TABS.map(k => {
               const ofKind = candidates.filter(e => e.kind === k).sort(byName)
@@ -440,8 +475,8 @@ function LinksSection({ entity, graph, links, busy, onOpen, onSet, onRemove }: {
           </select>
           {targetId && (
             <>
-              <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="věta o vztahu" className={`${inputClass} py-1 text-sm flex-1`} />
-              <button type="button" disabled={busy} onClick={() => void onSet(targetId, note.trim()).then(() => { setTargetId(''); setNote('') })} className={smallButton}>Přidat</button>
+              <input type="text" value={note} onChange={(e) => onDraftChange({ targetId, note: e.target.value })} placeholder="věta o vztahu" className={`${inputClass} py-1 text-sm flex-1`} />
+              <button type="button" disabled={busy} onClick={() => void onSet(targetId, note.trim()).then(() => onDraftChange(EMPTY_LINK_DRAFT))} className={smallButton}>Přidat</button>
             </>
           )}
         </div>

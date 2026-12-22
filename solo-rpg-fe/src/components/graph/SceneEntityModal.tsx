@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { GraphEntityKind, GraphSnapshot, SceneMeta } from '@solo-rpg/shared'
 import * as api from '../../utils/api'
+import { useBackdropClose } from '../../utils/backdropClose'
 import { inputClass } from '../../utils/forms'
 import { byName, GRAPH_KIND_META, GRAPH_TABS } from '../../utils/graph'
 
@@ -28,6 +29,7 @@ export default function SceneEntityModal({ game, graph, scene, onChanged, onClos
   const [error, setError] = useState<string | null>(null)
   const [conflictId, setConflictId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const backdropProps = useBackdropClose(onClose)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -66,7 +68,7 @@ export default function SceneEntityModal({ game, graph, scene, onChanged, onClos
   const conflict = conflictId ? graph.entities.find(e => e.id === conflictId) : undefined
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" {...backdropProps}>
       <form onSubmit={handleSubmit} onClick={(e) => e.stopPropagation()} className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 w-[560px] max-w-full max-h-full overflow-y-auto flex flex-col gap-4 text-[var(--text)] text-left">
         <h2 className="text-xl font-bold text-[var(--accent)]">Entita do scény „{scene.title}“</h2>
         <p className="text-sm opacity-80 -mt-2">

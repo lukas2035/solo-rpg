@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { isCtrlEnter, useChangedSinceOpen, useUnsavedGuard } from '../hooks/useUnsavedGuard'
+import UnsavedChangesDialog from './UnsavedChangesDialog'
 import { inputClass } from '../utils/forms'
 
 export interface RulesFormValues {
@@ -21,11 +23,13 @@ export default function RulesModal({ rules: initialRules, onSubmit, onClose }: R
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const guard = useUnsavedGuard({ dirty: useChangedSinceOpen(rules), blocked: saving, onClose, onSave: () => void handleSubmit() })
+  const { requestClose } = guard
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') requestClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [requestClose])
 
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault()
@@ -43,10 +47,12 @@ export default function RulesModal({ rules: initialRules, onSubmit, onClose }: R
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" {...guard.backdropProps}>
       <form
+        {...guard.formProps}
         onSubmit={handleSubmit}
-        className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 w-[720px] max-w-full max-h-full overflow-y-auto flex flex-col gap-4"
+        onKeyDown={(e) => { if (isCtrlEnter(e)) void handleSubmit() }}
+        className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 w-[720px] max-w-full max-h-full outline-none overflow-y-auto flex flex-col gap-4"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-xl font-bold text-[var(--accent)]">🎲 Pravidla pod příběhem</h2>
@@ -63,12 +69,6 @@ export default function RulesModal({ rules: initialRules, onSubmit, onClose }: R
             autoFocus
             value={rules}
             onChange={(e) => setRules(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && e.ctrlKey) {
-                e.preventDefault()
-                void handleSubmit()
-              }
-            }}
             placeholder={'Např.: Vampire: The Masquerade 5e. Hody zapisuju jako „Síla + Rvačka: 3 úspěchy vs. obtížnost 2“.\nOrákulum: d20 – 1–5 ne a komplikace, 6–10 ne, 11–15 ano, 16–20 ano a bonus.'}
             className={`${inputClass} font-mono text-sm resize-y whitespace-pre-wrap`}
           />
@@ -76,10 +76,11 @@ export default function RulesModal({ rules: initialRules, onSubmit, onClose }: R
 
         {error &&  <p className="text-sm text-red-300">{error}</p>}
 
-        <div className="flex gap-3 justify-end">
+        <div className="flex gap-3 justify-end items-center">
+          <span className="text-xs text-[var(--text)] opacity-60">Ctrl+Enter uloží</span>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="px-4 py-2 rounded-lg border border-[var(--accent)]/40 text-[var(--text)] hover:border-[var(--accent)] transition-colors"
           >
             Zrušit
@@ -93,6 +94,7 @@ export default function RulesModal({ rules: initialRules, onSubmit, onClose }: R
           </button>
         </div>
       </form>
+      <UnsavedChangesDialog guard={guard} title="Pravidla mají neuložené změny" />
     </div>
   )
 }

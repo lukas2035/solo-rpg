@@ -30,5 +30,5 @@ function SlotPlaceholder({ store, name, moduleId, props }: { store: SlotStore; n
     if (element) store.set({ key, name, moduleId, props, element })
   })
   useLayoutEffect(() => () => store.delete(key), [store, key])
-  return <div ref={setElement} className="contents" />
+  return <div ref={setElement} data-module-slot={name} className="contents" />
 }

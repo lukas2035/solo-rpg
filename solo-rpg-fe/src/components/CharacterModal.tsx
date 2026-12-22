@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { DEFAULT_PROSE_BACKGROUND, type Character } from '@solo-rpg/shared'
 import type { ModuleForm } from '@solo-rpg/module-sdk/client'
 import ModuleSlot from '../moduleHost/ModuleSlot'
 import ProseBackgroundModal, { type ProseBackgroundDraft } from './ProseBackgroundModal'
 import { assetUrl, useAssetVersion } from '../utils/api'
+import { isCtrlEnter, useChangedSinceOpen, useUnsavedGuard } from '../hooks/useUnsavedGuard'
+import UnsavedChangesDialog from './UnsavedChangesDialog'
+import { useEscapeKey } from '../utils/escapeKey'
 import { inputClass, selectAll } from '../utils/forms'
 
 /** Hodnoty formuláře; `image` = undefined → portrét beze změny, null → odstranit, string → nový (odkaz z knihovny, data:/http URL) */
@@ -75,13 +78,10 @@ export default function CharacterModal({ game, onLibraryChanged, character, imag
   const [saving, setSaving] = useState(false)
   const firstNameRef = useRef<HTMLInputElement | null>(null)
 
-  useEffect(() => {
-    // Při otevřeném výběru portrétu si Esc odchytí ten
-    if (portraitOpen) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, portraitOpen])
+  const dirty = useChangedSinceOpen([firstName, lastName, nickname, link, player, notes, imageChanged])
+  const guard = useUnsavedGuard({ dirty, blocked: saving, onClose, onSave: () => void handleSubmit() })
+  // Společný zásobník Esc: dialog se otevírá i nad jiným dialogem a výběr portrétu zase nad ním
+  useEscapeKey(guard.requestClose)
 
   const handleFirstNameChange = (value: string) => {
     setFirstName(value)
@@ -163,17 +163,19 @@ export default function CharacterModal({ game, onLibraryChanged, character, imag
   }
 
   const submitOnEnter = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.ctrlKey) {
       e.preventDefault()
       void handleSubmit()
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" {...guard.backdropProps}>
       <form
+        {...guard.formProps}
         onSubmit={handleSubmit}
-        className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 w-[720px] max-w-full max-h-full overflow-y-auto flex flex-col gap-4"
+        onKeyDown={(e) => { if (isCtrlEnter(e)) void handleSubmit() }}
+        className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 w-[720px] max-w-full max-h-full outline-none overflow-y-auto flex flex-col gap-4"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-xl font-bold text-[var(--accent)]">{isEdit ? 'Upravit postavu' : 'Nová postava'}</h2>
@@ -282,12 +284,6 @@ export default function CharacterModal({ game, onLibraryChanged, character, imag
             value={notes}
             onFocus={selectAll}
             onChange={(e) => setNotes(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && e.ctrlKey) {
-                e.preventDefault()
-                void handleSubmit()
-              }
-            }}
             placeholder="Popis, vzhled, motivace, vztahy…"
             className={`${inputClass} font-mono text-sm resize-y whitespace-pre-wrap`}
           />
@@ -310,10 +306,11 @@ export default function CharacterModal({ game, onLibraryChanged, character, imag
               Smazat
             </button>
           )}
-          <div className="ml-auto flex gap-3">
+          <div className="ml-auto flex gap-3 items-center">
+            <span className="text-xs text-[var(--text)] opacity-60">Ctrl+Enter uloží</span>
             <button
               type="button"
-              onClick={onClose}
+              onClick={guard.requestClose}
               className="px-4 py-2 rounded-lg border border-[var(--accent)]/40 text-[var(--text)] hover:border-[var(--accent)] transition-colors"
             >
               Zrušit
@@ -329,6 +326,7 @@ export default function CharacterModal({ game, onLibraryChanged, character, imag
         </div>
       </form>
 
+      <UnsavedChangesDialog guard={guard} title={isEdit ? 'Postava má neuložené změny' : 'Postava ještě není vytvořená'} saveLabel={isEdit ? 'Uložit' : 'Vytvořit'} />
       {portraitOpen && (
         <div onClick={(e) => e.stopPropagation()}>
           <ProseBackgroundModal

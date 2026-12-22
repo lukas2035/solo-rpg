@@ -8,6 +8,8 @@ import ProseBackgroundModal, { type ProseBackgroundDraft } from './ProseBackgrou
 import CharacterPicker from './CharacterPicker'
 import type { CharacterOption } from '../utils/characterOptions'
 import type { CharacterFormValues } from './CharacterModal'
+import { isCtrlEnter, useChangedSinceOpen, useUnsavedGuard } from '../hooks/useUnsavedGuard'
+import UnsavedChangesDialog from './UnsavedChangesDialog'
 import { inputClass, selectAll } from '../utils/forms'
 import { assetUrl, useAssetVersion } from '../utils/api'
 
@@ -104,7 +106,10 @@ interface SceneModalProps {
   moduleForm: ModuleForm
 }
 
-/** Dialog pro vytvoření a úpravu scény (název, pozice, obrázek = pozadí scény, markdown popis, shrnutí děje, přítomné postavy) */
+/**
+ * Dialog pro vytvoření a úpravu scény (název, pozice, obrázek = pozadí scény, markdown popis, shrnutí děje, přítomné
+ * postavy). Ctrl+Enter ukládá odkudkoli, Enter v jednořádkových polích; zavření s neuloženými změnami se potvrzuje.
+ */
 export default function SceneModal({ game, onLibraryChanged, scene, scenes, image, defaultMode = 'play', defaultAdult = false, defaultTitle = '', defaultCharacters = [], defaultAiCharacters = [], defaultLocation = null, allCharacters, allLocations = [], onCreateLocation, storylines = [], onCreateStoryline, defaultStorylineId = null, storylineCharacters, allNotes = [], defaultNotes = [], required = false, onSubmit, onCreateCharacter, onSummarize, onDelete, onClose, moduleForm }: SceneModalProps) {
   const isEdit = scene !== null
   const sorted = [...scenes].sort((a, b) => a.order - b.order)
@@ -143,16 +148,33 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const titleRef = useRef<HTMLInputElement | null>(null)
+  const submitRef = useRef<HTMLButtonElement | null>(null)
+  const summarizeRef = useRef<HTMLButtonElement | null>(null)
 
-  const close = () => { if (!required) onClose() }
+  const dirty = useChangedSinceOpen([
+    title, mode, adult, offStory, order, description, aiPrompt, summary, [...selected].sort(), [...aiSelected].sort(),
+    location, newLocation?.trim() || null, storylineId, newStoryline?.trim() || null, [...notes].sort(), imageChanged,
+  ])
+  const guard = useUnsavedGuard({ dirty: dirty || summarizing, blocked: required || saving, onClose, onSave: () => void handleSubmit() })
+  const { requestClose, confirming } = guard
 
   useEffect(() => {
     // Při otevřeném dialogu pozadí scény Esc zavírá jen ten (dialogy výběru postav si Esc odchytí samy)
     if (required || backgroundOpen) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') requestClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, required, backgroundOpen])
+  }, [requestClose, required, backgroundOpen])
+
+  // Tlačítko AI se během shrnování vypne a zaměření se ztratí → po dokončení na Uložit, ať Enter rovnou uloží
+  const wasSummarizingRef = useRef(false)
+  useEffect(() => {
+    const finished = wasSummarizingRef.current && !summarizing
+    wasSummarizingRef.current = summarizing
+    if (!finished || confirming) return
+    const active = document.activeElement
+    if (!active || active === document.body || active === summarizeRef.current) submitRef.current?.focus()
+  }, [summarizing, confirming])
 
   const handleImageChange = (next: string | null) => {
     setEditImage(next)
@@ -193,7 +215,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
 
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault()
-    if (saving) return
+    if (saving || summarizing) return
     const trimmed = title.trim()
     if (!trimmed) {
       setError('Vyplň název scény.')
@@ -250,10 +272,12 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={close}>
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" {...guard.backdropProps}>
       <form
+        {...guard.formProps}
         onSubmit={handleSubmit}
-        className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 w-[720px] max-w-full max-h-full overflow-y-auto flex flex-col gap-4"
+        onKeyDown={(e) => { if (isCtrlEnter(e)) void handleSubmit() }}
+        className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 w-[720px] outline-none max-w-full max-h-full overflow-y-auto flex flex-col gap-4"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-xl font-bold text-[var(--accent)]">{isEdit ? 'Upravit scénu' : required ? 'První scéna' : 'Nová scéna'}</h2>
@@ -272,7 +296,6 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
                 value={title}
                 onFocus={selectAll}
                 onChange={(e) => setTitle(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void handleSubmit() } }}
                 className={inputClass}
               />
             </label>
@@ -388,12 +411,6 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
                 value={description}
                 onFocus={selectAll}
                 onChange={(e) => setDescription(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && e.ctrlKey) {
-                    e.preventDefault()
-                    void handleSubmit()
-                  }
-                }}
                 placeholder="Kde se scéna odehrává, kdo je přítomen, co je ve hře…"
                 className={`${inputClass} font-mono text-sm resize-y whitespace-pre-wrap flex-1`}
               />
@@ -448,6 +465,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
             )}
             {isEdit && onSummarize && (
               <button
+                ref={summarizeRef}
                 type="button"
                 onClick={handleSummarize}
                 disabled={summarizing || saving}
@@ -462,12 +480,6 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
             rows={6}
             value={summary}
             onChange={(e) => setSummary(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && e.ctrlKey) {
-                e.preventDefault()
-                void handleSubmit()
-              }
-            }}
             placeholder="Co se ve scéně stalo, klíčová rozhodnutí, odhalení, otevřené otázky…"
             className={`${inputClass} font-mono text-sm resize-y whitespace-pre-wrap ${summarizing ? 'animate-pulse' : ''}`}
           />
@@ -539,19 +551,22 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
               Smazat
             </button>
           )}
-          <div className="ml-auto flex gap-3">
+          <div className="ml-auto flex gap-3 items-center">
+            <span className="text-xs text-[var(--text)] opacity-60">Ctrl+Enter {isEdit ? 'uloží' : 'vytvoří'} scénu</span>
             {!required && (
               <button
                 type="button"
-                onClick={onClose}
+                onClick={requestClose}
                 className="px-4 py-2 rounded-lg border border-[var(--accent)]/40 text-[var(--text)] hover:border-[var(--accent)] transition-colors"
               >
                 Zrušit
               </button>
             )}
             <button
+              ref={submitRef}
               type="submit"
-              disabled={saving}
+              disabled={saving || summarizing}
+              title={summarizing ? 'Počkej, až AI dokončí shrnutí' : undefined}
               className="px-4 py-2 rounded-lg bg-[var(--accent)] text-white font-semibold hover:opacity-80 transition-opacity disabled:opacity-50"
             >
               {saving ? 'Ukládám…' : isEdit ? 'Uložit' : 'Vytvořit'}
@@ -573,6 +588,16 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
           />
         </div>
       )}
+
+      <UnsavedChangesDialog
+        guard={guard}
+        title={summarizing ? 'AI ještě shrnuje děj' : isEdit ? 'Scéna má neuložené změny' : 'Scéna ještě není vytvořená'}
+        message={summarizing
+          ? 'Když dialog zavřeš, o shrnutí i ostatní neuložené změny přijdeš. Uložit půjde, až AI skončí.'
+          : 'Když dialog zavřeš bez uložení, o vyplněné údaje přijdeš.'}
+        saveLabel={isEdit ? 'Uložit' : 'Vytvořit'}
+        canSave={!summarizing}
+      />
     </div>
   )
 }

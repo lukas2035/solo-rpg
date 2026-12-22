@@ -159,8 +159,9 @@ export default function CharacterPicker({ game, label, allCharacters, selected, 
           onClose={() => setDialogOpen(false)}
         />
       )}
+      {/* Esc si řeší dialog postavy sám (neuložené změny potvrzuje) */}
       {creating && (
-        <NestedDialog onEscape={() => setCreating(false)}>
+        <NestedDialog active={false} onEscape={() => setCreating(false)}>
           <CharacterModal game={game} character={null} image={null} onSubmit={handleCreate} onClose={() => setCreating(false)} />
         </NestedDialog>
       )}

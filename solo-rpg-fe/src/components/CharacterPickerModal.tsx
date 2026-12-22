@@ -238,8 +238,9 @@ export default function CharacterPickerModal({ game, title = 'Vybrat postavy', a
         </div>
       </div>
 
+      {/* Esc si řeší dialog postavy sám (neuložené změny potvrzuje) */}
       {creating && (
-        <NestedDialog onEscape={() => setCreating(false)}>
+        <NestedDialog active={false} onEscape={() => setCreating(false)}>
           <CharacterModal
             game={game}
             character={null}

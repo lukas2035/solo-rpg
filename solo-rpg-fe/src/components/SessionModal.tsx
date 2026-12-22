@@ -3,6 +3,8 @@ import { SESSION_DESCRIPTION_MAX, sessionDurationSeconds, type GameSession, type
 import { inputClass } from '../utils/forms'
 import * as api from '../utils/api'
 import type { useSessionTimer } from '../hooks/useSessionTimer'
+import { isCtrlEnter, useUnsavedGuard } from '../hooks/useUnsavedGuard'
+import UnsavedChangesDialog from './UnsavedChangesDialog'
 import SessionsExportModal from './SessionsExportModal'
 import { formatSessionDate as formatDate, formatSessionDuration as formatDuration, formatSessionFun as formatFun } from '../utils/exportSessions'
 
@@ -216,13 +218,20 @@ export default function SessionModal({ game, timer, scenes, currentSceneId, onCl
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [editing, setEditing] = useState<EditState | null>(null)
+  const [savingEdit, setSavingEdit] = useState(false)
   const [exporting, setExporting] = useState(false)
 
+  // Nové sezení drží stopky (zavřením dialogu nezmizí), chrání se jen úprava už uloženého
+  const editedSession = editing ? sessions?.find(s => s.id === editing.id) : undefined
+  const dirty = editing !== null && editedSession !== undefined && JSON.stringify(editing) !== JSON.stringify(toEditState(editedSession))
+  const guard = useUnsavedGuard({ dirty, blocked: savingEdit, onClose, onSave: done => { if (editedSession) void handleEditSave(editedSession, done) } })
+  const { requestClose, requestLeave } = guard
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !exporting) onClose() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !exporting) requestClose() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, exporting])
+  }, [requestClose, exporting])
 
   useEffect(() => {
     api.listSessions(game).then(setSessions).catch(err => setError(err instanceof Error ? err.message : 'Načtení sezení selhalo.'))
@@ -276,8 +285,9 @@ export default function SessionModal({ game, timer, scenes, currentSceneId, onCl
     }
   }
 
-  const handleEditSave = async (session: GameSession) => {
-    if (!editing) return
+  const handleEditSave = async (session: GameSession, done?: () => void) => {
+    if (!editing || savingEdit) return
+    setSavingEdit(true)
     try {
       const saved = await api.updateSession(game, session.id, {
         startedAt: session.startedAt,
@@ -290,8 +300,11 @@ export default function SessionModal({ game, timer, scenes, currentSceneId, onCl
       })
       setSessions(prev => (prev ?? []).map(s => (s.id === session.id ? saved : s)))
       setEditing(null)
+      done?.()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Uložení změn selhalo.')
+    } finally {
+      setSavingEdit(false)
     }
   }
 
@@ -300,14 +313,15 @@ export default function SessionModal({ game, timer, scenes, currentSceneId, onCl
   const avgFun = list.length ? list.reduce((sum, s) => sum + s.fun, 0) / list.length : 0
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" {...guard.backdropProps}>
       <div
-        className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 w-[720px] max-w-full max-h-full overflow-y-auto flex flex-col gap-5 text-left text-[var(--text)]"
+        {...guard.formProps}
+        className="bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 outline-none w-[720px] max-w-full max-h-full overflow-y-auto flex flex-col gap-5 text-left text-[var(--text)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-bold text-[var(--accent)]">⏱️ Herní sezení – {game}</h2>
-          <button type="button" onClick={onClose} title="Zavřít (Esc)" className="px-2 py-1 rounded-md border border-[var(--accent)]/40 hover:border-[var(--accent)] text-sm transition-colors">✕</button>
+          <button type="button" onClick={requestClose} title="Zavřít (Esc)" className="px-2 py-1 rounded-md border border-[var(--accent)]/40 hover:border-[var(--accent)] text-sm transition-colors">✕</button>
         </div>
 
         {/* Stopky */}
@@ -430,12 +444,12 @@ export default function SessionModal({ game, timer, scenes, currentSceneId, onCl
                     <span className="text-amber-300 font-bold">★ {formatFun(session.fun)}</span>
                     {session.adult && <span title="Obsah pro dospělé (erotika a sex)">🔞</span>}
                     <span className="ml-auto flex gap-1">
-                      <button type="button" title="Upravit hodnocení, popis, scény, dobu a označení 🔞" onClick={() => setEditing(editing?.id === session.id ? null : toEditState(session))} className="px-2 py-0.5 rounded-md border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors">✏️</button>
+                      <button type="button" title="Upravit hodnocení, popis, scény, dobu a označení 🔞" onClick={() => requestLeave(() => setEditing(editing?.id === session.id ? null : toEditState(session)))} className="px-2 py-0.5 rounded-md border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors">✏️</button>
                       <button type="button" title="Smazat sezení" onClick={() => void handleDelete(session)} className="px-2 py-0.5 rounded-md border border-red-400/40 text-red-300 hover:border-red-400 transition-colors">✕</button>
                     </span>
                   </div>
                   {editing?.id === session.id ? (
-                    <div className="mt-3 flex flex-col gap-2">
+                    <div className="mt-3 flex flex-col gap-2" onKeyDown={(e) => { if (isCtrlEnter(e)) void handleEditSave(session) }}>
                       <FunRating value={editing.fun} onChange={(fun) => setEditing(prev => (prev ? { ...prev, fun } : prev))} />
                       <textarea value={editing.description} onChange={(e) => setEditing(prev => (prev ? { ...prev, description: e.target.value } : prev))} rows={3} className={`${inputClass} resize-y text-sm`} />
                       <AdultCheckbox checked={editing.adult} onChange={(adult) => setEditing(prev => (prev ? { ...prev, adult } : prev))} />
@@ -467,9 +481,10 @@ export default function SessionModal({ game, timer, scenes, currentSceneId, onCl
                           />
                         )}
                       </div>
-                      <div className="flex gap-2">
-                        <button type="button" onClick={() => void handleEditSave(session)} className="px-3 py-1 rounded-md bg-[var(--accent)] text-white text-xs font-bold">Uložit</button>
-                        <button type="button" onClick={() => setEditing(null)} className="px-3 py-1 rounded-md border border-[var(--accent)]/40 text-xs">Zrušit</button>
+                      <div className="flex gap-2 items-center">
+                        <button type="button" disabled={savingEdit} onClick={() => void handleEditSave(session)} className="disabled:opacity-50 px-3 py-1 rounded-md bg-[var(--accent)] text-white text-xs font-bold">Uložit</button>
+                        <button type="button" onClick={() => requestLeave(() => setEditing(null))} className="px-3 py-1 rounded-md border border-[var(--accent)]/40 text-xs">Zrušit</button>
+                        <span className="text-xs opacity-60">Ctrl+Enter uloží</span>
                       </div>
                     </div>
                   ) : (
@@ -493,6 +508,7 @@ export default function SessionModal({ game, timer, scenes, currentSceneId, onCl
           )}
         </div>
       </div>
+      <UnsavedChangesDialog guard={guard} title="Úprava sezení není uložená" />
       {exporting && <SessionsExportModal game={game} sessions={list} onClose={() => setExporting(false)} />}
     </div>
   )

@@ -4,6 +4,7 @@ import { moduleAiUsageId } from '@solo-rpg/module-sdk'
 import * as api from '../utils/api'
 import { useEnabledModuleManifests } from '../moduleHost/context'
 import { MODULE_MANIFESTS, manifestById, moduleAiLabel } from '../moduleHost/registry'
+import { useBackdropClose } from '../utils/backdropClose'
 import { inputClass } from '../utils/forms'
 import AiEditModal from './AiEditModal'
 import AiRequestHistory from './AiRequestHistory'
@@ -97,6 +98,7 @@ export default function AiSettingsModal({ game, scene = null, onClose }: AiSetti
   /** Otevřený dialog AI: `new` = nová, jinak id upravované AI */
   const [editing, setEditing] = useState<string | null>(null)
   const [previewOpen, setPreviewOpen] = useState(false)
+  const backdropProps = useBackdropClose(onClose)
 
   useEffect(() => {
     // Při otevřeném dialogu AI nebo náhledu kontextu si Esc odchytí ten
@@ -154,7 +156,7 @@ export default function AiSettingsModal({ game, scene = null, onClose }: AiSetti
   const editingAi = editing && editing !== 'new' ? config?.ais.find(a => a.id === editing) ?? null : null
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" {...backdropProps}>
       <div
         className={`bg-[#111] border-2 border-[var(--accent)]/60 rounded-xl p-6 max-w-full max-h-full overflow-y-auto flex flex-col gap-4 text-left text-sm text-[var(--text)] ${tab === 'history' ? 'w-[1100px]' : 'w-[820px]'}`}
         onClick={(e) => e.stopPropagation()}
