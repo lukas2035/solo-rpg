@@ -55,9 +55,15 @@ export class ObsidianExporter {
     const sceneIds = new Map<string, string>()
     for (const scene of [...detail.scenes].sort((a, b) => a.order - b.order)) {
       await tick()
+      const gallery: string[] = []
+      for (const ref of scene.gallery) {
+        const copied = await image(ref, 'illustration', scene.title)
+        if (copied) gallery.push(copied)
+      }
       const created = await target.createScene(game, {
         ...scene,
         order: undefined,
+        gallery,
         image: await image(scene.image, 'scene', scene.title),
         proseBackground: { ...scene.proseBackground, image: await image(scene.proseBackground.image, 'texture', scene.title) },
       })

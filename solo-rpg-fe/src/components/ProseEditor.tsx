@@ -9,6 +9,7 @@ import Highlight from '@tiptap/extension-highlight'
 import { importedTablesToNodes, PROSE_AUDIO_NODE, type ImageRef, type ProseAiRequest, type ProseBackground, type ProseDoc, type ProseFont, type ProseFontPreset, type ProseImageLayout, type ProsePromptEntry, type ProseSound, type SceneCorrectionRequest, type SceneCorrectionResponse } from '@solo-rpg/shared'
 import { assetUrl, useAssetVersion } from '../utils/api'
 import { proseBackgroundStyle, proseFontStyle } from '../utils/proseStyle'
+import { imageFilesFrom, imageUrlFromTransfer } from '../utils/imageTransfer'
 import ProseAiModal, { type ProseAiDraft, type ProseRewriteTarget } from './ProseAiModal'
 import ProseCorrectionModal from './ProseCorrectionModal'
 import ProseBackgroundModal, { type ProseBackgroundDraft } from './ProseBackgroundModal'
@@ -113,6 +114,8 @@ interface ProseEditorProps {
   blockBadges?: (blockId: string) => React.ReactNode
   /** Vlastní obsah na konci lišty, před stavem uložení (slot modulů `scene.proseToolbar`) */
   toolbarEnd?: React.ReactNode
+  /** Úzký sloupec vpravo od textu (galerie fotopříběhu); má výšku stránky a při posouvání textu zůstává na místě */
+  aside?: React.ReactNode
   ref?: Ref<ProseEditorHandle>
 }
 
@@ -357,8 +360,6 @@ function ProseImageView({ node, updateAttributes, deleteNode, selected, editor, 
   )
 }
 
-const isImageFile = (file: File) => file.type.startsWith('image/')
-
 /** Markdown části dokumentu mezi pozicemi (přes @tiptap/markdown; obrázky jako `![alt](src)`) */
 function rangeToMarkdown(ed: Editor, from: number, to: number): string {
   if (to <= from) return ''
@@ -418,14 +419,6 @@ function replaceRangeWithMarkdown(ed: Editor, range: AiSelectionRange, markdown:
   if (tr.docChanged) ed.view.dispatch(tr)
 }
 
-/** Vytáhne URL obrázku z přetaženého obsahu z webu */
-function imageUrlFromTransfer(data: DataTransfer): string | null {
-  const html = data.getData('text/html')
-  const srcMatch = html.match(/<img[^>]+src="([^"]+)"/i)
-  const url = (srcMatch?.[1] || data.getData('text/uri-list') || '').trim()
-  return /^https?:.*\.(png|jpe?g|gif|webp|avif)(\?.*)?$/i.test(url) || /^data:image\//i.test(url) ? url : null
-}
-
 const SPEAKER_SHORTCUTS_KEY = 'prose.speakerShortcuts'
 
 /** Barvy zvýrazňovače – poloprůhledné, aby text zůstal čitelný na světlém i tmavém pozadí stránky */
@@ -449,7 +442,7 @@ const BLOCK_PICK_CLASSES: Record<PickState, string> = {
 /** Blok zvýrazněný modulem mimo režim výběru */
 const BLOCK_HIGHLIGHT_CLASS = 'rounded-sm outline outline-2 outline-offset-4 outline-[var(--accent)] bg-[var(--accent)]/15'
 
-export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, onShowAiRuns, onCorrect, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick, onVisibleImageChange, imageIcons = false, onImageIconsChange, shownImage = null, soundsEnabled = false, imageIconLayout = false, moduleBlocks = false, blockBadges, toolbarEnd, ref }: ProseEditorProps) {
+export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, onShowAiRuns, onCorrect, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick, onVisibleImageChange, imageIcons = false, onImageIconsChange, shownImage = null, soundsEnabled = false, imageIconLayout = false, moduleBlocks = false, blockBadges, toolbarEnd, aside, ref }: ProseEditorProps) {
   const version = useAssetVersion()
   const hostBlocks = useProseBlocksInternal()
   const blocks = moduleBlocks ? hostBlocks : NO_MODULE_BLOCKS
@@ -644,7 +637,7 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
       },
       // Vložení / přetažení obrázků → upload do vaultu a vložení uzlu
       handlePaste: (view, event) => {
-        const files = Array.from(event.clipboardData?.files ?? []).filter(isImageFile)
+        const files = imageFilesFrom(event.clipboardData?.files)
         if (files.length === 0) return false
         event.preventDefault()
         const ed = editorRef.current
@@ -655,7 +648,7 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
         if (moved) return false
         const data = event.dataTransfer
         if (!data) return false
-        const files = Array.from(data.files).filter(isImageFile)
+        const files = imageFilesFrom(data.files)
         const url = files.length === 0 ? imageUrlFromTransfer(data) : null
         if (files.length === 0 && !url) return false
         event.preventDefault()
@@ -1011,7 +1004,7 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
     input.accept = 'image/*'
     input.multiple = true
     input.onchange = () => {
-      const files = Array.from(input.files ?? []).filter(isImageFile)
+      const files = imageFilesFrom(input.files)
       if (files.length && editor) void insertImages(editor, files)
     }
     input.click()
@@ -1244,12 +1237,13 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
       <div
         ref={el => { pageRef.current = el; setPageElement(el) }}
         data-interactive={interactive || undefined}
-        className="prose-page flex-1 min-h-0 overflow-y-auto"
+        data-aside={aside ? true : undefined}
+        className={`prose-page flex-1 min-h-0 overflow-y-auto ${aside ? 'flex items-start' : ''}`}
         style={{ ...proseBackgroundStyle(background, backgroundUrl), ...proseFontStyle(font) }}
         onClick={e => { if (e.target === e.currentTarget) editor?.commands.focus('end') }}
         onContextMenu={handleContextMenu}
       >
-        <div className="relative min-h-full cursor-text" onClick={e => { if (e.target === e.currentTarget) editor?.commands.focus('end') }}>
+        <div className={`relative min-h-full cursor-text ${aside ? 'flex-1 min-w-0' : ''}`} onClick={e => { if (e.target === e.currentTarget) editor?.commands.focus('end') }}>
           <ProseImageContext.Provider value={imageContext}>
             <ProseAudioContext.Provider value={audioContext}>
               <EditorContent editor={editor} className="min-h-full" />
@@ -1257,6 +1251,7 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
           </ProseImageContext.Provider>
           {blockBadges && editor && pageElement && <BlockBadgeLayer editor={editor} page={pageElement} render={blockBadges} />}
         </div>
+        {aside && <div className="sticky top-0 h-full w-34 shrink-0">{aside}</div>}
       </div>
 
       {aiOpen && onGenerateAi && (

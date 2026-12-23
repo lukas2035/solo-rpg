@@ -231,7 +231,7 @@ export default function CampaignSettingsModal({ gameName, onRename, narratorImag
             checked={preferences.interactiveAutoProseImage}
             onChange={v => setPreference('interactiveAutoProseImage', v)}
             label="Próza: automaticky přepínat obrázek"
-            hint="Obrázek vlevo se mění podle obrázků v textu, ke kterým doscrolluješ. Kliknutím na obrázek v textu ho zobrazíš vždy."
+            hint="Obrázek vlevo se mění podle obrázků v textu, ke kterým doscrolluješ. Kliknutím na obrázek v textu ho zobrazíš vždy. Fotopříběhu se netýká – tam obrázky přepínáš sám."
           />
           <Toggle
             checked={preferences.interactiveProseImageIcons}

@@ -152,6 +152,12 @@ export class VaultImporter {
       })
     }
     for (const s of [...detail.scenes].sort((a, b) => a.order - b.order)) {
+      // Galerie fotopříběhu: obrázky, které ve vaultu chybí, vynechat
+      const gallery: string[] = []
+      for (const ref of s.gallery) {
+        const imported = await imageRef(ref, 'illustration')
+        if (imported && !gallery.includes(imported)) gallery.push(imported)
+      }
       await add('scene', s.title, {
         name: s.title,
         fields: {
@@ -161,6 +167,8 @@ export class VaultImporter {
           adult: s.adult,
           offStory: s.offStory,
           mode: s.mode,
+          photoStory: s.photoStory,
+          gallery,
           proseBackground: { ...s.proseBackground, image: await imageRef(s.proseBackground.image, 'texture') },
           proseFont: s.proseFont,
           prosePrompts: s.prosePrompts,

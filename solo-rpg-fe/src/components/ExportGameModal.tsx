@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Note, SceneMeta } from '@solo-rpg/shared'
+import { isPhotoStory } from '@solo-rpg/shared'
 import { defaultExportNotes } from '../utils/exportGame'
 
 interface ExportGameModalProps {
@@ -153,7 +154,7 @@ export default function ExportGameModal({ scenes, notes, currentSceneId, onExpor
                     <span>
                       <span className="opacity-60">Scéna {i + 1}:</span> <span className="font-semibold">{s.title}</span>
                       {s.id === currentSceneId && <span className="ml-2 text-xs opacity-60">(aktuální)</span>}
-                      <span className="ml-2 text-xs opacity-60">{s.mode === 'prose' ? 'próza' : `${s.entryCount} záznamů`}</span>
+                      <span className="ml-2 text-xs opacity-60">{isPhotoStory(s) ? 'fotopříběh' : s.mode === 'prose' ? 'próza' : `${s.entryCount} záznamů`}</span>
                     </span>
                     {s.summary.trim() && <span className="text-xs opacity-60 line-clamp-2">{s.summary}</span>}
                   </span>

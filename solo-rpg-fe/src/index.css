@@ -157,6 +157,11 @@ code {
   padding-left: 2.5rem;
   padding-right: max(2.5rem, calc(100% - 43rem - 2.5rem));
 }
+/* Sloupec obrázků vpravo: text se drží u něj (mezera je na značky namluvení), aby se posunul co nejméně */
+.prose-page[data-aside] .prose-sheet {
+  padding-left: max(2.5rem, calc(100% - 43rem - 3.5rem));
+  padding-right: 3.5rem;
+}
 .prose-content h1,
 .prose-content h2,
 .prose-content h3 {

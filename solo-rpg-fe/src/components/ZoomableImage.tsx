@@ -15,6 +15,8 @@ interface ZoomableImageProps {
   onClick?: () => void
   /** Vodorovné zarovnání obrázku užšího než plocha (výchozí na střed); drží se i při zvětšení, dokud se obrázek vejde */
   align?: 'center' | 'right'
+  /** Umístění ukazatele zvětšení (výchozí vlevo dole) – jinde, když dole něco leží */
+  indicatorClassName?: string
 }
 
 const MIN_ZOOM = 1
@@ -41,7 +43,7 @@ const FIT: View = { zoom: 1, x: 0, y: 0 }
  * v procentech, je-li to zapnuté v `.env`), zvětšený obrázek se posouvá tažením levým tlačítkem a nejde odtáhnout
  * z plochy. Při změně obrázku se pohled vrátí na 100 % a obrázky se pozvolna prolnou.
  */
-export default function ZoomableImage({ image, className = '', style, onClick, align = 'center' }: ZoomableImageProps) {
+export default function ZoomableImage({ image, className = '', style, onClick, align = 'center', indicatorClassName = 'bottom-4 left-4' }: ZoomableImageProps) {
   const { showZoomPercent } = useUiConfig()
   const areaRef = useRef<HTMLDivElement | null>(null)
   const [view, setView] = useState<View>(FIT)
@@ -202,7 +204,7 @@ export default function ZoomableImage({ image, className = '', style, onClick, a
       />
       {showZoomPercent && (
         <div
-          className={`absolute bottom-4 left-4 px-3 py-1.5 rounded-lg bg-black/70 border border-white/20 text-white text-lg font-semibold tabular-nums pointer-events-none transition-opacity duration-300 ${indicator ? 'opacity-100' : 'opacity-0'}`}
+          className={`absolute ${indicatorClassName} px-3 py-1.5 rounded-lg bg-black/70 border border-white/20 text-white text-lg font-semibold tabular-nums pointer-events-none transition-opacity duration-300 ${indicator ? 'opacity-100' : 'opacity-0'}`}
         >
           {Math.round(view.zoom * 100)} %
         </div>

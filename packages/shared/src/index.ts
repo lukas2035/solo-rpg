@@ -166,8 +166,8 @@ export const ProseFontPresetSchema = ProseFontSchema.extend({
 })
 export type ProseFontPreset = z.infer<typeof ProseFontPresetSchema>
 
-/** K čemu kampaň obrázek z knihovny používá: portrét postavy, pozadí (scény / stránky prózy / změna pozadí ve scéně), obrázek v textu prózy, obrázek v poznámkovém listu */
-export const ImageUseSchema = z.enum(['portrait', 'background', 'prose', 'notes'])
+/** K čemu kampaň obrázek z knihovny používá: portrét postavy, pozadí (scény / stránky prózy / změna pozadí ve scéně), obrázek v textu prózy, obrázek v galerii fotopříběhu, obrázek v poznámkovém listu */
+export const ImageUseSchema = z.enum(['portrait', 'background', 'prose', 'gallery', 'notes'])
 export type ImageUse = z.infer<typeof ImageUseSchema>
 export const IMAGE_USES: readonly ImageUse[] = ImageUseSchema.options
 
@@ -377,6 +377,15 @@ export type GameMeta = z.infer<typeof GameMetaSchema>
  */
 export const SceneModeSchema = z.enum(['play', 'prose'])
 export type SceneMode = z.infer<typeof SceneModeSchema>
+
+/** Nejvíc obrázků v galerii jednoho fotopříběhu */
+export const SCENE_GALLERY_MAX = 500
+
+/**
+ * Fotopříběh = próza s galerií obrázků mimo text (`SceneMeta.gallery`). Pro hráče je to třetí druh scény, uvnitř zůstává
+ * prózou (`mode: 'prose'`), takže pro něj platí všechno, co umí próza (AI, namlouvání, shrnutí, export).
+ */
+export const isPhotoStory = (scene: { mode: SceneMode; photoStory: boolean }): boolean => scene.mode === 'prose' && scene.photoStory
 
 
 /**
@@ -607,6 +616,13 @@ export const SceneMetaSchema = z.object({
   offStory: z.boolean(),
   /** Režim scény (frontmatter `mode`); výchozí `play`. Prózu (`prose`) tvoří dokument editoru místo replik */
   mode: SceneModeSchema,
+  /** Próza je fotopříběh (frontmatter `photoStory`; nedědí se) – číst přes `isPhotoStory`, u hrané scény nemá význam */
+  photoStory: z.boolean(),
+  /**
+   * Galerie fotopříběhu – obrázky mimo text v pořadí prohlížení, bez duplicit (frontmatter `gallery`; nedědí se). Při přepnutí
+   * scény na jiný druh zůstává uložená
+   */
+  gallery: z.array(z.string().min(1)),
   /** Pozadí stránky prózy – obrázek, způsob vykreslení, barva podkladu (frontmatter `proseBackground`; dědí se do nové scény) */
   proseBackground: ProseBackgroundSchema,
   /** Písmo prózy – stejné pro celou scénu (frontmatter `proseFont`; dědí se do nové scény) */
@@ -649,6 +665,10 @@ export const SceneInputSchema = z.object({
   offStory: z.boolean().optional(),
   /** Režim scény; při vytvoření undefined = `play` */
   mode: SceneModeSchema.optional(),
+  /** Próza je fotopříběh; při vytvoření undefined = false (nedědí se) */
+  photoStory: z.boolean().optional(),
+  /** Celá galerie fotopříběhu v pořadí; undefined při úpravě = beze změny, při vytvoření = prázdná */
+  gallery: z.array(z.string().min(1)).max(SCENE_GALLERY_MAX).optional(),
   /** Pozadí prózy; undefined při vytvoření = převzít ze sousední scény */
   proseBackground: ProseBackgroundSchema.optional(),
   /** Písmo prózy; undefined při vytvoření = převzít ze sousední scény */

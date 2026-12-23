@@ -61,6 +61,10 @@ export const SceneFields = z.object({
   offStory: z.boolean(),
   /** Režim scény: hraná (repliky) / próza (dokument editoru v `scene_documents`) */
   mode: SceneModeSchema,
+  /** Próza je fotopříběh (`SceneMeta.photoStory`) */
+  photoStory: z.boolean(),
+  /** Galerie fotopříběhu – ImageRef `assets/<id><ext>` nebo URL v pořadí prohlížení */
+  gallery: z.array(z.string().min(1)),
   /** Pozadí stránky prózy (obrázek jako ImageRef `assets/<id><ext>` nebo URL, způsob vykreslení, barva podkladu) */
   proseBackground: ProseBackgroundSchema,
   /** Písmo prózy (jedno pro celou scénu) */
@@ -171,8 +175,9 @@ export const KIND_VERSIONS: Record<EntityKind, { current: number; migrations: Re
   // v13: vestavěný AI vypravěč je odstraněn – přepínač `ai`, `rulesInAi` a `aiReview` se zahazují (vědomá výjimka
   //      z pravidla „migrace neztrácí informaci“, docs/TASK_GRAPH_1_CLEANUP.md fáze 2)
   // v14: příznak „mimo příběh“ (stávající scény do příběhu patří)
+  // v15: fotopříběh – příznak u prózy a galerie obrázků mimo text (stávající scény zůstávají, čím jsou)
   scene: {
-    current: 14,
+    current: 15,
     migrations: {
       1: old => ({ ...(old as object), summaryStale: false }),
       2: old => ({ ...(old as object), director: null }),
@@ -200,6 +205,7 @@ export const KIND_VERSIONS: Record<EntityKind, { current: number; migrations: Re
         return rest
       },
       13: old => ({ ...(old as object), offStory: false }),
+      14: old => ({ ...(old as object), photoStory: false, gallery: [] }),
     },
   },
   // v2: místo zjednodušené na název, rodiče, obrázek a stav (`ai_state`) – vše staré z `fields` do `_legacy`

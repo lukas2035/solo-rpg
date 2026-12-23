@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 import type { GraphEntity, SceneMeta } from '@solo-rpg/shared'
+import { isPhotoStory } from '@solo-rpg/shared'
 import { inputClass } from '../utils/forms'
 import { isOpenScene, lastStoryScene, sceneBadges } from '../utils/scenes'
 
@@ -284,7 +285,7 @@ export default function SceneSummariesModal({ scenes, currentSceneId, onOpenScen
                   </span>
                 )}
                 {scene.id === currentSceneId && <span className="text-xs text-[var(--accent)] whitespace-nowrap">● aktuální</span>}
-                {scene.mode === 'prose' && <span className="text-xs opacity-60 whitespace-nowrap">✍️ próza</span>}
+                {scene.mode === 'prose' && <span className="text-xs opacity-60 whitespace-nowrap">{isPhotoStory(scene) ? '📸 fotopříběh' : '✍️ próza'}</span>}
                 {scene.summaryStale && scene.summary.trim() && (
                   <span className="text-xs text-amber-300 whitespace-nowrap" title="Od posledního uložení shrnutí se změnil text nebo popis scény">⚠️ zastaralé</span>
                 )}

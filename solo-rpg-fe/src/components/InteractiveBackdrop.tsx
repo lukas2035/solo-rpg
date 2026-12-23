@@ -11,6 +11,8 @@ interface InteractiveBackdropProps {
   onTextWidthChange: (width: number) => void
   /** Text uprostřed plochy, dokud není co zobrazit (próza: obrázek se vybírá klikem v textu) */
   hint?: string
+  /** Obalí obrázek vlastním ovládáním přes celou levou plochu (galerie fotopříběhu) */
+  frame?: (picture: React.ReactNode) => React.ReactNode
 }
 
 /**
@@ -18,7 +20,7 @@ interface InteractiveBackdropProps {
  * dvojklik vrátí 100 % (viz `ZoomableImage`). Poměr šířek se mění tažením předělu mezi obrázkem a textem
  * (dvojklik na předěl vrátí výchozí šířku).
  */
-export default function InteractiveBackdrop({ image, textWidth, onTextWidthChange, hint }: InteractiveBackdropProps) {
+export default function InteractiveBackdrop({ image, textWidth, onTextWidthChange, hint, frame }: InteractiveBackdropProps) {
   const resize = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
     const rect = e.currentTarget.parentElement?.getBoundingClientRect()
@@ -29,12 +31,16 @@ export default function InteractiveBackdrop({ image, textWidth, onTextWidthChang
   return (
     <>
       {/* Užší obrázek se drží vpravo u sloupce s textem */}
-      <ZoomableImage image={image} align="right" className="absolute inset-y-0 left-0" style={{ right: `${textWidth}px` }} />
-      {!image && hint && (
-        <div className="absolute inset-y-0 left-0 flex items-center justify-center p-8 text-center text-white/40 pointer-events-none" style={{ right: `${textWidth}px` }}>
-          {hint}
-        </div>
-      )}
+      <div className="absolute inset-y-0 left-0" style={{ right: `${textWidth}px` }}>
+        {frame ? frame(<ZoomableImage image={image} align="right" className="absolute inset-0" indicatorClassName="top-16 left-4" />) : (
+          <ZoomableImage image={image} align="right" className="absolute inset-0" />
+        )}
+        {!image && hint && (
+          <div className="absolute inset-0 flex items-center justify-center p-8 text-center text-white/40 pointer-events-none">
+            {hint}
+          </div>
+        )}
+      </div>
       <div
         role="separator"
         aria-orientation="vertical"

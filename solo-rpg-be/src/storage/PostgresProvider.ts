@@ -481,6 +481,7 @@ export class PostgresProvider implements StorageProvider {
       if (scene.fields.proseBackground.image) refs.push({ ref: scene.fields.proseBackground.image, use: 'background', place: `Pozadí stránky prózy: ${scene.row.name}` })
       const image = scene.row.imageAssetId ? paths.get(scene.row.imageAssetId) : undefined
       if (image) refs.push({ ref: image, use: 'background', place: `Pozadí scény: ${scene.row.name}` })
+      for (const ref of scene.fields.gallery) refs.push({ ref, use: 'gallery', place: `Galerie fotopříběhu: ${scene.row.name}` })
     }
     // Změny pozadí uvnitř hraných scén (záznam `background`, text = ImageRef)
     const backgrounds = await exec
@@ -501,7 +502,7 @@ export class PostgresProvider implements StorageProvider {
     const paths = await this.assetPaths(this.db, snap.game.id)
     const byRef = new Map<string, { uses: Record<ImageUse, number>; places: string[] }>()
     for (const { ref, use, place } of await this.imageReferences(this.db, snap, paths)) {
-      const entry = byRef.get(ref) ?? { uses: { portrait: 0, background: 0, prose: 0, notes: 0 }, places: [] }
+      const entry = byRef.get(ref) ?? { uses: { portrait: 0, background: 0, prose: 0, gallery: 0, notes: 0 }, places: [] }
       entry.uses[use]++
       if (!entry.places.includes(place)) entry.places.push(place)
       byRef.set(ref, entry)
@@ -509,14 +510,14 @@ export class PostgresProvider implements StorageProvider {
     return rows.map(r => {
       const path = `${ASSET_PATH_PREFIX}${r.id}${r.ext}`
       const found = byRef.get(path)
-      const uses = found?.uses ?? { portrait: 0, background: 0, prose: 0, notes: 0 }
-      return { path, name: r.originalName ?? `${r.id}${r.ext}`, size: r.size, createdAt: ms(r.createdAt), usage: uses.portrait + uses.background + uses.prose + uses.notes, uses, places: found?.places ?? [] }
+      const uses = found?.uses ?? { portrait: 0, background: 0, prose: 0, gallery: 0, notes: 0 }
+      return { path, name: r.originalName ?? `${r.id}${r.ext}`, size: r.size, createdAt: ms(r.createdAt), usage: uses.portrait + uses.background + uses.prose + uses.gallery + uses.notes, uses, places: found?.places ?? [] }
     })
   }
 
   /**
    * Přepíše odkazy na obrázky v celé hře podle `map` (starý ImageRef → nový; null = odstranit): uzly v dokumentech
-   * prózy a poznámek, pozadí prózy, obrázky scén, změny pozadí uvnitř scén i portréty postav. Vrací počet zasažených odkazů.
+   * prózy a poznámek, pozadí prózy, galerie fotopříběhů, obrázky scén, změny pozadí uvnitř scén i portréty postav. Vrací počet zasažených odkazů.
    */
   private async remapProseReferences(tx: Tx, snap: Snapshot, paths: ReadonlyMap<string, string>, map: ReadonlyMap<string, string | null>): Promise<number> {
     let changed = 0
@@ -531,9 +532,12 @@ export class PostgresProvider implements StorageProvider {
     }
     for (const scene of snap.list('scene')) {
       const image = scene.fields.proseBackground.image
-      if (!image || !map.has(image)) continue
-      changed++
-      await this.updateEntity(tx, scene.row.id, { fields: { ...scene.fields, proseBackground: { ...scene.fields.proseBackground, image: map.get(image) ?? null } } })
+      const background = image && map.has(image) ? { ...scene.fields.proseBackground, image: map.get(image) ?? null } : null
+      const inGallery = scene.fields.gallery.filter(ref => map.has(ref)).length
+      if (!background && inGallery === 0) continue
+      changed += (background ? 1 : 0) + inGallery
+      const gallery = scene.fields.gallery.flatMap(ref => (map.has(ref) ? (map.get(ref) ?? []) : ref))
+      await this.updateEntity(tx, scene.row.id, { fields: { ...scene.fields, proseBackground: background ?? scene.fields.proseBackground, gallery } })
     }
     // Obrázek scény (pozadí hrané scény) je ve sloupci `image_asset_id`
     for (const scene of snap.list('scene')) {
@@ -748,6 +752,8 @@ export class PostgresProvider implements StorageProvider {
       adult: e.fields.adult,
       offStory: e.fields.offStory,
       mode: e.fields.mode,
+      photoStory: e.fields.photoStory,
+      gallery: e.fields.gallery,
       proseBackground: e.fields.proseBackground,
       proseFont: e.fields.proseFont,
       prosePrompts: e.fields.prosePrompts,
@@ -1077,7 +1083,7 @@ export class PostgresProvider implements StorageProvider {
       const id = await this.insertEntity(tx, snap.game.id, 'scene', {
         name: title,
         // Doplňující popis situace (aiPrompt) je specifický pro scénu – nedědí se
-        fields: { description: input.description ?? '', aiPrompt: input.aiPrompt ?? '', darkBackground, adult: input.adult ?? false, offStory: input.offStory ?? false, mode, proseBackground, proseFont, prosePrompts: input.prosePrompts ?? [], summary: input.summary ?? '', summaryStale: false },
+        fields: { description: input.description ?? '', aiPrompt: input.aiPrompt ?? '', darkBackground, adult: input.adult ?? false, offStory: input.offStory ?? false, mode, photoStory: input.photoStory ?? false, gallery: [...new Set(input.gallery ?? [])], proseBackground, proseFont, prosePrompts: input.prosePrompts ?? [], summary: input.summary ?? '', summaryStale: false },
         sortOrder: position,
         image: this.imageColumns(input.image ?? null, paths),
       })
@@ -1139,6 +1145,8 @@ export class PostgresProvider implements StorageProvider {
           adult: input.adult ?? current.fields.adult,
           offStory: input.offStory ?? current.fields.offStory,
           mode: input.mode ?? current.fields.mode,
+          photoStory: input.photoStory ?? current.fields.photoStory,
+          gallery: input.gallery ? [...new Set(input.gallery)] : current.fields.gallery,
           proseBackground: input.proseBackground ?? current.fields.proseBackground,
           proseFont: input.proseFont ?? current.fields.proseFont,
           prosePrompts: input.prosePrompts ?? current.fields.prosePrompts,

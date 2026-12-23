@@ -233,14 +233,14 @@ describe('postavy a scény', () => {
     await storage.saveSceneEntries(G, scene.id, [{ ...entries[0], text: 'Zase jiný' }])
     expect(await find()).toMatchObject({ summaryStale: true })
     const [row] = await database.db.execute(sql`SELECT schema_version FROM entities WHERE id = ${scene.id}`).then(r => r.rows as { schema_version: number }[])
-    expect(row.schema_version).toBe(14)
+    expect(row.schema_version).toBe(15)
 
     // Scéna z doby pokročilého režimu AI v jádru (v11): načtení nespadne, další zápis staré klíče z `fields` odstraní
     await database.db.execute(sql`UPDATE entities SET fields = fields || '{"aiMode":"advanced","director":{"brief":null,"event":null}}'::jsonb, schema_version = 11 WHERE id = ${scene.id}`)
     expect(await find()).toMatchObject({ summaryStale: true })
     await storage.updateScene(G, scene.id, { title: 'Přejmenovaná' })
     const [migrated] = await database.db.execute(sql`SELECT fields, schema_version FROM entities WHERE id = ${scene.id}`).then(r => r.rows as { fields: Record<string, unknown>; schema_version: number }[])
-    expect(migrated.schema_version).toBe(14)
+    expect(migrated.schema_version).toBe(15)
     expect(Object.keys(migrated.fields)).not.toContain('aiMode')
     expect(Object.keys(migrated.fields)).not.toContain('director')
 
@@ -250,7 +250,7 @@ describe('postavy a scény', () => {
     expect(v12).toMatchObject({ title: 'Přejmenovaná', summaryStale: true })
     await storage.updateScene(G, scene.id, { title: 'Přejmenovaná' })
     const [v13] = await database.db.execute(sql`SELECT fields, schema_version FROM entities WHERE id = ${scene.id}`).then(r => r.rows as { fields: Record<string, unknown>; schema_version: number }[])
-    expect(v13.schema_version).toBe(14)
+    expect(v13.schema_version).toBe(15)
     for (const key of ['ai', 'rulesInAi', 'aiReview']) expect(Object.keys(v13.fields)).not.toContain(key)
 
     // Scéna z doby před příznakem „mimo příběh“ (v13): do příběhu patří; PATCH příznak nastaví, bez něj ho zachová
@@ -261,6 +261,10 @@ describe('postavy a scény', () => {
     await storage.updateScene(G, scene.id, { title: 'Přejmenovaná' })
     expect(await find()).toMatchObject({ offStory: true })
     await storage.updateScene(G, scene.id, { title: 'Přejmenovaná', offStory: false })
+
+    // Scéna z doby před fotopříběhem (v14): zůstává tím, čím je, s prázdnou galerií
+    await database.db.execute(sql`UPDATE entities SET fields = fields - 'photoStory' - 'gallery', schema_version = 14 WHERE id = ${scene.id}`)
+    expect(await find()).toMatchObject({ photoStory: false, gallery: [] })
 
     // Ztmavení pozadí: default false, dědí se do nové sousední scény, PATCH bez něj hodnotu zachová
     expect(await find()).toMatchObject({ darkBackground: false })
@@ -303,6 +307,32 @@ describe('postavy a scény', () => {
     scenes = (await storage.listScenes(G)).filter(s => s.id === a.id || s.id === b.id)
     expect(scenes.map(s => s.image)).toEqual([null, null])
     for (const s of [a, b]) await storage.deleteScene(G, s.id)
+  })
+
+  it('fotopříběh: galerie drží pořadí bez duplicit, přežije změnu druhu a nedědí se; knihovna ji počítá, přemapuje i vyčistí', async () => {
+    const upload = (name: string) => storage.saveAsset(G, { kind: 'illustration', filename: `${name}.png`, mimeType: 'image/png', data: Buffer.from(`gallery-${name}`) })
+    const [a, b, c] = [await upload('a'), await upload('b'), await upload('c')]
+    const scene = await storage.createScene(G, { title: 'Fotopříběh', mode: 'prose', photoStory: true })
+    expect(scene).toMatchObject({ mode: 'prose', photoStory: true, gallery: [] })
+    const find = async () => (await storage.listScenes(G)).find(s => s.id === scene.id)!
+
+    expect((await storage.updateScene(G, scene.id, { title: scene.title, gallery: [b, a, b, c] })).gallery).toEqual([b, a, c])
+    // Úprava bez galerie i přepnutí na jiný druh ji zachová
+    await storage.updateScene(G, scene.id, { title: scene.title, mode: 'play', photoStory: false })
+    expect(await find()).toMatchObject({ mode: 'play', photoStory: false, gallery: [b, a, c] })
+    await storage.updateScene(G, scene.id, { title: scene.title, mode: 'prose', photoStory: true })
+    const next = await storage.createScene(G, { title: 'Po fotopříběhu', mode: 'prose' })
+    expect(next).toMatchObject({ photoStory: false, gallery: [] })
+
+    expect((await storage.listProseImages(G)).find(i => i.path === a)).toMatchObject({ usage: 1, uses: { gallery: 1, prose: 0 }, places: ['Galerie fotopříběhu: Fotopříběh'] })
+    const assetId = (path: string) => path.replace(/^assets\//, '').replace(/\.[a-z0-9]+$/i, '')
+    const replaced = await storage.replaceProseImage(G, assetId(a), { kind: 'illustration', filename: 'a2.png', mimeType: 'image/png', data: Buffer.from('gallery-a2') })
+    expect((await find()).gallery).toEqual([b, replaced, c])
+    expect(await storage.deleteProseImage(G, assetId(b))).toBe(1)
+    expect((await find()).gallery).toEqual([replaced, c])
+    for (const ref of [replaced, c]) await storage.deleteProseImage(G, assetId(ref))
+    expect((await find()).gallery).toEqual([])
+    for (const s of [scene, next]) await storage.deleteScene(G, s.id)
   })
 
   it('knihovna obrázků: portrét postavy je v knihovně s rozlišením použití; nahrazení ho přemapuje a smazání odebere', async () => {
@@ -573,7 +603,11 @@ describe('export → import (round trip přes Obsidian vault)', () => {
     // Prózová scéna s obrázkem z assetů – do vaultu se musí dostat jako markdown s překopírovaným obrázkem
     const illustration = await storage.saveAsset(G, { kind: 'illustration', ownerName: 'Próza', filename: 'ilu.png', mimeType: 'image/png', data: Buffer.from('ilu') })
     const sound = await storage.saveAsset(G, { kind: 'narration', filename: 'kapitola.mp3', mimeType: 'audio/mpeg', data: Buffer.from('kapitola-audio') })
-    const prose = await storage.createScene(G, { title: 'Próza', mode: 'prose' })
+    const photos = [
+      await storage.saveAsset(G, { kind: 'illustration', filename: 'foto-1.png', mimeType: 'image/png', data: Buffer.from('foto-1') }),
+      await storage.saveAsset(G, { kind: 'illustration', filename: 'foto-2.png', mimeType: 'image/png', data: Buffer.from('foto-2') }),
+    ]
+    const prose = await storage.createScene(G, { title: 'Próza', mode: 'prose', photoStory: true, gallery: photos })
     await storage.saveSceneDocument(G, prose.id, {
       type: 'doc',
       content: [
@@ -595,6 +629,9 @@ describe('export → import (round trip přes Obsidian vault)', () => {
     const original = (await storage.getGame(G))!
     const exportedProse = exported!.scenes.find(s => s.title === 'Próza')!
     expect(exportedProse.mode).toBe('prose')
+    expect(exportedProse.photoStory).toBe(true)
+    const exportedPhotos = await Promise.all(exportedProse.gallery.map(ref => fs.readFile(path.join(dir, ref), 'utf8')))
+    expect(exportedPhotos).toEqual(['foto-1', 'foto-2'])
     const proseFiles = await fs.readdir(path.join(dir, 'scenes'))
     const proseFile = proseFiles.find(f => f.includes('Próza'))!
     const proseBody = await fs.readFile(path.join(dir, 'scenes', proseFile), 'utf8')
@@ -612,12 +649,15 @@ describe('export → import (round trip přes Obsidian vault)', () => {
     const importer = new VaultImporter(vault, storage)
     await expect(importer.importGame(G)).rejects.toBeInstanceOf(ConflictError)
     const report = await importer.importGame(G, { replace: true })
-    // Próza se z vaultu zpět neimportuje (jen jednosměrný markdown), takže její ilustrace se nepočítá – jen portrét
-    expect(report.assets).toBe(1)
+    // Próza se z vaultu zpět neimportuje (jen jednosměrný markdown), takže její ilustrace se nepočítá – jen portrét a galerie fotopříběhu
+    expect(report.assets).toBe(3)
     expect(report.missingAssets).toEqual([])
     const reimported = (await storage.getGame(G))!
     expect(reimported.setup.characters.map(c => c.name)).toEqual(original.setup.characters.map(c => c.name))
     expect(reimported.setup.characters[0].image).toMatch(/^assets\//)
+    const reimportedProse = reimported.scenes.find(s => s.title === 'Próza')!
+    expect(reimportedProse.photoStory).toBe(true)
+    expect(reimportedProse.gallery).toEqual([expect.stringMatching(/^assets\//), expect.stringMatching(/^assets\//)])
     expect(reimported.scenes.map(s => [s.order, s.title, s.characters])).toEqual(original.scenes.map(s => [s.order, s.title, s.characters]))
     expect(reimported.locations.map(l => [l.title, l.parentLocation, l.state])).toEqual(original.locations.map(l => [l.title, l.parentLocation, l.state]))
     expect((await storage.listSessions(G)).length).toBe(1)

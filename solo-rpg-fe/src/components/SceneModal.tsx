@@ -3,7 +3,7 @@ import type { GraphEntity, Note, SceneMeta, SceneMode, StoryLocation } from '@so
 import type { ModuleForm } from '@solo-rpg/module-sdk/client'
 import ModuleSlot from '../moduleHost/ModuleSlot'
 import { MODULE_MANIFESTS } from '../moduleHost/registry'
-import { DEFAULT_PROSE_BACKGROUND, isDefaultSceneTitle } from '@solo-rpg/shared'
+import { DEFAULT_PROSE_BACKGROUND, isDefaultSceneTitle, isPhotoStory } from '@solo-rpg/shared'
 import ProseBackgroundModal, { type ProseBackgroundDraft } from './ProseBackgroundModal'
 import CharacterPicker from './CharacterPicker'
 import type { CharacterOption } from '../utils/characterOptions'
@@ -32,6 +32,8 @@ export interface SceneFormValues {
   order: number
   /** Režim scény: hraná (repliky postav) nebo próza (textový editor); vzhled prózy (pozadí, písmo) se nastavuje v editoru */
   mode: SceneMode
+  /** Próza je fotopříběh (galerie obrázků mimo text) */
+  photoStory: boolean
   /** Scéna obsahuje obsah pro dospělé (explicitní erotiku) – v seznamu scén se značí 🔞 */
   adult: boolean
   /** Scéna je mimo příběh (test, odbočka) – bez shrnutí, aktualizace grafu i kontextu pro AI; v seznamu scén 🚫 */
@@ -61,6 +63,8 @@ interface SceneModalProps {
   image: string | null
   /** Výchozí režim nové scény (typicky režim poslední scény) */
   defaultMode?: SceneMode
+  /** Nová scéna je předvybraná jako fotopříběh (typicky podle poslední scény) */
+  defaultPhotoStory?: boolean
   /** Výchozí příznak 🔞 pro novou scénu (předvolba kampaně) */
   defaultAdult?: boolean
   /** Navržený název pro novou scénu */
@@ -110,14 +114,18 @@ interface SceneModalProps {
  * Dialog pro vytvoření a úpravu scény (název, pozice, obrázek = pozadí scény, markdown popis, shrnutí děje, přítomné
  * postavy). Ctrl+Enter ukládá odkudkoli, Enter v jednořádkových polích; zavření s neuloženými změnami se potvrzuje.
  */
-export default function SceneModal({ game, onLibraryChanged, scene, scenes, image, defaultMode = 'play', defaultAdult = false, defaultTitle = '', defaultCharacters = [], defaultAiCharacters = [], defaultLocation = null, allCharacters, allLocations = [], onCreateLocation, storylines = [], onCreateStoryline, defaultStorylineId = null, storylineCharacters, allNotes = [], defaultNotes = [], required = false, onSubmit, onCreateCharacter, onSummarize, onDelete, onClose, moduleForm }: SceneModalProps) {
+export default function SceneModal({ game, onLibraryChanged, scene, scenes, image, defaultMode = 'play', defaultPhotoStory = false, defaultAdult = false, defaultTitle = '', defaultCharacters = [], defaultAiCharacters = [], defaultLocation = null, allCharacters, allLocations = [], onCreateLocation, storylines = [], onCreateStoryline, defaultStorylineId = null, storylineCharacters, allNotes = [], defaultNotes = [], required = false, onSubmit, onCreateCharacter, onSummarize, onDelete, onClose, moduleForm }: SceneModalProps) {
   const isEdit = scene !== null
   const sorted = [...scenes].sort((a, b) => a.order - b.order)
   // Pozice podle indexu v seřazeném seznamu (soubory ve vaultu mohou mít mezery v číslování)
   const currentPosition = scene ? Math.max(0, sorted.findIndex(s => s.id === scene.id)) + 1 : sorted.length + 1
   const positionCount = isEdit ? sorted.length : sorted.length + 1
   const [title, setTitle] = useState(scene?.title ?? defaultTitle)
-  const [mode, setMode] = useState<SceneMode>(scene?.mode ?? defaultMode)
+  /** Druh scény tak, jak ho vidí hráč; fotopříběh je uvnitř próza s příznakem */
+  const [sceneType, setSceneType] = useState<'play' | 'prose' | 'photo'>(() => {
+    const source = scene ?? { mode: defaultMode, photoStory: defaultPhotoStory }
+    return isPhotoStory(source) ? 'photo' : source.mode
+  })
   const [adult, setAdult] = useState(scene?.adult ?? defaultAdult)
   const [offStory, setOffStory] = useState(scene?.offStory ?? false)
   const [order, setOrder] = useState(currentPosition)
@@ -152,7 +160,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
   const summarizeRef = useRef<HTMLButtonElement | null>(null)
 
   const dirty = useChangedSinceOpen([
-    title, mode, adult, offStory, order, description, aiPrompt, summary, [...selected].sort(), [...aiSelected].sort(),
+    title, sceneType, adult, offStory, order, description, aiPrompt, summary, [...selected].sort(), [...aiSelected].sort(),
     location, newLocation?.trim() || null, storylineId, newStoryline?.trim() || null, [...notes].sort(), imageChanged,
   ])
   const guard = useUnsavedGuard({ dirty: dirty || summarizing, blocked: required || saving, onClose, onSave: () => void handleSubmit() })
@@ -242,7 +250,8 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
         location: createdLocation ?? (location && allLocations.some(l => l.title === location) ? location : null),
         storylineId: createdStoryline ?? (storylineId && storylines.some(s => s.id === storylineId) ? storylineId : null),
         order,
-        mode,
+        mode: sceneType === 'play' ? 'play' : 'prose',
+        photoStory: sceneType === 'photo',
         adult,
         offStory,
         notes: notesSelected.map(n => n.title),
@@ -305,15 +314,16 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
                 {([
                   ['play', '🎲 Hra', 'Repliky postav a hody kostkou'],
                   ['prose', '✍️ Próza', 'Textový editor – souvislý text s nadpisy a obrázky, bez replik postav'],
+                  ['photo', '📸 Fotopříběh', 'Próza s galerií obrázků mimo text: obrázky jsou ve sloupci vedle textu, v interaktivním pohledu 📺 velké vlevo; přepínáš je sám'],
                 ] as const).map(([value, label, hint]) => (
                   <label
                     key={value}
                     title={hint}
-                    className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg border cursor-pointer select-none transition-colors ${
-                      mode === value ? 'border-[var(--accent)] bg-[var(--accent)]/15' : 'border-[var(--accent)]/30 opacity-70 hover:opacity-100'
+                    className={`flex-auto flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg border whitespace-nowrap cursor-pointer select-none transition-colors ${
+                      sceneType === value ? 'border-[var(--accent)] bg-[var(--accent)]/15' : 'border-[var(--accent)]/30 opacity-70 hover:opacity-100'
                     }`}
                   >
-                    <input type="radio" name="scene-mode" value={value} checked={mode === value} onChange={() => setMode(value)} className="accent-[var(--accent)]" />
+                    <input type="radio" name="scene-mode" value={value} checked={sceneType === value} onChange={() => setSceneType(value)} className="accent-[var(--accent)]" />
                     {label}
                   </label>
                 ))}

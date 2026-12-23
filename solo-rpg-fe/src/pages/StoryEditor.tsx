@@ -2,7 +2,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { campaignNarratorName } from '@solo-rpg/shared'
 import type { Character, CharacterInput, GameSettings, GameSetup, ImageRef, Narrator, Note, ProseAiRequest, ProseBackground, ProseDoc, ProseFont, ProseFontPreset, ProsePromptEntry, SceneInput, SceneMeta, StoryEntry as ApiStoryEntry, StoryLocation } from '@solo-rpg/shared'
-import { DEFAULT_CAMPAIGN_PREFERENCES, DEFAULT_PROSE_BACKGROUND, previousSceneWithSummary } from '@solo-rpg/shared'
+import { DEFAULT_CAMPAIGN_PREFERENCES, DEFAULT_PROSE_BACKGROUND, isPhotoStory, previousSceneWithSummary } from '@solo-rpg/shared'
 import type { CampaignPreferences, GraphEntity, GraphEntityKind, GraphSnapshot } from '@solo-rpg/shared'
 import CharacterBar from '../components/CharacterBar'
 import StoryPanel from '../components/StoryPanel'
@@ -18,6 +18,9 @@ import AiSettingsModal from '../components/AiSettingsModal'
 import ProseImageLibraryModal from '../components/ProseImageLibraryModal'
 import ProseSoundLibraryModal from '../components/ProseSoundLibraryModal'
 import InteractiveBackdrop from '../components/InteractiveBackdrop'
+import SceneGallery from '../components/SceneGallery'
+import SceneGalleryColumn from '../components/SceneGalleryColumn'
+import type { SceneGallerySource } from '../hooks/useGalleryEditor'
 import { clampInteractiveTextWidth, useViewportWidth } from '../utils/interactiveView'
 import RulesModal, { type RulesFormValues } from '../components/RulesModal'
 import ImportTranscriptModal from '../components/ImportTranscriptModal'
@@ -270,6 +273,51 @@ export default function StoryEditor() {
   )
   /** Interaktivní pohled prózy: obrázek z textu, na který autor klikl nebo který je vidět při scrollování (platí jen pro scénu, ve které byl vybrán) */
   const [interactiveImage, setInteractiveImage] = useState<{ sceneId: string; url: string } | null>(null)
+  /** Otevřený fotopříběh (próza s galerií obrázků mimo text); null = jiný druh scény */
+  const photoStory = currentScene && isPhotoStory(currentScene) ? currentScene : null
+  // Při vstupu do fotopříběhu (i přepnutím druhu scény) začít obrázkem z galerie, ne dříve zvoleným obrázkem z textu
+  const [prevPhotoStoryId, setPrevPhotoStoryId] = useState<string | null>(null)
+  if (prevPhotoStoryId !== (photoStory?.id ?? null)) {
+    setPrevPhotoStoryId(photoStory?.id ?? null)
+    setInteractiveImage(null)
+  }
+  /** Kde v galerii prohlížení stojí (id scény → odkaz na obrázek); bez záznamu nebo po odebrání obrázku první */
+  const [galleryPositions, setGalleryPositions] = useState<Record<string, string>>({})
+  const galleryPosition = photoStory ? galleryPositions[photoStory.id] : undefined
+  const galleryImage = photoStory ? (galleryPosition && photoStory.gallery.includes(galleryPosition) ? galleryPosition : photoStory.gallery[0] ?? null) : null
+  const photoStoryId = photoStory?.id ?? null
+  const showGalleryImage = useCallback((ref: string) => {
+    if (!photoStoryId) return
+    setInteractiveImage(null)
+    setGalleryPositions(prev => ({ ...prev, [photoStoryId]: ref }))
+  }, [photoStoryId, setInteractiveImage])
+  const scenesRef = useRef(scenes)
+  useEffect(() => { scenesRef.current = scenes })
+  /**
+   * Ukládání galerií: změny jdou po sobě a každá vychází z nejnovějšího stavu – i když se předchozí teprve ukládá
+   * (`pending` = stav, který ještě není potvrzený serverem) nebo se mezitím dlouho nahrávaly obrázky
+   */
+  const gallerySaves = useRef({ queue: Promise.resolve(), pending: new Map<string, string[]>() })
+  const changeGallery = (sceneId: string, change: (gallery: readonly string[]) => string[]) => {
+    const saves = gallerySaves.current
+    const sceneNow = () => scenesRef.current.find(s => s.id === sceneId)
+    const base = saves.pending.get(sceneId) ?? sceneNow()?.gallery
+    if (!base) return
+    const next = change(base)
+    saves.pending.set(sceneId, next)
+    setScenes(prev => prev.map(s => (s.id === sceneId ? { ...s, gallery: next } : s)))
+    saves.queue = saves.queue.then(async () => {
+      try {
+        const scene = sceneNow()
+        if (scene) await api.updateScene(gameName, sceneId, { title: scene.title, gallery: next })
+      } catch (error) {
+        setLoadError(`Galerii se nepodařilo uložit: ${error instanceof Error ? error.message : 'neznámá chyba'}`)
+        await api.listScenes(gameName).then(setScenes).catch(() => undefined)
+      } finally {
+        if (saves.pending.get(sceneId) === next) saves.pending.delete(sceneId)
+      }
+    })
+  }
   /** Knihovna obrázků kampaně otevřená tlačítkem 🗂 v horní liště */
   const [imageLibraryOpen, setImageLibraryOpen] = useState(false)
   const [soundLibraryOpen, setSoundLibraryOpen] = useState(false)
@@ -418,7 +466,20 @@ export default function StoryEditor() {
   // Obrázek scény má přednost před pozadím hry; uvnitř hrané scény ho přebíjí právě platná změna pozadí (záznam `background`)
   const activeBackgroundEntry = !isProse && !showNotesInPlace ? storyEntries.find(e => e.kind === 'background' && e.id === shownBackgroundId) : undefined
   const displayBackground = assetUrl(gameName, activeBackgroundEntry?.text ?? currentScene?.image ?? backgroundImage, assetVersion)
-  const interactiveViewImage = !isProse ? displayBackground : interactiveImage?.sceneId === currentSceneId ? interactiveImage.url : null
+  /** Próza: obrázek z textu; ve fotopříběhu má přednost před galerií, dokud se v ní nepřepne */
+  const textImage = isProse && interactiveImage && interactiveImage.sceneId === currentSceneId ? interactiveImage.url : null
+  /** Galerie fotopříběhu pro interaktivní pohled i sloupec vedle textu */
+  const gallerySource: SceneGallerySource | null = photoStory && {
+    game: gameName,
+    gallery: photoStory.gallery,
+    current: galleryImage,
+    textImageShown: textImage !== null,
+    onShow: showGalleryImage,
+    onChange: change => changeGallery(photoStory.id, change),
+    onUpload: handleProseUploadImage,
+    onLibraryChanged: handleProseLibraryChanged,
+  }
+  const interactiveViewImage = !isProse ? displayBackground : textImage ?? assetUrl(gameName, galleryImage, assetVersion)
 
   // Při držení Ctrl nebo Alt zobrazit u jmen postav jejich pořadové číslo (klávesová zkratka)
   useEffect(() => {
@@ -1083,6 +1144,7 @@ export default function StoryEditor() {
       storylineId: values.storylineId,
       order: values.order,
       mode: values.mode,
+      photoStory: values.photoStory,
       adult: values.adult,
       offStory: values.offStory,
       notes: values.notes,
@@ -1294,7 +1356,16 @@ export default function StoryEditor() {
           image={interactiveViewImage}
           textWidth={interactiveTextWidth}
           onTextWidthChange={setInteractiveTextWidth}
-          hint={isProse ? (preferences.interactiveAutoProseImage ? 'Obrázek z textu, ke kterému doscrolluješ, se zobrazí tady.' : 'Klikni na obrázek v textu – zobrazí se tady.') : undefined}
+          hint={photoStory ? undefined : isProse ? (preferences.interactiveAutoProseImage ? 'Obrázek z textu, ke kterému doscrolluješ, se zobrazí tady.' : 'Klikni na obrázek v textu – zobrazí se tady.') : undefined}
+          frame={photoStory && gallerySource ? picture => (
+            <SceneGallery
+              key={photoStory.id}
+              {...gallerySource}
+              onExit={() => setInteractive(false)}
+            >
+              {picture}
+            </SceneGallery>
+          ) : undefined}
         />
       ) : (
       <div
@@ -1447,7 +1518,7 @@ export default function StoryEditor() {
               onToggleInteractive={() => setInteractive(v => !v)}
               interactive={interactiveView}
               onImageClick={url => setInteractiveImage({ sceneId: currentScene.id, url })}
-              onVisibleImageChange={preferences.interactiveAutoProseImage ? url => setInteractiveImage(url ? { sceneId: currentScene.id, url } : null) : undefined}
+              onVisibleImageChange={preferences.interactiveAutoProseImage && !photoStory ? url => setInteractiveImage(url ? { sceneId: currentScene.id, url } : null) : undefined}
               imageIcons={preferences.interactiveProseImageIcons}
               shownImage={interactiveViewImage}
               onImageIconsChange={icons => setPreferences(prev => ({ ...prev, interactiveProseImageIcons: icons }))}
@@ -1455,6 +1526,7 @@ export default function StoryEditor() {
               imageIconLayout
               moduleBlocks
               toolbarEnd={<ModuleSlot name="scene.proseToolbar" sceneId={currentScene.id} />}
+              aside={!interactiveView && photoStory && gallerySource ? <SceneGalleryColumn key={photoStory.id} {...gallerySource} /> : undefined}
               blockBadges={blockId => <ModuleSlot name="scene.proseBlockBadges" sceneId={currentScene.id} blockId={blockId} />}
               className={interactiveView ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : undefined}
             />
@@ -1806,6 +1878,7 @@ export default function StoryEditor() {
           scenes={scenes}
           image={editingScene ? assetUrl(gameName, editingScene.image, assetVersion) : null}
           defaultMode={scenes.length > 0 ? scenes[scenes.length - 1].mode : 'play'}
+          defaultPhotoStory={scenes.length > 0 && scenes[scenes.length - 1].photoStory}
           defaultAdult={preferences.newSceneAdult}
           defaultTitle={`Scéna ${scenes.length + 1}`}
           defaultCharacters={scenes.length > 0 ? scenes[scenes.length - 1].characters : sceneCharacterOptions.map(c => c.name)}

@@ -25,6 +25,7 @@ const USE_LABELS: Record<ImageUse, { icon: string; label: string }> = {
   portrait: { icon: '👤', label: 'Portrét postavy' },
   background: { icon: '🖼', label: 'Pozadí' },
   prose: { icon: '✍️', label: 'Próza' },
+  gallery: { icon: '📸', label: 'Fotopříběh' },
   notes: { icon: '📝', label: 'Poznámky' },
 }
 
@@ -156,7 +157,7 @@ export default function ProseImageLibraryModal({ game, title, onSelect, onChange
           <button type="button" onClick={onClose} className="px-3 h-8 rounded-md border border-white/15 hover:bg-white/10 text-sm">Zavřít</button>
         </div>
         <p className="text-sm text-[var(--text)] opacity-80">
-          Všechny obrázky této kampaně – portréty postav, ilustrace v próze a poznámkách i pozadí scén. Nahrazení přepíše obrázek všude,
+          Všechny obrázky této kampaně – portréty postav, ilustrace v próze a poznámkách, galerie fotopříběhů i pozadí scén. Nahrazení přepíše obrázek všude,
           kde se používá; smazání odstraní i odkazy na něj. Kde se obrázek používá, se počítá z aktuálního stavu kampaně.
         </p>
         <div className="flex items-center gap-2 flex-wrap text-xs">

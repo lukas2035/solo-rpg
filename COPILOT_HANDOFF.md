@@ -173,6 +173,12 @@ vault/<Název hry>/
                           okrajem nad 60 % výšky stránky, jinak první), vždy i ten, na který autor klikl; s předvolbou `interactiveProseImageIcons`
                           (přepíná i tlačítko ▪️ v liště prózy v interaktivním pohledu) jsou obrázky v textu jen malé poloprůhledné ikonky 72 px u okraje
                           (`ProseEditor.imageIcons` → `ProseImageContext.icons`; ikonka obrázku zobrazeného vlevo – `shownImage` – má rámeček)
+                          Fotopříběh (📸, próza s `photoStory`): v interaktivním pohledu (zapíná ho hráč) obrázek vlevo obalí
+                          `SceneGallery` (`InteractiveBackdrop.frame`) – šipky, klávesy ← → mimo psaní, pás náhledů (přidání souborů tažením /
+                          Ctrl+V / výběrem / z knihovny, řazení tažením, odebrání), ovládání se po 2,5 s bez pohybu myši schová. Obrázek z textu
+                          se ukáže jen klikem, automatika podle scrollování je vypnutá. Změny galerie ukládá fronta `changeGallery`
+                          V běžném zobrazení ukazuje galerii `SceneGalleryColumn` ve sloupci vpravo od textu (`ProseEditor.aside`, při posouvání textu
+                          stojí); klik otevře `PortraitModal` s listováním (`onStep`). Společná logika úprav je v `hooks/useGalleryEditor`
                           (`ProseEditor` props `interactive` + `onImageClick`, bez obrázku je plocha prázdná s nápovědou) – lišta nad obrázkem v textu
                           (obtékání, nahrazení, smazání) se v tomto pohledu nezobrazuje; pohled se u prózy ukončuje tlačítkem 📺 v liště editoru
                           (soubor bez značky = starý formát, celé tělo jsou záznamy; `**DM**:`/`**Vypravěč**:` = vypravěč bez souboru)

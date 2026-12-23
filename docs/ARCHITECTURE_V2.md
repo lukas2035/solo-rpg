@@ -133,6 +133,13 @@ scene_documents ( scene_id PK, game_id, doc jsonb, updated_at )  -- próza: text
 - Výhled: `pgvector` sloupec/tabulka pro paměť až když graf+recency nestačí. `tenant_id` zatím konstanta.
 - Proč ne per‑typ tabulky: každá změna = migrace + ORM typ + repository; polymorfní FK pro hrany. Proč ne NoSQL: relace, event log,
   pgvector a jeden backup chceme v jedné DB; JSONB dává totéž „hoď tam dokument“.
+- **Fotopříběh** 📸 (23. 12. 2026): pro hráče třetí druh scény, uvnitř próza (`mode: 'prose'`) s příznakem `fields.photoStory` a galerií
+  `fields.gallery` (pořadí `ImageRef` bez duplicit, obrázky mimo text). Vědomě **ne** třetí hodnota `mode`: AI, namlouvání, shrnutí,
+  export i moduly s ním pracují jako s prózou bez úprav; ptát se na něj jde přes `isPhotoStory(scene)`. V běžném
+  zobrazení jsou obrázky ve sloupci vpravo od textu a klik je otevře přes celou obrazovku, v interaktivním pohledu (zapíná ho hráč,
+  nikdy se nezapne sám) jsou velké vlevo. Obrázky přepíná jen hráč, nezávisle na textu a namlouvání. Galerie přežije přepnutí na jiný druh scény a nedědí
+  se; knihovna obrázků ji počítá do použití (`gallery`), nahrazení ji přemapuje a smazání z ní obrázek odebere. Do exportu hry
+  v Markdownu nejde, do Obsidian vaultu ano (frontmatter `photoStory`, `gallery`).
 - **Režim scény** (`fields.mode`): `play` = repliky v `scene_entries` (tah vypravěče přes modul); `prose` = souvislý text psaný jako v Notionu
   (TipTap/ProseMirror), uložený jako JSON strom v `scene_documents.doc` (`ProseDoc` ve shared). Obrázky v textu nesou v `attrs.src`
   odkaz do vaultu (`assets/<id>.<ext>`, kind `illustration`) a `attrs.layout` (`full` | `left` | `right` – obtékání textem); na URL se
