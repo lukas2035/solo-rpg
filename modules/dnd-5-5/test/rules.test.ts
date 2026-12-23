@@ -47,7 +47,7 @@ describe('tabulky', () => {
   it('manifest odpovídá zadání', () => {
     expect(manifest.id).toBe('dnd-5-5')
     expect(manifest.settings?.defaults).toEqual({ leveling: 'xp' })
-    expect(Object.keys(manifest.data ?? {})).toEqual(['sheet', 'encounter', 'supplies', 'xp-log'])
+    expect(Object.keys(manifest.data ?? {})).toEqual(['sheet', 'encounter', 'supplies', 'sheet-card', 'xp-log'])
     expect(manifest.data?.['xp-log'].clientWritable).toBeFalsy()
   })
 })
