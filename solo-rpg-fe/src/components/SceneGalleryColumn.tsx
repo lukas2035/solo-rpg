@@ -36,7 +36,7 @@ export default function SceneGalleryColumn(source: SceneGallerySource) {
   return (
     <>
       <div tabIndex={-1} className="relative h-full py-3 pr-2 flex flex-col gap-2 outline-none cursor-default font-sans text-sm leading-tight" {...editor.areaProps}>
-        <div ref={listRef} className="relative min-h-0 flex flex-col gap-2 overflow-y-auto [scrollbar-width:none]" {...editor.listProps}>
+        <div ref={listRef} className="gallery-scroll relative min-h-0 flex flex-col gap-2 pr-1 overflow-y-auto" {...editor.listProps}>
           {gallery.map(ref => (
             <GalleryThumb
               key={ref}
