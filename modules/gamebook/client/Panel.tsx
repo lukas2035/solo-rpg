@@ -60,7 +60,7 @@ export function GamebookPanel({ sceneId }: SlotProps['scene.proseEnd']) {
       {last.ending && (
         <div className="flex flex-wrap items-center gap-3 px-3 py-2 rounded-lg border border-[var(--accent)] bg-[var(--accent)]/15">
           <p className="flex-1 min-w-48">
-            <span className="font-semibold">Scéna dospěla ke konci.</span> {last.ending}
+            <span className="font-semibold">Scéna dospěla ke konci:</span> {last.ending}
           </p>
           <button type="button" onClick={game.endScene} disabled={!!activity} title="AI napíše shrnutí scény, na které další scéna naváže" className={primaryButtonClass}>
             🏁 Ukončit scénu

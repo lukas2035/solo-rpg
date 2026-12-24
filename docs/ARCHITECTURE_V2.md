@@ -350,6 +350,8 @@ solo-rpg-fe/src/            pages/StoryEditor.tsx (editor kampaně), components/
 - **Moduly grafu** (`docs/TASK_GRAPH_3_MODULES.md`, 10. 12. 2026): „Aktualizace grafu“ (`graph-update`) zapisuje
   ze scén do grafu a umí shrnout a uzavřít dějovou linku; „Kontext z grafu“ (`context-graph`) je první sestavovač
   kontextu pro generátory. V jádru náhled kontextu (🧠 Nastavení AI) a vizuální mapa grafu (🗺️ v prohlížeči grafu).
+- **Modul „Gamebook“** (`docs/TASK_MODULE_GAMEBOOK.md`, 24. 12. 2026): hra na pokračování ve scénách typu próza
+  s variantami a hody; kontext jsou shrnutí předchozích scén, bez grafu.
 
 ### Zrušeno
 - Director a automatický kontext kampaně (modul „Experimentální AI vypravěč“ smazán 9. 12. 2026).

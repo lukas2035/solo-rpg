@@ -87,7 +87,7 @@ describe('odpověď AI', () => {
     ['**KONEC:** vlak odjel', 'vlak odjel'],
     ['- Konec scény: vlak odjel', 'vlak odjel'],
     ['=== KONEC: vlak odjel ===', 'vlak odjel'],
-    ['KONEC', 'Scéna dospěla ke konci.'],
+    ['KONEC', 'její cíl je rozhodnutý'],
     ['KONEC: ne', null],
     ['KONEC: –', null],
     ['KONEC:', null],

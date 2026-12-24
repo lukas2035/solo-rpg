@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import { useCampaign, useModule } from '@solo-rpg/module-sdk/client'
-import { inputClass } from '@solo-rpg/module-sdk/ui'
 import type { SceneMeta } from '@solo-rpg/shared'
 import { BRIEF_MAX_LENGTH, parseSettings } from '../shared/index.js'
 import { useGamebook } from './gamebookContext.js'
-import { boxClass, previousSceneWarning, primaryButtonClass } from './labels.js'
+import { boxClass, fieldClass, previousSceneWarning, primaryButtonClass } from './labels.js'
 
 /** Prázdná scéna: zadání, 🔞 a Začít */
 export function StartForm({ scene }: { scene: SceneMeta }) {
@@ -35,7 +34,7 @@ export function StartForm({ scene }: { scene: SceneMeta }) {
           disabled={writing}
           rows={4}
           maxLength={BRIEF_MAX_LENGTH}
-          className={`${inputClass} resize-y`}
+          className={`${fieldClass} resize-y`}
         />
       </label>
       {warning && <p className="text-xs text-yellow-200">⚠️ {warning}</p>}

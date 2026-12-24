@@ -1,9 +1,8 @@
 import { useState, type KeyboardEvent } from 'react'
 import { useModule } from '@solo-rpg/module-sdk/client'
-import { inputClass } from '@solo-rpg/module-sdk/ui'
 import { CUSTOM_TEXT_MAX_LENGTH, DIFFICULTIES, DIFFICULTY_LABEL, chanceOf, parseSettings, type Choice, type Difficulty } from '../shared/index.js'
 import { useGamebook } from './gamebookContext.js'
-import { DIFFICULTY_COLOR, buttonClass, choiceLetter } from './labels.js'
+import { DIFFICULTY_COLOR, buttonClass, choiceLetter, fieldClass } from './labels.js'
 
 /** Varianty od AI a vlastní varianta; šance se počítají z aktuálního nastavení */
 export function Choices({ choices, disabled }: { choices: Choice[]; disabled: boolean }) {
@@ -63,10 +62,10 @@ function CustomChoice({ disabled }: { disabled: boolean }) {
           rows={2}
           maxLength={CUSTOM_TEXT_MAX_LENGTH}
           placeholder="Co uděláš? (Ctrl+Enter = odeslat)"
-          className={`${inputClass} resize-y`}
+          className={`${fieldClass} resize-y`}
         />
       </label>
-      <select value={difficulty} onChange={e => setDifficulty(e.target.value as Difficulty)} disabled={disabled} title="Jak je to těžké" aria-label="Obtížnost vlastní varianty" className={inputClass}>
+      <select value={difficulty} onChange={e => setDifficulty(e.target.value as Difficulty)} disabled={disabled} title="Jak je to těžké" aria-label="Obtížnost vlastní varianty" className={fieldClass}>
         {DIFFICULTIES.map(d => {
           const chance = chanceOf(d, chances)
           return (

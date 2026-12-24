@@ -1,6 +1,6 @@
 # Zadání: modul „Gamebook“ (`gamebook`)
 
-Zadání pro implementaci. Sepsal Claude (Opus 5.6) 24. 12. 2026 z rozhovoru s Lukášem. **Stav: hotová fáze 1 (jádro, §3), modul zatím ne.**
+Zadání pro implementaci. Sepsal Claude (Opus 5.6) 24. 12. 2026 z rozhovoru s Lukášem. **Stav: hotovo, všech šest fází (24. 12. 2026).** Popis modulu: `modules/gamebook/README.md`.
 Pravidla repa: `AGENTS.md`. Architektura: `docs/ARCHITECTURE_MODULES.md` (§8.6 postup pro nový slot, §12 kontrolní
 seznam), `docs/ARCHITECTURE_AI_GENERATION.md` (§4 generátory, §5 sestavovač kontextu, §5a–5b zadání, §8.2 vložení do
 scény). Vzory: `modules/scene-opening` (próza, zadání scény, 🔞), `modules/narrator-turn` (tah, stav u scény),
@@ -138,7 +138,9 @@ interface GamebookState {
 }
 ```
 
-Druhý klíč `neutral` (scéna, `clientWritable`): `{ text: string, sourceHash: string }` – §8.2.
+Druhý klíč `neutral` (scéna, zapisuje jen server): `{ text: string, sourceHash: string }` – §8.2. Původně měl být
+`clientWritable`; úpravu hráče ale ukládá routa `PUT /neutral`, aby otisk shrnutí počítal server a rozběhnutá AI úpravu
+nepřepsala.
 
 ## 5. Pravidla mechaniky (čisté funkce, s testy)
 
@@ -274,6 +276,7 @@ Routy pod `/api/games/:game/modules/gamebook/scenes/:scene`:
 | `DELETE /draft` | zahodí nevložený text |
 | `POST /choices` | jen varianty: nahradí je u posledního tahu, bez tahů založí tah s `hasText: false` |
 | `POST /revert` `{ keepDecision }` | odebere poslední tah; `keepDecision` vrátí jeho volbu do `pending` |
+| `GET`, `PUT /neutral` `{ text }` | neutrální shrnutí scény pro formulář; prázdný text ho smaže |
 
 Šance i hod počítá výhradně server z uloženého nastavení; klient posílá jen volbu.
 
@@ -310,3 +313,14 @@ Po každé fázi zelené `build`, testy a `lint` a samostatný commit. Hrát jde
 Automatické testy: hod a hrany šancí, parser (včetně poškozených odpovědí), snapshoty zpráv, sestavovač (pořadí,
 rozpočet, 🚫, 🔞) a routy nad testovací DB se stubem AI (celý tah, opakování po chybě, `accept` dvakrát, `revert`).
 Body 1 a 5–8 ověřit i ručně v prohlížeči.
+
+## 12. Odchylky při implementaci
+- **Klíč `neutral` zapisuje jen server** (§4.4): formulář scény ukládá přes `PUT /neutral`, otisk shrnutí počítá server
+  a rozběhnutá AI hráčovu úpravu nepřepíše.
+- **Neutrální shrnutí** (§8.2) vzniká, jen když má kampaň vybraný sestavovač „Předchozí scény“, a nikdy pro scény 🚫.
+- **`accept`** (§9) bere i `firstBlockId: null`, když se začátek vloženého textu nepodaří určit; krok zpět pak vrací
+  jen varianty.
+- **Navíc:** nad variantami zůstává řádek „Zvoleno: …“ s posledním hodem.
+
+**Ověřeno** testy a ručně v prohlížeči se zkušební náhradou AI. **Neověřeno:** hra se skutečnou AI – kvalita textu,
+dodržování formátu a skutečná cena tahu.

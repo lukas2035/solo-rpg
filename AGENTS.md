@@ -18,8 +18,8 @@ Správce sólového hraní RPG (kampaně, scény, postavy, AI vypravěč), běž
    všechna tři hotová (úklid 9. 12. 2026, graf v jádru a moduly grafu 10. 12. 2026); starší dokumenty můžou ještě zmiňovat
    zrušené věci (vestavěný AI vypravěč, nitě, frakce, questy, lore) – při rozporu platí zadání.
    Starší zadání: `docs/TASK_AI_GENERATION_PHASE1.md` (AI generování), `docs/TASK_MODULES_PHASE1.md` (framework
-   modulů), `docs/TASK_MODULE_DND.md` (modul D&D 5.5).
-   **Čeká na implementaci**: `docs/TASK_MODULE_GAMEBOOK.md` (modul Gamebook, 24. 12. 2026).
+   modulů), `docs/TASK_MODULE_DND.md` (modul D&D 5.5), `docs/TASK_MODULE_GAMEBOOK.md` (modul Gamebook, hotový
+   24. 12. 2026).
 5. `COPILOT_HANDOFF.md` – podrobný popis stavu a historie; je dlouhý, hledej v něm cíleně.
 
 Složka `reference/` obsahuje Lukášovy podklady (exporty knih pravidel apod.). Necommituje se; smíš z ní číst, ale
@@ -53,6 +53,8 @@ obsah knih nekopíruj do repozitáře.
   `fields` se nikdy nečtou bez průchodu Zodem.
 - AI nikdy nezapisuje do kampaně přímo – výstup je návrh, který hráč přijme nebo odmítne. Výjimky (rozhodl Lukáš):
   modul „Tah vypravěče“ (`narrator-turn`) vkládá tah rovnou do scény (hráč ho upraví, smaže nebo přegeneruje);
+  modul „Gamebook“ (`gamebook`) vkládá pokračování příběhu rovnou do prózy scény (hráč ho upraví, vrátí o krok nebo
+  nechá napsat znovu; 24. 12. 2026);
   modul „Aktualizace grafu“ (`graph-update`) zapisuje změny grafu entit rovnou – každá je v historii a jde vrátit
   (9. 12. 2026).
 - Komentuj jen to, co vyžaduje vysvětlení.

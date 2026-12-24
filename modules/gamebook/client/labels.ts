@@ -5,7 +5,7 @@ export const errorMessage = (error: unknown, fallback: string) => (error instanc
 
 /** Barva šance podle obtížnosti */
 export const DIFFICULTY_COLOR: Record<Difficulty, string> = {
-  none: 'text-[var(--text)]',
+  none: '',
   easy: 'text-emerald-300',
   medium: 'text-yellow-200',
   hard: 'text-orange-300',
@@ -29,7 +29,10 @@ export function previousSceneWarning(scenes: readonly SceneMeta[], scene: SceneM
   return null
 }
 
-export const boxClass = 'flex flex-col gap-3 p-3 rounded-lg border border-[var(--accent)]/40 bg-black/75 text-sm text-left text-[var(--text)]'
+/** Pole pod textem scény: barvu písma přebírá z konce stránky (`--text` aplikace je na čtení příběhu moc tlumená) */
+export const fieldClass = 'px-3 py-2 rounded-lg border border-[var(--accent)]/40 bg-black/50 focus:outline-none focus:border-[var(--accent)]'
+
+export const boxClass = 'flex flex-col gap-3 p-3 rounded-lg border border-[var(--accent)]/40 bg-black/75 text-sm text-left'
 
 export const buttonClass =
   'px-3 py-1.5 rounded-lg border border-[var(--accent)]/40 hover:border-[var(--accent)] transition-colors disabled:opacity-40 disabled:hover:border-[var(--accent)]/40 cursor-pointer disabled:cursor-default'

@@ -8,7 +8,7 @@ v `docs/TASK_AI_GENERATION_PHASE1.md`.
 Stav: **jádro je v kódu** (fáze 1 – server, fáze 2 – klient; `docs/TASK_AI_GENERATION_PHASE1.md`), z modulů §9 jsou
 hotové `scene-opening` (fáze 3), `random-table` (fáze 4) a `narrator-turn` (fáze 5). Vestavěný AI vypravěč byl
 9. 12. 2026 odstraněn (§11). První builder je `context-graph` (§9.4) a náhled kontextu je v jádru (§10), obojí
-10. 12. 2026. Upřesnění z implementace jsou
+10. 12. 2026. Druhý builder s vlastními generátory je `gamebook` (§9.5, 24. 12. 2026). Upřesnění z implementace jsou
 u příslušných oddílů (§4.2, §8.5, §9.1, §9.2, §9.3). Co je
 v textu označené „neověřeno“, je potřeba při implementaci ověřit.
 
@@ -836,6 +836,14 @@ okolí (hloubka 2, bez rozbalování hodně propojených uzlů), postavy a míst
 a tajemství zahrnutých entit (pak `secret: true`). Při malém rozpočtu ořezává od nejméně důležitého a hlásí to ve
 `warnings`. Podrobnosti: `modules/context-graph/README.md`, `docs/ARCHITECTURE_ENTITY_GRAPH.md` §5.
 
+### 9.5 Gamebook: `gamebook` (hotovo 24. 12. 2026)
+Hra na pokračování ve scénách typu próza: generátory `turn` (text i varianty jedním voláním) a `choices` (jen varianty),
+oba bez klientského dialogu – ovládají se z panelu pod textem (slot `scene.proseEnd`). Hod a jeho vyhodnocení dělá server,
+AI dostane jen úspěch / neúspěch. Text se vkládá rovnou do scény. Modul je zároveň builder „Předchozí scény“: shrnutí
+posledních scén v pořadí příběhu; scéna 🔞 jde do běžné scény jen jako neutrální shrnutí. Podrobnosti:
+`modules/gamebook/README.md`, zadání `docs/TASK_MODULE_GAMEBOOK.md`.
+
+### Zrušené buildery
 **`context-notes` – „Kontext podle poznámkových listů“ (zrušeno 9. 12. 2026):** poznámkové listy nejsou součástí
 grafu entit a do kontextu nejdou. Modul nikdy v kódu nebyl. Původní výhled (jen pro historii):
 

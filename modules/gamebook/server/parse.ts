@@ -6,7 +6,7 @@ import { AiError, type ChatResult } from '@solo-rpg/module-sdk/server'
 import { CHOICE_TEXT_MAX_LENGTH, MAX_CHOICES, type ChoiceCount, type Difficulty, type ParsedChoice, type TurnOutput } from '../shared/index.js'
 
 const ENDING_MAX_LENGTH = 300
-const DEFAULT_ENDING = 'Scéna dospěla ke konci.'
+const DEFAULT_ENDING = 'její cíl je rozhodnutý'
 
 const SEPARATOR = /^[ \t]*[=*#_\- \t]*VARIANTY[=*#_:\- \t]*$/im
 /** Celý řádek jen z oddělovačů, nebo značka bloku kódu */

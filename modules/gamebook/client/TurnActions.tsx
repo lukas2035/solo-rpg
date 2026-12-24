@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { useCampaignActions } from '@solo-rpg/module-sdk/client'
-import { inputClass } from '@solo-rpg/module-sdk/ui'
 import { INSTRUCTION_MAX_LENGTH, type Turn } from '../shared/index.js'
 import { useGamebook } from './gamebookContext.js'
-import { buttonClass, primaryButtonClass } from './labels.js'
+import { buttonClass, fieldClass, primaryButtonClass } from './labels.js'
 
 const smallButton = 'px-2 py-0.5 rounded-md border border-[var(--accent)]/30 text-xs opacity-80 hover:opacity-100 hover:border-[var(--accent)] cursor-pointer disabled:opacity-40 disabled:cursor-default'
 
@@ -42,7 +41,7 @@ export function TurnActions({ turn, disabled }: { turn: Turn; disabled: boolean 
               onChange={e => setInstruction(e.target.value)}
               maxLength={INSTRUCTION_MAX_LENGTH}
               placeholder="kratší, víc dialogů…"
-              className={inputClass}
+              className={fieldClass}
             />
           </label>
           <div className="flex gap-2">
