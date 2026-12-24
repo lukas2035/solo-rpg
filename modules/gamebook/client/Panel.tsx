@@ -6,6 +6,7 @@ import { Choices } from './Choices.js'
 import { useGamebook } from './gamebookContext.js'
 import { boxClass, buttonClass, primaryButtonClass, rollText } from './labels.js'
 import { StartForm } from './StartForm.js'
+import { TurnActions } from './TurnActions.js'
 
 /** Slot `scene.proseEnd`: hra hned pod textem scény */
 export function GamebookPanel({ sceneId }: SlotProps['scene.proseEnd']) {
@@ -30,7 +31,20 @@ export function GamebookPanel({ sceneId }: SlotProps['scene.proseEnd']) {
   if (draft && !activity) return <DraftNotice draft={draft} error={error} />
   if (pending) return <PendingChoice decision={pending} writing={writing} error={error} />
   if (!last) {
-    if (written ?? view.hasText) return null
+    if (written ?? view.hasText) {
+      return (
+        <div className={boxClass}>
+          {error && <ErrorLine text={error} />}
+          {writing ? (
+            <Writing />
+          ) : (
+            <button type="button" onClick={game.suggestChoices} disabled={!!activity} title="Gamebook: AI navrhne, jak od konce textu pokračovat" className={`${buttonClass} self-start`}>
+              🎲 Navrhnout varianty
+            </button>
+          )}
+        </div>
+      )
+    }
     return (
       <div className="flex flex-col gap-2">
         {error && <div className={boxClass}><ErrorLine text={error} /></div>}
@@ -43,10 +57,20 @@ export function GamebookPanel({ sceneId }: SlotProps['scene.proseEnd']) {
     <div className={boxClass}>
       {last.decision && <DecisionLine decision={last.decision} />}
       {error && <ErrorLine text={error} />}
-      {last.choices.length === 0 && <p className="opacity-70">AI tentokrát žádné varianty nenabídla – napiš vlastní.</p>}
+      {last.ending && (
+        <div className="flex flex-wrap items-center gap-3 px-3 py-2 rounded-lg border border-[var(--accent)] bg-[var(--accent)]/15">
+          <p className="flex-1 min-w-48">
+            <span className="font-semibold">Scéna dospěla ke konci.</span> {last.ending}
+          </p>
+          <button type="button" onClick={game.endScene} disabled={!!activity} title="AI napíše shrnutí scény, na které další scéna naváže" className={primaryButtonClass}>
+            🏁 Ukončit scénu
+          </button>
+        </div>
+      )}
+      {last.choices.length === 0 && <p className="opacity-70">AI tentokrát žádné varianty nenabídla – nech je navrhnout, nebo napiš vlastní.</p>}
       <Choices key={last.id} choices={last.choices} disabled={!!activity || view.running} />
       {view.textOmitted && <p className="text-xs text-yellow-200">AI už nevidí začátek scény – zvaž její ukončení.</p>}
-      {writing && <Writing />}
+      {writing ? <Writing /> : <TurnActions turn={last} disabled={!!activity} />}
     </div>
   )
 }

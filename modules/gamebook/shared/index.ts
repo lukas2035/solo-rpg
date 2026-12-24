@@ -202,3 +202,10 @@ export const AcceptRequestSchema = z.object({
   firstBlockId: z.string().min(1).nullable(),
 })
 export type AcceptRequest = z.infer<typeof AcceptRequestSchema>
+
+/** POST /scenes/:scene/revert – odebere poslední tah */
+export const RevertRequestSchema = z.object({
+  /** Vrátí volbu tahu i s hodem, aby ji AI napsala znovu; jinak platí zase předchozí varianty */
+  keepDecision: z.boolean().default(false),
+})
+export type RevertRequest = z.infer<typeof RevertRequestSchema>

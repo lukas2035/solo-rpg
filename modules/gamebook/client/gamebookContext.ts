@@ -20,6 +20,14 @@ export interface GamebookContextValue {
   cancelPending(): void
   insertDraft(): void
   discardDraft(): void
+  /** ↩ Smaže text posledního tahu i vše za ním a vrátí předchozí varianty */
+  stepBack(): void
+  /** 🔁 Smaže text posledního tahu a nechá ho napsat znovu se stejnou volbou i hodem */
+  rewrite(instruction: string): void
+  /** 🎲 Nové varianty k textu scény, text se nemění */
+  suggestChoices(): void
+  /** 🏁 Otevře ukončení scény */
+  endScene(): void
   /** Znovu načte stav scény */
   refresh(): void
 }

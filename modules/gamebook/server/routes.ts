@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { AcceptRequestSchema, ChooseRequestSchema, StartRequestSchema, TurnRequestSchema, type ChooseResponse, type SceneView } from '../shared/index.js'
+import { AcceptRequestSchema, ChooseRequestSchema, RevertRequestSchema, StartRequestSchema, TurnRequestSchema, type ChooseResponse, type SceneView } from '../shared/index.js'
 import type { GamebookService } from './service.js'
 
 const SceneParams = z.object({ game: z.string().min(1), scene: z.string().min(1) })
@@ -43,5 +43,17 @@ export function registerRoutes(app: FastifyInstance, service: GamebookService): 
   app.delete('/scenes/:scene/draft', async (request): Promise<SceneView> => {
     const { game, scene } = SceneParams.parse(request.params)
     return service.discardDraft(game, scene)
+  })
+
+  /** Jen varianty k hotovému textu scény */
+  app.post('/scenes/:scene/choices', async (request): Promise<SceneView> => {
+    const { game, scene } = SceneParams.parse(request.params)
+    return service.choices(game, scene)
+  })
+
+  /** Odebere poslední tah; text z prózy odřízne klient */
+  app.post('/scenes/:scene/revert', async (request): Promise<SceneView> => {
+    const { game, scene } = SceneParams.parse(request.params)
+    return service.revert(game, scene, RevertRequestSchema.parse(request.body ?? {}))
   })
 }

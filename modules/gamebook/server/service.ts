@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import { AiError, ConflictError, NotFoundError, ValidationError, type ModuleServerContext } from '@solo-rpg/module-sdk/server'
 import type { SceneMeta } from '@solo-rpg/shared'
 import {
+  CHOICES_GENERATOR_ID,
   DifficultySchema,
   EMPTY_STATE,
   GamebookStateSchema,
@@ -16,13 +17,14 @@ import {
   type GamebookSettings,
   type GamebookState,
   type ParsedChoice,
+  type RevertRequest,
   type SceneView,
   type StartRequest,
   type TurnOutput,
   type TurnRequest,
 } from '../shared/index.js'
 import { decide, rollD100, type RollDice } from './dice.js'
-import { MAX_TOKENS, buildTurnMessages, sceneText, type TurnMessagesInput } from './messages.js'
+import { CHOICES_MAX_TOKENS, MAX_TOKENS, buildTurnMessages, sceneText, type TurnMessagesInput } from './messages.js'
 import { parseReply } from './parse.js'
 
 const STATE_KEY = 'state'
@@ -182,6 +184,35 @@ export class GamebookService {
     return this.change(game, sceneId, state => ({ ...state, draft: null }))
   }
 
+  /** Jen varianty k hotovému textu: u posledního tahu je nahradí, bez tahů založí tah bez textu */
+  async choices(game: string, sceneId: string): Promise<SceneView> {
+    await this.exclusive(game, sceneId, true, async () => {
+      const state = await this.state(game, sceneId)
+      if (state.draft) throw new ConflictError('Vygenerovaný text ještě není ve scéně – vlož ho, nebo zahoď.')
+      if (state.pending) throw new ConflictError('Volba už padla – pokračuj v ní, nebo se vrať k variantám.')
+      if (!(await this.text(game, sceneId, await this.settings(game)))) throw new ValidationError('Scéna zatím nemá žádný text.')
+      const last = state.turns.at(-1)
+      const { runId, output } = await this.run(game, sceneId, CHOICES_GENERATOR_ID, state, { kind: 'choices', replaced: last?.choices ?? [] })
+      const fresh = { runId, choices: this.withIds(output.choices), ending: output.ending }
+      const turns = last
+        ? [...state.turns.slice(0, -1), { ...last, ...fresh }]
+        : [{ id: this.ctx.newId('trn'), createdAt: Date.now(), decision: null, hasText: false, firstBlockId: null, ...fresh }]
+      await this.save(game, sceneId, { ...state, turns })
+    })
+    return this.view(game, sceneId)
+  }
+
+  /** Odebere poslední tah (text z prózy odřízl klient); platí zase předchozí varianty, nebo volba tahu čeká na nový text */
+  revert(game: string, sceneId: string, request: RevertRequest): Promise<SceneView> {
+    return this.change(game, sceneId, state => {
+      if (state.draft) throw new ConflictError('Vygenerovaný text ještě není ve scéně – vlož ho, nebo zahoď.')
+      const last = state.turns.at(-1)
+      if (!last) throw new ValidationError('Ve scéně není žádný tah, který by šlo vrátit.')
+      if (request.keepDecision && !last.hasText) throw new ValidationError('Poslední tah nemá text, který by šlo napsat znovu.')
+      return { ...state, turns: state.turns.slice(0, -1), pending: request.keepDecision ? last.decision : null }
+    })
+  }
+
   // ---------- AI ----------
 
   private withIds(choices: ParsedChoice[]) {
@@ -216,8 +247,8 @@ export class GamebookService {
       generatorId,
       input: { task, settings },
       buildMessages: material => buildTurnMessages(material, { system, settings, graph, sceneText: text, pastDecisions, task }),
-      parse: result => parseReply(result, { task: 'turn', choiceCount: settings.choiceCount }),
-      options: { maxTokens: MAX_TOKENS[settings.length] },
+      parse: result => parseReply(result, { task: task.kind === 'choices' ? 'choices' : 'turn', choiceCount: settings.choiceCount }),
+      options: { maxTokens: task.kind === 'choices' ? CHOICES_MAX_TOKENS : MAX_TOKENS[settings.length] },
     })
   }
 }

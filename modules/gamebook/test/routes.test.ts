@@ -306,3 +306,89 @@ describe('tah', () => {
     expect((await view()).running).toBe(false)
   })
 })
+
+describe('akce nad posledním tahem', () => {
+  beforeEach(async () => {
+    mockAi(reply('Úvod scény.', '- [těžká] Skočit.', '- [bez rizika] Čekat.'))
+    await ok('start', { brief: 'Zadání.', adult: false })
+    await insertDraft()
+    vi.restoreAllMocks()
+  })
+
+  it('krok zpět třikrát po sobě vrátí varianty o tři tahy', async () => {
+    mockAi(reply('Druhý.', '- [snadná] B.'), reply('Třetí.', '- [snadná] C.'), reply('Čtvrtý.', '- [snadná] D.'))
+    const states = [(await view()).state]
+    for (const text of ['První volba.', 'Druhá volba.', 'Třetí volba.']) states.push((await play({ text, difficulty: 'medium' })).state)
+    expect(states[3].turns).toHaveLength(4)
+    for (const expected of [states[2], states[1], states[0]]) expect((await ok('revert')).state).toEqual(expected)
+    expect((await ok('revert')).state).toEqual({ turns: [], pending: null, draft: null })
+    expect((await post('revert')).statusCode).toBe(400)
+  })
+
+  it('napsat znovu: stejná volba i hod, pokyn platí jen pro tento běh', async () => {
+    mockAi(reply('Spadl jsi.'), reply('Spadl jsi jinak.'))
+    roll(90)
+    const after = await play({ choiceId: (await view()).state.turns[0].choices[0].id })
+    const { decision } = after.state.turns[1]
+    roll(1)
+    expect((await ok('revert', { keepDecision: true })).state).toMatchObject({ pending: decision, turns: [{ decision: null }] })
+    await setProse(['Úvod scény.'])
+    const { state } = await ok('turn', { instruction: 'Víc dialogů.' })
+    expect(state.draft).toMatchObject({ text: 'Spadl jsi jinak.', decision })
+    const messages = await sent(state.draft!.runId)
+    expect(messages).toContain('Víc dialogů.')
+    expect(messages).toContain('Výsledek: NEÚSPĚCH')
+    expect(messages).not.toContain('Spadl jsi.')
+  })
+
+  it('napsat znovu první tah: nový úvod scény', async () => {
+    mockAi(reply('Jiný úvod.'))
+    await ok('revert', { keepDecision: true })
+    await setProse([''])
+    const { state } = await ok('turn', { instruction: 'Kratší.' })
+    expect(state.draft).toMatchObject({ text: 'Jiný úvod.', decision: null })
+    expect(await sent(state.draft!.runId)).toContain('Scéna začíná.')
+  })
+
+  it('jiné varianty: nahradí je u posledního tahu, text ani volba se nemění', async () => {
+    mockAi('=== VARIANTY ===\n- [střední] Utéct.\nKONEC: host odešel')
+    const before = (await view()).state.turns[0]
+    const { state } = await ok('choices')
+    expect(state.turns).toHaveLength(1)
+    expect(state.turns[0]).toMatchObject({ id: before.id, hasText: true, firstBlockId: before.firstBlockId, choices: [{ text: 'Utéct.', difficulty: 'medium' }], ending: 'host odešel' })
+    expect(await proseOf()).toEqual(['Úvod scény.'])
+    const run = await runOf(state.turns[0].runId)
+    expect(run.generatorId).toBe('choices')
+    expect(await sent(run.id)).toContain('- [těžká] Skočit.')
+  })
+
+  it('selhání jiných variant nechá původní', async () => {
+    mockAi('Nevím.\n\n=== VARIANTY ===\n')
+    const before = await view()
+    expect((await post('choices')).statusCode).toBe(502)
+    expect(await view()).toEqual(before)
+  })
+})
+
+describe('varianty k textu hráče', () => {
+  it('založí tah bez textu; krok zpět ho jen odebere, napsat znovu nejde', async () => {
+    mockAi('=== VARIANTY ===\n- [snadná] Jít dál.')
+    expect((await post('choices')).statusCode).toBe(400)
+    await setProse(['Napsal hráč.'])
+    const { state } = await ok('choices')
+    expect(state.turns).toEqual([expect.objectContaining({ hasText: false, firstBlockId: null, decision: null, choices: [expect.objectContaining({ text: 'Jít dál.' })] })])
+    expect((await post('revert', { keepDecision: true })).statusCode).toBe(400)
+    expect((await ok('revert')).state.turns).toEqual([])
+    expect(await proseOf()).toEqual(['Napsal hráč.'])
+  })
+})
+
+it('vypnutí a zapnutí modulu varianty zachová', async () => {
+  mockAi(reply('Úvod.'))
+  await ok('start', { brief: '', adult: false })
+  const before = await insertDraft()
+  await host.update(G, MODULE_ID, { enabled: false })
+  expect((await app.inject({ method: 'GET', url: url() })).statusCode).toBeGreaterThanOrEqual(400)
+  await host.update(G, MODULE_ID, { enabled: true })
+  expect(await view()).toEqual(before)
+})

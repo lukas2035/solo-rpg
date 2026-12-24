@@ -5,6 +5,9 @@ import { useGamebookApi } from './api.js'
 import { GamebookContext, type Activity, type GamebookContextValue } from './gamebookContext.js'
 import { errorMessage } from './labels.js'
 
+const TEXT_NOT_FOUND =
+  'Začátek posledního tahu už ve scéně není (smazaný nebo přepsaný odstavec), takže jeho text nejde odstranit automaticky.\n\nVrátit jen předchozí varianty? Text si pak smaž ručně.'
+
 /** Jak často se ptát na běh, který spustilo jiné okno nebo který přežil nové načtení aplikace */
 const POLL_MS = 2000
 
@@ -19,7 +22,7 @@ const without = <T,>(record: Record<string, T>, key: string): Record<string, T> 
  */
 export function GamebookProvider({ children }: { children: ReactNode }) {
   const { currentScene } = useCampaign()
-  const { notify, insertIntoScene, saveProse, reload } = useCampaignActions()
+  const { notify, insertIntoScene, saveProse, truncateProse, openSceneEnd, reload } = useCampaignActions()
   const api = useGamebookApi()
 
   const sceneId = currentScene?.mode === 'prose' ? currentScene.id : null
@@ -120,6 +123,19 @@ export function GamebookProvider({ children }: { children: ReactNode }) {
   const viewsRef = useRef(views)
   useEffect(() => { viewsRef.current = views }, [views])
 
+  /**
+   * Odebere poslední tah i s textem. Když jeho začátek v próze není, nabídne vrátit aspoň varianty. Vrací, zda text
+   * opravdu zmizel (jen pak ho jde napsat znovu).
+   */
+  const removeLastTurn = useCallback(async (id: string, keepDecision: boolean): Promise<boolean> => {
+    const last = viewsRef.current[id]?.state.turns.at(-1)
+    if (!last) return false
+    const removed = !last.hasText || (last.firstBlockId !== null && (await truncateProse(last.firstBlockId)))
+    if (!removed && !window.confirm(TEXT_NOT_FOUND)) return false
+    store(id, await api.revert(id, keepDecision && removed))
+    return removed
+  }, [api, store, truncateProse])
+
   const value = useMemo<GamebookContextValue>(() => ({
     sceneId,
     view,
@@ -145,13 +161,22 @@ export function GamebookProvider({ children }: { children: ReactNode }) {
     cancelPending: () => void act('change', 'Vrátit se k variantám se nepodařilo.', async id => store(id, await api.cancelPending(id))),
     insertDraft: () => void act('write', 'Text se nepodařilo vložit.', id => insert(id, viewsRef.current[id])),
     discardDraft: () => void act('change', 'Text se nepodařilo zahodit.', async id => store(id, await api.discardDraft(id))),
+    stepBack: () => void act('change', 'Krok zpět se nepodařil.', async id => { await removeLastTurn(id, false) }),
+    rewrite: instruction => void act('write', 'Tah se nepodařilo napsat znovu.', async id => {
+      if (await removeLastTurn(id, true)) await generate(id, instruction)
+    }),
+    suggestChoices: () => void act('write', 'Varianty se nepodařilo navrhnout.', async id => {
+      await saveProse()
+      store(id, await api.choices(id))
+    }),
+    endScene: () => void act('change', 'Ukončení scény se nepodařilo otevřít.', () => openSceneEnd()),
     refresh: () => {
       const id = sceneIdRef.current
       if (!id) return
       setErrors(prev => without(prev, id))
       void load(id)
     },
-  }), [sceneId, view, activity, error, act, api, generate, insert, load, reload, store])
+  }), [sceneId, view, activity, error, act, api, generate, insert, load, openSceneEnd, reload, removeLastTurn, saveProse, store])
 
   return <GamebookContext.Provider value={value}>{children}</GamebookContext.Provider>
 }

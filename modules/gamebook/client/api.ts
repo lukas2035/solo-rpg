@@ -18,6 +18,8 @@ export function useGamebookApi() {
       turn: (sceneId: string, instruction: string) => request<SceneView>('POST', sceneId, '/turn', { instruction }),
       accept: (sceneId: string, runId: string, firstBlockId: string | null) => request<SceneView>('POST', sceneId, '/accept', { runId, firstBlockId }),
       discardDraft: (sceneId: string) => request<SceneView>('DELETE', sceneId, '/draft'),
+      choices: (sceneId: string) => request<SceneView>('POST', sceneId, '/choices'),
+      revert: (sceneId: string, keepDecision: boolean) => request<SceneView>('POST', sceneId, '/revert', { keepDecision }),
     }
   }, [])
 }
