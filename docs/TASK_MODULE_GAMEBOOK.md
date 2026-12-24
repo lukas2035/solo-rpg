@@ -1,6 +1,6 @@
 # Zadání: modul „Gamebook“ (`gamebook`)
 
-Zadání pro implementaci. Sepsal Claude (Opus 5.6) 24. 12. 2026 z rozhovoru s Lukášem. **Stav: neimplementováno.**
+Zadání pro implementaci. Sepsal Claude (Opus 5.6) 24. 12. 2026 z rozhovoru s Lukášem. **Stav: hotová fáze 1 (jádro, §3), modul zatím ne.**
 Pravidla repa: `AGENTS.md`. Architektura: `docs/ARCHITECTURE_MODULES.md` (§8.6 postup pro nový slot, §12 kontrolní
 seznam), `docs/ARCHITECTURE_AI_GENERATION.md` (§4 generátory, §5 sestavovač kontextu, §5a–5b zadání, §8.2 vložení do
 scény). Vzory: `modules/scene-opening` (próza, zadání scény, 🔞), `modules/narrator-turn` (tah, stav u scény),
