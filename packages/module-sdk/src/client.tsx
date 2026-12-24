@@ -203,6 +203,11 @@ export interface CampaignActions {
    */
   revertGraphChange(changeId: number): Promise<GraphWriteResult>
   revertGraphRun(runId: string): Promise<GraphWriteResult>
+  /**
+   * Otevře dialog jádra „Ukončit scénu“ pro aktuální scénu (jako 🏁 v pásu scény, i když ho kampaň skrývá): AI napíše
+   * shrnutí a hráč ho uloží. Rozpracovanou prózu napřed uloží, ať shrnutí vychází z posledního textu.
+   */
+  openSceneEnd(): Promise<void>
   /** Otevře prohlížeč stopy běhu generování (§8.3) */
   showGenerationRun(runId: string): void
   /** Otevře okno modulů na panelu tohoto modulu (nebo vynese odtržený panel do popředí) */

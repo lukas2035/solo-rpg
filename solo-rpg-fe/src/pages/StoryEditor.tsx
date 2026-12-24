@@ -1258,6 +1258,11 @@ export default function StoryEditor() {
     saveProse: async () => { if (isProse) await proseEditorRef.current?.save() },
     clearProseBlockIds: async () => { if (isProse) await proseEditorRef.current?.clearBlockIds() },
     truncateProse: async fromBlockId => (isProse && (await proseEditorRef.current?.truncateFrom(fromBlockId))) || false,
+    openSceneEnd: async () => {
+      if (!currentScene) throw new Error('Není otevřená žádná scéna.')
+      if (isProse) await proseEditorRef.current?.save()
+      setSceneEnd({ sceneId: currentScene.id, beforeCreate: false })
+    },
     refreshGraph: () => refreshGraph(),
     revertGraphChange: async changeId => {
       const result = await api.revertGraphChange(gameName, changeId)

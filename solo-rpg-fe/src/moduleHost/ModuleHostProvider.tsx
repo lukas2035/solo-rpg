@@ -144,6 +144,7 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
       refreshGraph: () => latest.current.actions.refreshGraph(),
       revertGraphChange: changeId => latest.current.actions.revertGraphChange(changeId),
       revertGraphRun: runId => latest.current.actions.revertGraphRun(runId),
+      openSceneEnd: () => latest.current.actions.openSceneEnd(),
       showGenerationRun: runId => setRunModal({ game: gameName, runId }),
     },
     openPanel(moduleId, panelId) {

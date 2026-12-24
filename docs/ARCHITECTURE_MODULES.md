@@ -517,6 +517,8 @@ export interface CampaignActions {
   /** Vrátí změnu grafu / všechny změny běhu přes historii grafu jádra (docs/ARCHITECTURE_ENTITY_GRAPH.md §6.5) a graf znovu načte */
   revertGraphChange(changeId: number): Promise<GraphWriteResult>
   revertGraphRun(runId: string): Promise<GraphWriteResult>
+  /** Uloží rozpracovanou prózu a otevře dialog jádra „Ukončit scénu“ (🏁) pro aktuální scénu, i když ho kampaň skrývá */
+  openSceneEnd(): Promise<void>
   /** Otevře prohlížeč stopy běhu generování (docs/ARCHITECTURE_AI_GENERATION.md §8.3) */
   showGenerationRun(runId: string): void
   /** Otevře okno modulů na daném panelu (nebo vynese odtržený panel do popředí) */

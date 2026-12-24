@@ -68,7 +68,7 @@ UI ani chování nezmění.
 - Jeden krok historie editoru, takže Ctrl+Z ho vrátí.
 
 ### 3.4 Ukončení scény z modulu
-- Akce `openSceneEnd(): void`: otevře pro aktuální scénu stejný dialog jako 🏁 v pásu scény (`SceneEndModal`).
+- Akce `openSceneEnd(): Promise<void>`: uloží rozpracovanou prózu a otevře pro aktuální scénu stejný dialog jako 🏁 v pásu scény (`SceneEndModal`).
   Funguje i s vypnutou předvolbou `trackSceneEnd`.
 
 ## 4. Manifest a data
