@@ -154,3 +154,51 @@ export interface TurnOutput {
   choices: ParsedChoice[]
   ending: string | null
 }
+
+// ---------- API modulu (§9) ----------
+
+/** Odpověď rout, které mění nebo čtou stav scény */
+export interface SceneView {
+  state: GamebookState
+  /** Ve scéně právě běží AI (i kdyby ji spustilo jiné okno) */
+  running: boolean
+  /** Uložený text scény není prázdný */
+  hasText: boolean
+  /** Začátek scény se nevejde do `sceneTextTokens`, AI ho nevidí */
+  textOmitted: boolean
+}
+
+/** POST /scenes/:scene/start */
+export const StartRequestSchema = z.object({
+  brief: z.string().trim().max(BRIEF_MAX_LENGTH).default(''),
+  adult: z.boolean(),
+})
+export type StartRequest = z.infer<typeof StartRequestSchema>
+
+/** POST /scenes/:scene/choose – nabídnutá varianta, nebo vlastní text s obtížností */
+export const ChooseRequestSchema = z.union([
+  z.strictObject({ choiceId: z.string().min(1) }),
+  z.strictObject({ text: z.string().trim().min(1).max(CUSTOM_TEXT_MAX_LENGTH), difficulty: DifficultySchema }),
+])
+export type ChooseRequest = z.infer<typeof ChooseRequestSchema>
+
+/** Odpověď `POST /scenes/:scene/choose` */
+export interface ChooseResponse {
+  decision: Decision
+  view: SceneView
+}
+
+/** POST /scenes/:scene/turn */
+export const TurnRequestSchema = z.object({
+  /** Pokyn jen pro tento běh („kratší“, „víc dialogů“) */
+  instruction: z.string().trim().max(INSTRUCTION_MAX_LENGTH).default(''),
+})
+export type TurnRequest = z.infer<typeof TurnRequestSchema>
+
+/** POST /scenes/:scene/accept – klient vložil text konceptu do prózy */
+export const AcceptRequestSchema = z.object({
+  runId: z.string().min(1),
+  /** Id prvního vloženého bloku; null = editor id nedal */
+  firstBlockId: z.string().min(1).nullable(),
+})
+export type AcceptRequest = z.infer<typeof AcceptRequestSchema>
