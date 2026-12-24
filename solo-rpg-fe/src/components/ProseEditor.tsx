@@ -24,7 +24,7 @@ import TableInsertModal, { type TableInsertSpec } from './TableInsertModal'
 import TableContextMenu from './TableContextMenu'
 import { restoreMissingImages } from '../utils/proseImages'
 import { ALTGR_CLEANUP_WINDOW_MS, stripDeadKey } from '../utils/deadKeys'
-import { assignProseBlockIds, changedRange, clearProseBlockIds, proseBlockIdAt, proseBlockIdsIn, proseBlockIdsInside, ProseBlocks, restoreProseBlockIds, setProseBlockMarks, trailingBlankStart, withoutEmptyBlockIds, type BlockMarks } from '../utils/proseBlocks'
+import { assignProseBlockIds, changedRange, clearProseBlockIds, proseBlockIdAt, proseBlockIdsIn, proseBlockIdsInside, ProseBlocks, restoreProseBlockIds, setProseBlockMarks, trailingBlankStart, truncateProseFrom, withoutEmptyBlockIds, type BlockMarks } from '../utils/proseBlocks'
 import { useProseBlocksInternal, type ProseBlocksHost } from '../moduleHost/context'
 import type { PickState } from '@solo-rpg/module-sdk/client'
 
@@ -136,6 +136,8 @@ export interface ProseEditorHandle {
   save(): Promise<void>
   /** Odstraní z dokumentu id textových bloků a uloží ho */
   clearBlockIds(): Promise<void>
+  /** Odstraní blok s id a vše za ním a dokument uloží; false = blok v dokumentu není */
+  truncateFrom(blockId: string): Promise<boolean>
 }
 
 /** Úsek dokumentu k přepracování AI: pozice v ProseMirroru + markdown úseku a textu kolem (kontext pro model) */
@@ -804,6 +806,14 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
       clearProseBlockIds(ed)
       await flush(ed, loadedFor.current)
       if (dirtyRef.current) throw new Error('Text scény se nepodařilo uložit.')
+    },
+    async truncateFrom(blockId) {
+      const ed = editorRef.current
+      if (!ed || !ed.isEditable || loadedFor.current !== latest.current.sceneId) throw new Error('Editor prózy se ještě načítá – zkus to za chvíli.')
+      if (!truncateProseFrom(ed, blockId)) return false
+      await flush(ed, loadedFor.current)
+      if (dirtyRef.current) throw new Error('Text scény se nepodařilo uložit.')
+      return true
     },
   }), [flush])
 

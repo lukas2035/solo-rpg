@@ -510,6 +510,8 @@ export interface CampaignActions {
   saveProse(): Promise<void>
   /** Odstraní z prózy aktuální scény id textových bloků a uloží ji (modul má nejdřív přestat id vyžadovat) */
   clearProseBlockIds(): Promise<void>
+  /** Odstraní z prózy aktuální scény blok s id a vše za ním a uloží ji (jeden krok Ctrl+Z); false = blok v ní není */
+  truncateProse(fromBlockId: string): Promise<boolean>
   /** Znovu načte graf entit a scény (po zápisu modulu do grafu přes jeho server); ohlásí `graph.changed` */
   refreshGraph(): Promise<void>
   /** Vrátí změnu grafu / všechny změny běhu přes historii grafu jádra (docs/ARCHITECTURE_ENTITY_GRAPH.md §6.5) a graf znovu načte */

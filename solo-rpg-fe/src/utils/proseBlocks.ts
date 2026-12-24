@@ -1,6 +1,7 @@
 import { Extension, type Editor } from '@tiptap/react'
 import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
+import { closeHistory } from '@tiptap/pm/history'
 import { Fragment, Slice, type Node as PmNode } from '@tiptap/pm/model'
 import { PROSE_BLOCK_ID_ATTR, PROSE_BLOCK_ID_NODES, type ProseDoc, type ProseNode } from '@solo-rpg/shared'
 
@@ -213,6 +214,26 @@ export function trailingBlankStart(doc: PmNode): number {
     pos -= node.nodeSize
   }
   return pos
+}
+
+/**
+ * Odstraní textový blok s daným id a vše za ním (samostatný krok historie Ctrl+Z). Začíná‑li blokem seznam nebo
+ * citace, zmizí celé. Vrací false, když blok v dokumentu není.
+ */
+export function truncateProseFrom(editor: Editor, blockId: string): boolean {
+  const { doc, schema, tr } = editor.state
+  let start = -1
+  forEachBlock(doc, (node, pos) => { if (start < 0 && blockIdOf(node) === blockId) start = pos })
+  if (start < 0) return false
+  let $start = doc.resolve(start)
+  while ($start.depth > 0 && $start.index() === 0) $start = doc.resolve($start.before())
+  start = $start.pos
+  closeHistory(tr)
+  // Dokument musí mít aspoň jeden blok
+  if (start === 0) tr.replaceWith(0, doc.content.size, schema.nodes.paragraph.create())
+  else tr.delete(start, doc.content.size)
+  editor.view.dispatch(tr)
+  return true
 }
 
 /** Rozsah dokumentu, který transakce změnila (v pozicích po změně); null = nic */

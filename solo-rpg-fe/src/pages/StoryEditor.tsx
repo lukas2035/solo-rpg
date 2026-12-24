@@ -1257,6 +1257,7 @@ export default function StoryEditor() {
     updateSceneEntry: (entryId, change) => updateSceneEntry(entryId, change),
     saveProse: async () => { if (isProse) await proseEditorRef.current?.save() },
     clearProseBlockIds: async () => { if (isProse) await proseEditorRef.current?.clearBlockIds() },
+    truncateProse: async fromBlockId => (isProse && (await proseEditorRef.current?.truncateFrom(fromBlockId))) || false,
     refreshGraph: () => refreshGraph(),
     revertGraphChange: async changeId => {
       const result = await api.revertGraphChange(gameName, changeId)

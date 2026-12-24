@@ -189,6 +189,12 @@ export interface CampaignActions {
    * nejdřív přestat id vyžadovat, jinak je editor při další úpravě rozdá znovu. Mimo prózu nic neudělá.
    */
   clearProseBlockIds(): Promise<void>
+  /**
+   * Odřízne konec prózy aktuální scény: odstraní textový blok s id (`useProseBlockIds`, `SceneInsertResult.blockIds`)
+   * a vše za ním – i to, co tam dopsal hráč – a dokument uloží. Hráč to vrátí jedním Ctrl+Z. Není‑li blok v dokumentu
+   * (nebo scéna není próza), vrátí `false` a nic nezmění.
+   */
+  truncateProse(fromBlockId: string): Promise<boolean>
   /** Znovu načte graf entit a scény (po zápisu modulu do grafu přes jeho server); ohlásí `graph.changed` */
   refreshGraph(): Promise<void>
   /**

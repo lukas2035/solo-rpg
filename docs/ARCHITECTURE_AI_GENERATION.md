@@ -621,7 +621,11 @@ export type SceneInsert =
   je, a stránka se posune na **začátek** nového textu – pro moduly, které v příběhu pokračují za jeho koncem.
 - **Výsledek** `{ entryIds, blockIds }` – id vložených replik hrané scény (v próze prázdné), resp. id vložených
   textových bloků prózy (jen když id některý modul chce, `useProseBlockIds`). Modul si je může zapamatovat a později
-  repliku změnit.
+  repliku změnit nebo konec prózy odříznout.
+
+`actions.truncateProse(fromBlockId)` odstraní z prózy aktuální scény textový blok s tímto id a **vše za ním** (i co
+dopsal hráč), dokument uloží a vrátí `true`; jde vrátit jedním Ctrl+Z. Blok, který v dokumentu není, nebo hraná scéna
+→ `false`, nic se nezmění. Modul, který tím vrací svůj text, má hráče předem upozornit, co všechno zmizí.
 
 `actions.updateSceneEntry(entryId, { text })` nahradí text repliky aktuální hrané scény (`ai: true`, `markdown` podle
 počtu řádků) stejnou cestou ukládání. Prázdný text, próza, neexistující replika nebo záznam s `kind` → chyba.
