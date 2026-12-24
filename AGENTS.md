@@ -19,6 +19,7 @@ Správce sólového hraní RPG (kampaně, scény, postavy, AI vypravěč), běž
    zrušené věci (vestavěný AI vypravěč, nitě, frakce, questy, lore) – při rozporu platí zadání.
    Starší zadání: `docs/TASK_AI_GENERATION_PHASE1.md` (AI generování), `docs/TASK_MODULES_PHASE1.md` (framework
    modulů), `docs/TASK_MODULE_DND.md` (modul D&D 5.5).
+   **Čeká na implementaci**: `docs/TASK_MODULE_GAMEBOOK.md` (modul Gamebook, 24. 12. 2026).
 5. `COPILOT_HANDOFF.md` – podrobný popis stavu a historie; je dlouhý, hledej v něm cíleně.
 
 Složka `reference/` obsahuje Lukášovy podklady (exporty knih pravidel apod.). Necommituje se; smíš z ní číst, ale
