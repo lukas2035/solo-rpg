@@ -392,3 +392,82 @@ it('vypnutí a zapnutí modulu varianty zachová', async () => {
   await host.update(G, MODULE_ID, { enabled: true })
   expect(await view()).toEqual(before)
 })
+
+describe('návaznost scén', () => {
+  const EXPLICIT = 'EXPLICITNÍ podrobnosti jejich noci.'
+  let next: SceneMeta
+  /** Stub AI rozlišující neutrální shrnutí od tahu */
+  const mockBoth = (neutral: string | null, delay = 0) =>
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const isNeutral = String((init as RequestInit).body).includes('neutrální shrnutí pro autora')
+      if (isNeutral && delay) await new Promise(resolve => setTimeout(resolve, delay))
+      if (isNeutral && neutral === null) return new Response('{}', { status: 400 })
+      return aiResponse(isNeutral ? neutral! : reply('Ráno.'))
+    })
+  const neutralCalls = (spy: ReturnType<typeof mockBoth>) => spy.mock.calls.filter(c => String((c[1] as RequestInit).body).includes('neutrální shrnutí pro autora')).length
+  const summarize = async (summary: string) => {
+    await storage.updateScene(G, scene.id, { title: scene.title, adult: true, summary })
+    await host.sceneSaved(G, scene.id, '', summary)
+  }
+  const neutralOf = async () => (await app.inject({ method: 'GET', url: url('neutral') })).json()
+
+  beforeEach(async () => { next = await storage.createScene(G, { title: 'Ráno', mode: 'prose' }) })
+
+  it('zapnutí modulu vybere jeho sestavovač; další scéna dostane shrnutí předchozí', async () => {
+    expect((await storage.getGameAi(G)).contextBuilder).toBe(MODULE_ID)
+    mockBoth('nepoužije se')
+    await storage.updateScene(G, scene.id, { title: scene.title, summary: 'Smlouva je podepsaná.' })
+    const { state } = await ok('start', { brief: '', adult: false }, next)
+    expect(await sent(state.draft!.runId)).toContain('### Předchozí scéna: Večeře\nSmlouva je podepsaná.')
+  })
+
+  it('po shrnutí scény 🔞 vznikne neutrální; běžná scéna dostane jen to, 🔞 scéna plné', async () => {
+    const spy = mockBoth('Sblížili se.')
+    await summarize(EXPLICIT)
+    expect(await neutralOf()).toEqual({ text: 'Sblížili se.', current: true })
+    const plain = await sent((await ok('start', { brief: '', adult: false }, next)).state.draft!.runId)
+    expect(plain).toContain('Sblížili se.')
+    expect(plain).not.toContain(EXPLICIT)
+    expect(neutralCalls(spy)).toBe(1)
+    const after = await storage.createScene(G, { title: 'Další noc', mode: 'prose' })
+    expect(await sent((await ok('start', { brief: '', adult: true }, after)).state.draft!.runId)).toContain(EXPLICIT)
+  })
+
+  it('chybějící neutrální shrnutí se dožene před tahem; souběžné žádosti = jedno volání', async () => {
+    const spy = mockBoth('Sblížili se.', 100)
+    await storage.updateScene(G, scene.id, { title: scene.title, adult: true, summary: EXPLICIT })
+    const [, started] = await Promise.all([host.sceneSaved(G, scene.id, '', EXPLICIT), ok('start', { brief: '', adult: false }, next)])
+    expect(await sent(started.state.draft!.runId)).toContain('Sblížili se.')
+    expect(neutralCalls(spy)).toBe(1)
+  })
+
+  it('selhání neutrálního shrnutí tah nezastaví a explicitní text se neprozradí', async () => {
+    mockBoth(null)
+    await summarize(EXPLICIT)
+    const { state } = await ok('start', { brief: '', adult: false }, next)
+    const run = await runOf(state.draft!.runId)
+    expect(await sent(run.id)).not.toContain(EXPLICIT)
+    expect(run.trace!.context.warnings.join()).toContain('Scéna 🔞 bez aktuálního neutrálního shrnutí')
+  })
+
+  it('úprava hráče platí a běžící AI ji nepřepíše; smazání = vytvoří se znovu', async () => {
+    mockBoth('Od AI.', 150)
+    await storage.updateScene(G, scene.id, { title: scene.title, adult: true, summary: EXPLICIT })
+    const hook = host.sceneSaved(G, scene.id, '', EXPLICIT)
+    const put = (text: string) => app.inject({ method: 'PUT', url: url('neutral'), payload: { text } })
+    expect((await put(' Vlastní znění. ')).json()).toEqual({ text: 'Vlastní znění.', current: true })
+    await hook
+    expect(await neutralOf()).toEqual({ text: 'Vlastní znění.', current: true })
+    await storage.updateScene(G, scene.id, { title: scene.title, summary: 'Nové shrnutí.' })
+    expect(await neutralOf()).toEqual({ text: 'Vlastní znění.', current: false })
+    expect((await put('')).json()).toEqual({ text: '', current: false })
+  })
+
+  it('s jiným sestavovačem se za neutrální shrnutí neplatí', async () => {
+    const spy = mockBoth('Sblížili se.')
+    await storage.saveGameAi(G, { ...(await storage.getGameAi(G)), contextBuilder: null })
+    await summarize(EXPLICIT)
+    await ok('start', { brief: '', adult: false }, next)
+    expect(neutralCalls(spy)).toBe(0)
+  })
+})

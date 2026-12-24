@@ -1,5 +1,4 @@
-import fs from 'node:fs/promises'
-import { AiError, ConflictError, NotFoundError, ValidationError, type ModuleServerContext } from '@solo-rpg/module-sdk/server'
+import { ConflictError, NotFoundError, ValidationError, type ModuleServerContext } from '@solo-rpg/module-sdk/server'
 import type { SceneMeta } from '@solo-rpg/shared'
 import {
   CHOICES_GENERATOR_ID,
@@ -25,19 +24,11 @@ import {
 } from '../shared/index.js'
 import { decide, rollD100, type RollDice } from './dice.js'
 import { CHOICES_MAX_TOKENS, MAX_TOKENS, buildTurnMessages, sceneText, type TurnMessagesInput } from './messages.js'
+import type { NeutralSummaries } from './neutral.js'
 import { parseReply } from './parse.js'
+import { readPrompt } from './prompts.js'
 
 const STATE_KEY = 'state'
-
-/** Prompty se čtou při každém běhu, ať je jde ladit bez restartu serveru */
-async function readPrompt(file: string): Promise<string> {
-  const url = new URL(`./prompts/${file}`, import.meta.url)
-  try {
-    return await fs.readFile(url, 'utf8')
-  } catch {
-    throw new AiError(500, `Soubor s promptem modulu Gamebook nenalezen: ${url.pathname}`)
-  }
-}
 
 export class GamebookService {
   /** Scény, ve kterých právě běží AI nebo se mění stav */
@@ -46,6 +37,7 @@ export class GamebookService {
 
   constructor(
     private readonly ctx: ModuleServerContext,
+    private readonly neutral: NeutralSummaries,
     /** Zdroj hodů – testy ho podstrčí */
     public roll: RollDice = rollD100,
   ) {}
@@ -239,6 +231,7 @@ export class GamebookService {
 
   private async run(game: string, sceneId: string, generatorId: string, state: GamebookState, task: TurnMessagesInput['task']) {
     const settings = await this.settings(game)
+    await this.neutral.catchUp(game, sceneId, settings.summaryCount)
     const [system, graph, text] = await Promise.all([readPrompt('turn.md'), this.ctx.storage.getGraph(game), this.text(game, sceneId, settings)])
     const pastDecisions = state.turns.flatMap(t => (t.decision ? [t.decision] : []))
     return this.ctx.generation.run<TurnOutput>({

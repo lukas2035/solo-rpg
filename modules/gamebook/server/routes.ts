@@ -1,12 +1,13 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { AcceptRequestSchema, ChooseRequestSchema, RevertRequestSchema, StartRequestSchema, TurnRequestSchema, type ChooseResponse, type SceneView } from '../shared/index.js'
+import { AcceptRequestSchema, ChooseRequestSchema, NeutralRequestSchema, RevertRequestSchema, StartRequestSchema, TurnRequestSchema, type ChooseResponse, type NeutralView, type SceneView } from '../shared/index.js'
+import type { NeutralSummaries } from './neutral.js'
 import type { GamebookService } from './service.js'
 
 const SceneParams = z.object({ game: z.string().min(1), scene: z.string().min(1) })
 
 /** Routy modulu; prefix `/api/games/:game/modules/gamebook` doplní host */
-export function registerRoutes(app: FastifyInstance, service: GamebookService): void {
+export function registerRoutes(app: FastifyInstance, service: GamebookService, neutral: NeutralSummaries): void {
   app.get('/scenes/:scene', async (request): Promise<SceneView> => {
     const { game, scene } = SceneParams.parse(request.params)
     return service.view(game, scene)
@@ -55,5 +56,16 @@ export function registerRoutes(app: FastifyInstance, service: GamebookService): 
   app.post('/scenes/:scene/revert', async (request): Promise<SceneView> => {
     const { game, scene } = SceneParams.parse(request.params)
     return service.revert(game, scene, RevertRequestSchema.parse(request.body ?? {}))
+  })
+
+  /** Neutrální shrnutí scény 🔞 pro formulář scény (v libovolném režimu scény) */
+  app.get('/scenes/:scene/neutral', async (request): Promise<NeutralView> => {
+    const { game, scene } = SceneParams.parse(request.params)
+    return neutral.view(game, scene)
+  })
+
+  app.put('/scenes/:scene/neutral', async (request): Promise<NeutralView> => {
+    const { game, scene } = SceneParams.parse(request.params)
+    return neutral.save(game, scene, NeutralRequestSchema.parse(request.body ?? {}).text)
   })
 }

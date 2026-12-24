@@ -1,12 +1,13 @@
 import { defineClientModule } from '@solo-rpg/module-sdk/client'
 import { manifest } from '../manifest.js'
 import { GamebookProvider } from './GamebookProvider.js'
+import { NeutralSummaryField } from './NeutralSummaryField.js'
 import { GamebookPanel } from './Panel.js'
 
 const gamebookClient = defineClientModule({
   manifest,
   Provider: GamebookProvider,
-  slots: { 'scene.proseEnd': GamebookPanel },
+  slots: { 'scene.proseEnd': GamebookPanel, 'scene.form': NeutralSummaryField },
 })
 
 export default gamebookClient

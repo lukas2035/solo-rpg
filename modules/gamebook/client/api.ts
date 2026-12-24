@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useModule, type HttpMethod } from '@solo-rpg/module-sdk/client'
-import type { ChooseRequest, ChooseResponse, SceneView, StartRequest } from '../shared/index.js'
+import type { ChooseRequest, ChooseResponse, NeutralView, SceneView, StartRequest } from '../shared/index.js'
 
 /** Volání rout modulu; identita se nemění se změnou nastavení modulu */
 export function useGamebookApi() {
@@ -20,6 +20,8 @@ export function useGamebookApi() {
       discardDraft: (sceneId: string) => request<SceneView>('DELETE', sceneId, '/draft'),
       choices: (sceneId: string) => request<SceneView>('POST', sceneId, '/choices'),
       revert: (sceneId: string, keepDecision: boolean) => request<SceneView>('POST', sceneId, '/revert', { keepDecision }),
+      neutral: (sceneId: string) => request<NeutralView>('GET', sceneId, '/neutral'),
+      saveNeutral: (sceneId: string, text: string) => request<NeutralView>('PUT', sceneId, '/neutral', { text }),
     }
   }, [])
 }

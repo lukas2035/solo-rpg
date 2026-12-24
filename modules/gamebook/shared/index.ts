@@ -13,6 +13,7 @@ export const CHOICE_TEXT_MAX_LENGTH = 500
 export const CUSTOM_TEXT_MAX_LENGTH = 1000
 export const INSTRUCTION_MAX_LENGTH = 1000
 export const EXTRA_PROMPT_MAX_LENGTH = 4000
+export const NEUTRAL_MAX_LENGTH = 4000
 /** Stejný limit jako `SceneMeta.aiPrompt` */
 export const BRIEF_MAX_LENGTH = 5000
 
@@ -141,6 +142,22 @@ export type GamebookState = z.infer<typeof GamebookStateSchema>
 
 export const EMPTY_STATE: GamebookState = { turns: [], pending: null, draft: null }
 
+// ---------- Neutrální shrnutí scény 🔞 (§8.2) ----------
+
+export const NeutralSummarySchema = z.object({
+  text: z.string().min(1).max(NEUTRAL_MAX_LENGTH),
+  /** `summaryHash` shrnutí scény, ze kterého vzniklo; nesedí‑li, je zastaralé */
+  sourceHash: z.string().min(1),
+})
+export type NeutralSummary = z.infer<typeof NeutralSummarySchema>
+
+/** Otisk shrnutí scény (FNV‑1a, jen k porovnání, zda se změnilo) */
+export function summaryHash(summary: string): string {
+  let hash = 0xcbf29ce484222325n
+  for (const char of summary.trim()) hash = BigInt.asUintN(64, (hash ^ BigInt(char.codePointAt(0)!)) * 0x100000001b3n)
+  return hash.toString(16)
+}
+
 // ---------- Výstup AI ----------
 
 export interface ParsedChoice {
@@ -209,3 +226,13 @@ export const RevertRequestSchema = z.object({
   keepDecision: z.boolean().default(false),
 })
 export type RevertRequest = z.infer<typeof RevertRequestSchema>
+
+/** GET a PUT /scenes/:scene/neutral */
+export interface NeutralView {
+  /** Prázdný = zatím není */
+  text: string
+  /** Odpovídá současnému shrnutí scény */
+  current: boolean
+}
+
+export const NeutralRequestSchema = z.object({ text: z.string().trim().max(NEUTRAL_MAX_LENGTH) })
