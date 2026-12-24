@@ -126,6 +126,16 @@ export type SceneInsert =
 export interface SceneInsertResult {
   /** Id vložených replik hrané scény v pořadí vložení (prázdné repliky se vynechají); v próze prázdné */
   entryIds: string[]
+  /** Id vložených textových bloků prózy v pořadí (jen když id některý modul chce, viz `useProseBlockIds`); jinak prázdné */
+  blockIds: string[]
+}
+
+export interface SceneInsertOptions {
+  /**
+   * Kam v próze text vložit: `cursor` (výchozí) = na pozici kurzoru, bez kurzoru na konec; `end` = vždy na konec
+   * dokumentu – kurzor zůstane, kde je, a stránka se posune na začátek nového textu. V hrané scéně vždy na konec.
+   */
+  at?: 'cursor' | 'end'
 }
 
 export const defineClientModule = (module: ClientModule) => module
@@ -160,10 +170,10 @@ export interface CampaignActions {
   notify(message: string, kind?: 'info' | 'error'): void
   /**
    * Vloží text od AI do aktuální scény jako přijatý hráčem (docs/ARCHITECTURE_AI_GENERATION.md §8.2): hraná scéna
-   * = repliky na konec scény, próza = text na pozici kurzoru (bez kurzoru na konec). Nejde‑li to (neznámá
-   * postava, repliky v próze), promise se zamítne s hláškou pro hráče.
+   * = repliky na konec scény, próza = text na pozici kurzoru (bez kurzoru na konec), nebo podle `options.at`.
+   * Nejde‑li to (neznámá postava, repliky v próze), promise se zamítne s hláškou pro hráče.
    */
-  insertIntoScene(content: SceneInsert): Promise<SceneInsertResult>
+  insertIntoScene(content: SceneInsert, options?: SceneInsertOptions): Promise<SceneInsertResult>
   /**
    * Nahradí text repliky aktuální hrané scény textem od AI (docs/ARCHITECTURE_AI_GENERATION.md §8.2) – stejně, jako
    * kdyby ho hráč upravil; replika dostane příznak AI. Není‑li replika v aktuální hrané scéně, promise se zamítne.

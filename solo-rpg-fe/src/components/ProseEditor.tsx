@@ -24,7 +24,7 @@ import TableInsertModal, { type TableInsertSpec } from './TableInsertModal'
 import TableContextMenu from './TableContextMenu'
 import { restoreMissingImages } from '../utils/proseImages'
 import { ALTGR_CLEANUP_WINDOW_MS, stripDeadKey } from '../utils/deadKeys'
-import { assignProseBlockIds, clearProseBlockIds, proseBlockIdAt, proseBlockIdsIn, ProseBlocks, restoreProseBlockIds, setProseBlockMarks, withoutEmptyBlockIds, type BlockMarks } from '../utils/proseBlocks'
+import { assignProseBlockIds, changedRange, clearProseBlockIds, proseBlockIdAt, proseBlockIdsIn, proseBlockIdsInside, ProseBlocks, restoreProseBlockIds, setProseBlockMarks, trailingBlankStart, withoutEmptyBlockIds, type BlockMarks } from '../utils/proseBlocks'
 import { useProseBlocksInternal, type ProseBlocksHost } from '../moduleHost/context'
 import type { PickState } from '@solo-rpg/module-sdk/client'
 
@@ -127,10 +127,11 @@ interface ProseEditorProps {
 /** Ovládání editoru zvenku (vkládání textu od generátorů modulů) */
 export interface ProseEditorHandle {
   /**
-   * Vloží markdown na pozici kurzoru – jen pokud hráč do dokumentu od jeho načtení klikl; jinak na konec. Editor,
-   * který se ještě načítá, vyhodí chybu.
+   * Vloží markdown. `cursor` (výchozí) = na pozici kurzoru – jen pokud hráč do dokumentu od jeho načtení klikl; jinak
+   * na konec. `end` = vždy na konec: kurzor ani fokus se nezmění a stránka se posune na začátek nového textu. Vrací id
+   * vložených textových bloků (jsou‑li id zapnutá). Editor, který se ještě načítá, vyhodí chybu.
    */
-  insertMarkdown(markdown: string): void
+  insertMarkdown(markdown: string, at?: 'cursor' | 'end'): string[]
   /** Uloží rozpracované změny hned; nepodaří‑li se to, vyhodí chybu */
   save(): Promise<void>
   /** Odstraní z dokumentu id textových bloků a uloží ho */
@@ -205,6 +206,14 @@ function correctionReplacements(state: ProseCorrectionState): { from: number; to
 }
 
 const SAVE_DELAY_MS = 1000
+
+/** Posune stránku tak, aby blok nejvyšší úrovně na pozici dokumentu začínal kousek pod jejím horním okrajem */
+function scrollBlockToTop(ed: Editor, page: HTMLElement | null, pos: number) {
+  const node = ed.view.nodeDOM(pos)
+  if (!page || !(node instanceof HTMLElement)) return
+  const top = page.scrollTop + node.getBoundingClientRect().top - page.getBoundingClientRect().top
+  page.scrollTo({ top: Math.max(0, top - 24), behavior: 'smooth' })
+}
 
 /** Prázdný dokument TipTapu (jeden prázdný odstavec) */
 const EMPTY_DOC: ProseDoc = { type: 'doc', content: [{ type: 'paragraph' }] }
@@ -763,14 +772,25 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
   }, [editor])
 
   useImperativeHandle(ref, () => ({
-    insertMarkdown(markdown) {
+    insertMarkdown(markdown, at = 'cursor') {
       const ed = editorRef.current
       if (!ed || !ed.isEditable || loadedFor.current !== latest.current.sceneId) throw new Error('Editor prózy se ještě načítá – zkus to za chvíli.')
       const text = markdown.trim()
-      if (!text) return
-      const pos = focusedSinceLoadRef.current ? ed.state.selection.to : ed.state.doc.content.size
-      ed.chain().insertContentAt(pos, text, { contentType: 'markdown' }).run()
-      window.setTimeout(() => ed.commands.scrollIntoView(), 0)
+      if (!text) return []
+      const { doc: current, selection } = ed.state
+      let target: number | { from: number; to: number }
+      if (at === 'end') target = { from: trailingBlankStart(current), to: current.content.size }
+      else target = focusedSinceLoadRef.current ? selection.to : current.content.size
+      let inserted = null as ReturnType<typeof changedRange>
+      ed.chain()
+        .insertContentAt(target, text, { contentType: 'markdown', updateSelection: at !== 'end' })
+        .command(({ tr }) => { inserted = changedRange(tr); return true })
+        .run()
+      window.setTimeout(() => {
+        if (at !== 'end') ed.commands.scrollIntoView()
+        else if (inserted) scrollBlockToTop(ed, pageRef.current, inserted.from)
+      }, 0)
+      return inserted && blockIdsRef.current ? proseBlockIdsInside(ed.state.doc, inserted.from, inserted.to) : []
     },
     async save() {
       const ed = editorRef.current

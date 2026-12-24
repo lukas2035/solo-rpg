@@ -194,6 +194,41 @@ export function proseBlockIdsIn(doc: PmNode, from: number, to: number): string[]
   return ids
 }
 
+/** Id bloků s textem, které celé leží v rozsahu dokumentu, v pořadí (bloky, které rozsah jen protíná, se vynechají) */
+export function proseBlockIdsInside(doc: PmNode, from: number, to: number): string[] {
+  const ids: string[] = []
+  forEachBlock(doc, (node, pos) => {
+    const id = blockIdOf(node)
+    if (id && pos >= from && pos + node.nodeSize <= to && node.textContent.trim()) ids.push(id)
+  }, from, to)
+  return ids
+}
+
+/** Začátek prázdných odstavců na konci dokumentu (bez nich = konec dokumentu) */
+export function trailingBlankStart(doc: PmNode): number {
+  let pos = doc.content.size
+  for (let i = doc.childCount - 1; i >= 0; i--) {
+    const node = doc.child(i)
+    if (node.type.name !== 'paragraph' || node.content.size > 0) break
+    pos -= node.nodeSize
+  }
+  return pos
+}
+
+/** Rozsah dokumentu, který transakce změnila (v pozicích po změně); null = nic */
+export function changedRange(tr: Transaction): { from: number; to: number } | null {
+  let from = Infinity
+  let to = -Infinity
+  tr.mapping.maps.forEach((map, i) => {
+    const rest = tr.mapping.slice(i + 1)
+    map.forEach((_oldFrom, _oldTo, newFrom, newTo) => {
+      from = Math.min(from, rest.map(newFrom, -1))
+      to = Math.max(to, rest.map(newTo, 1))
+    })
+  })
+  return from <= to ? { from, to } : null
+}
+
 /**
  * Po nahrazení úseku textem od AI (korekce, přepracování) vrátí blokům s textem v novém úseku postupně id bloků
  * původního úseku – nahrávky a další data navázaná na id tak zůstanou u bloků (jen jejich text se změnil).

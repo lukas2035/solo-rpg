@@ -136,7 +136,7 @@ export default function ModuleHostProvider({ gameName, modules, onModulesChange,
     actions: {
       reload: () => latest.current.actions.reload(),
       notify: (message, kind) => latest.current.actions.notify(message, kind),
-      insertIntoScene: content => latest.current.actions.insertIntoScene(content),
+      insertIntoScene: (content, options) => latest.current.actions.insertIntoScene(content, options),
       updateSceneEntry: (entryId, change) => latest.current.actions.updateSceneEntry(entryId, change),
       saveProse: () => latest.current.actions.saveProse(),
       clearProseBlockIds: () => latest.current.actions.clearProseBlockIds(),

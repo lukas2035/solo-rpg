@@ -54,7 +54,7 @@ import { GenerationRunModal, GenerationRunsModal } from '../moduleHost/Generatio
 import ModuleSlot from '../moduleHost/ModuleSlot'
 import { useModuleFormHost, useModuleRuntime } from '../moduleHost/runtime'
 import { enabledClientModules } from '../moduleHost/registry'
-import type { CampaignActions, CampaignSnapshot, SceneInsert, SceneInsertResult } from '@solo-rpg/module-sdk/client'
+import type { CampaignActions, CampaignSnapshot, SceneInsert, SceneInsertOptions, SceneInsertResult } from '@solo-rpg/module-sdk/client'
 import type { GameModulesState } from '@solo-rpg/shared'
 
 /** Postava s obrázkem převedeným na URL použitelnou v <img> */
@@ -1253,7 +1253,7 @@ export default function StoryEditor() {
       if (!(await reloadFromVault())) throw new Error('Kampaň se nepodařilo znovu načíst.')
     },
     notify: (message, kind = 'info') => setModuleNotice({ message, kind }),
-    insertIntoScene: content => insertIntoScene(content),
+    insertIntoScene: (content, options) => insertIntoScene(content, options),
     updateSceneEntry: (entryId, change) => updateSceneEntry(entryId, change),
     saveProse: async () => { if (isProse) await proseEditorRef.current?.save() },
     clearProseBlockIds: async () => { if (isProse) await proseEditorRef.current?.clearBlockIds() },
@@ -1271,15 +1271,14 @@ export default function StoryEditor() {
   }
 
   /** Vložení textu od generátoru modulu do aktuální scény (docs/ARCHITECTURE_AI_GENERATION.md §8.2) */
-  const insertIntoScene = async (content: SceneInsert): Promise<SceneInsertResult> => {
+  const insertIntoScene = async (content: SceneInsert, options?: SceneInsertOptions): Promise<SceneInsertResult> => {
     const scene = currentScene
     if (!scene) throw new Error('Není otevřená žádná scéna.')
     if (scene.mode === 'prose') {
       if (!('markdown' in content)) throw new Error('Do prózy jde vložit jen souvislý text, ne repliky postav.')
       const editor = proseEditorRef.current
       if (!editor) throw new Error('Editor prózy není otevřený.')
-      editor.insertMarkdown(content.markdown)
-      return { entryIds: [] }
+      return { entryIds: [], blockIds: editor.insertMarkdown(content.markdown, options?.at) }
     }
     const items = ('markdown' in content ? [{ character: null, text: content.markdown }] : content.entries)
       .map(item => ({ ...item, text: item.text.trim() }))
@@ -1300,12 +1299,12 @@ export default function StoryEditor() {
         ai: true,
       }
     })
-    if (newEntries.length === 0) return { entryIds: [] }
+    if (newEntries.length === 0) return { entryIds: [], blockIds: [] }
     const next = [...storyEntriesRef.current, ...newEntries]
     setStoryEntries(next)
     await persistStory(next)
     emitEntriesWritten(newEntries.map(e => e.id), 'added', 'ai')
-    return { entryIds: newEntries.map(e => e.id) }
+    return { entryIds: newEntries.map(e => e.id), blockIds: [] }
   }
 
   /** Nahrazení textu repliky textem od generátoru modulu (docs/ARCHITECTURE_AI_GENERATION.md §8.2) */

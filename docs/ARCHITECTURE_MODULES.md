@@ -502,8 +502,8 @@ export interface CampaignActions {
   reload(): Promise<void>
   /** Hláška v pruhu chyb / stavu editoru */
   notify(message: string, kind?: 'info' | 'error'): void
-  /** Vloží text od AI do aktuální scény jako přijatý hráčem (docs/ARCHITECTURE_AI_GENERATION.md §8.2); vrací id vložených replik */
-  insertIntoScene(content: SceneInsert): Promise<{ entryIds: string[] }>
+  /** Vloží text od AI do aktuální scény jako přijatý hráčem (docs/ARCHITECTURE_AI_GENERATION.md §8.2); vrací id vložených replik / bloků prózy */
+  insertIntoScene(content: SceneInsert, options?: { at?: 'cursor' | 'end' }): Promise<{ entryIds: string[]; blockIds: string[] }>
   /** Nahradí text repliky aktuální hrané scény textem od AI (docs/ARCHITECTURE_AI_GENERATION.md §8.2) */
   updateSceneEntry(entryId: string, change: { text: string }): Promise<void>
   /** Uloží rozpracovanou prózu aktuální scény hned (editor jinak ukládá se zpožděním); mimo prózu nic */

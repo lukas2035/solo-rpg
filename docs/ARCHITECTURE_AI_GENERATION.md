@@ -154,8 +154,8 @@ export interface GeneratorDialogProps {
 
 export interface CampaignActions {
   // … stávající akce …
-  /** Vloží text od AI do aktuální scény jako přijatý hráčem (§8.2); vrací id vložených replik */
-  insertIntoScene(content: SceneInsert): Promise<SceneInsertResult>
+  /** Vloží text od AI do aktuální scény jako přijatý hráčem (§8.2); vrací id vložených replik / bloků prózy */
+  insertIntoScene(content: SceneInsert, options?: SceneInsertOptions): Promise<SceneInsertResult>
   /** Nahradí text repliky aktuální hrané scény (přegenerování, §8.2) */
   updateSceneEntry(entryId: string, change: { text: string }): Promise<void>
   /** Otevře prohlížeč stopy běhu (§8.3) */
@@ -602,7 +602,7 @@ Nový druh rozšiřujícího bodu (není to slot – host potřebuje seznam, ne 
   komponenta, kterou jde přesunout jedním řádkem.
 
 ### 8.2 Vložení do scény
-`actions.insertIntoScene(content)` – volá UI generátoru, když hráč výsledek přijme:
+`actions.insertIntoScene(content, options?)` – volá UI generátoru, když hráč výsledek přijme:
 
 ```ts
 export type SceneInsert =
@@ -617,8 +617,11 @@ export type SceneInsert =
   → chyba (promise se zamítne, UI generátoru zůstane otevřené).
 - **Próza:** `{ markdown }` vloží do dokumentu editoru – na pozici kurzoru, bez kurzoru na konec (`ProseEditor` už
   vkládání markdownu od AI umí: `insertContentAt(…, { contentType: 'markdown' })`). `{ entries }` v próze → chyba.
-- **Výsledek** `{ entryIds }` – id vložených replik hrané scény (v próze prázdné). Modul si je může zapamatovat
-  a později repliku změnit.
+  S `options.at: 'end'` jde text vždy na konec dokumentu (prázdné odstavce na konci se nahradí), kurzor zůstane, kde
+  je, a stránka se posune na **začátek** nového textu – pro moduly, které v příběhu pokračují za jeho koncem.
+- **Výsledek** `{ entryIds, blockIds }` – id vložených replik hrané scény (v próze prázdné), resp. id vložených
+  textových bloků prózy (jen když id některý modul chce, `useProseBlockIds`). Modul si je může zapamatovat a později
+  repliku změnit.
 
 `actions.updateSceneEntry(entryId, { text })` nahradí text repliky aktuální hrané scény (`ai: true`, `markdown` podle
 počtu řádků) stejnou cestou ukládání. Prázdný text, próza, neexistující replika nebo záznam s `kind` → chyba.
