@@ -1,0 +1,80 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`zprávy pro AI > pokračování po neúspěchu 1`] = `
+[
+  {
+    "content": "SYSTÉM
+
+## Nastavení hráče
+- Text příběhu má zhruba 150–300 slov.
+- Nabídni 2–5 variant podle toho, co situace dovoluje.
+- Varianty bez rizika a riskantní nabízej zhruba půl na půl.",
+    "role": "system",
+  },
+  {
+    "content": "## Zadání kampaně
+Intriky.
+
+## Zadání scény
+Získat podpis.
+
+## Souvislosti z kampaně
+### Minule
+Potkali se.
+
+## Scéna: Večeře
+Místo: Restaurace
+Stav místa:
+Poloprázdná.
+Popis scény:
+Jednání o smlouvě.
+
+## Postava hráče (o jejích činech rozhoduje hráč)
+- **Klára (Klára Nová)**
+  Obchodnice.
+
+## Další postavy ve scéně
+- **Josef Malý**
+
+## Dosavadní text scény
+Partner mluví.
+
+## Volba hráče
+Hráč zvolil: Skočit partnerovi do řeči.
+Výsledek: NEÚSPĚCH
+
+## Úkol
+Napiš pokračování: co se stalo po této volbě s tímto výsledkem. Potom nabídni nové varianty.",
+    "role": "user",
+  },
+]
+`;
+
+exports[`zprávy pro AI > začátek prázdné scény 1`] = `
+"## Zadání kampaně
+Intriky.
+
+## Zadání scény
+Získat podpis.
+
+## Souvislosti z kampaně
+### Minule
+Potkali se.
+
+## Scéna: Večeře
+Místo: Restaurace
+Stav místa:
+Poloprázdná.
+Popis scény:
+Jednání o smlouvě.
+
+## Postava hráče (o jejích činech rozhoduje hráč)
+- **Klára (Klára Nová)**
+  Obchodnice.
+
+## Další postavy ve scéně
+- **Josef Malý**
+
+## Úkol
+Scéna začíná. Napiš její úvod podle zadání scény: kde jsme, co se děje a o co jde. Skonči první volbou hráče."
+`;

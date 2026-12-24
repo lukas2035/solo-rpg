@@ -1,0 +1,156 @@
+/** Typy modulu „Gamebook“ sdílené serverovou a klientskou částí (docs/TASK_MODULE_GAMEBOOK.md) */
+import { z } from 'zod'
+
+export const MODULE_ID = 'gamebook'
+/** Generátor tahu: text i varianty jedním voláním */
+export const TURN_GENERATOR_ID = 'turn'
+/** Generátor samotných variant k hotovému textu */
+export const CHOICES_GENERATOR_ID = 'choices'
+
+export const MAX_TURNS = 200
+export const MAX_CHOICES = 6
+export const CHOICE_TEXT_MAX_LENGTH = 500
+export const CUSTOM_TEXT_MAX_LENGTH = 1000
+export const INSTRUCTION_MAX_LENGTH = 1000
+export const EXTRA_PROMPT_MAX_LENGTH = 4000
+/** Stejný limit jako `SceneMeta.aiPrompt` */
+export const BRIEF_MAX_LENGTH = 5000
+
+// ---------- Obtížnosti a hod (§5) ----------
+
+export const DIFFICULTIES = ['none', 'easy', 'medium', 'hard', 'extreme'] as const
+export const DifficultySchema = z.enum(DIFFICULTIES)
+export type Difficulty = z.infer<typeof DifficultySchema>
+export type RiskyDifficulty = Exclude<Difficulty, 'none'>
+
+export const DIFFICULTY_LABEL: Record<Difficulty, string> = {
+  none: 'bez rizika',
+  easy: 'snadná',
+  medium: 'střední',
+  hard: 'těžká',
+  extreme: 'skoro nemožná',
+}
+
+const ChanceSchema = z.number().int().min(1).max(99)
+export const ChancesSchema = z.object({ easy: ChanceSchema, medium: ChanceSchema, hard: ChanceSchema, extreme: ChanceSchema })
+export type Chances = z.infer<typeof ChancesSchema>
+
+/** Šance na úspěch v %; null = varianta bez rizika, nehází se */
+export const chanceOf = (difficulty: Difficulty, chances: Chances): number | null => (difficulty === 'none' ? null : chances[difficulty])
+
+/** Úspěch = hod 1–100 je nejvýš roven šanci */
+export const isSuccess = (roll: number, chance: number): boolean => roll <= chance
+
+// ---------- Nastavení (§4.3) ----------
+
+export const CHOICE_COUNTS = ['auto', '2', '3', '4', '5', '6'] as const
+export const ChoiceCountSchema = z.union([z.literal('auto'), z.number().int().min(2).max(MAX_CHOICES)])
+export type ChoiceCount = z.infer<typeof ChoiceCountSchema>
+
+export const RISKS = ['rare', 'balanced', 'often'] as const
+export const RiskSchema = z.enum(RISKS)
+export type Risk = z.infer<typeof RiskSchema>
+
+export const LENGTHS = ['short', 'medium', 'long'] as const
+export const LengthSchema = z.enum(LENGTHS)
+export type Length = z.infer<typeof LengthSchema>
+
+export const SCENE_TEXT_TOKENS = { min: 2000, max: 30_000 } as const
+export const SUMMARY_COUNT = { min: 0, max: 20 } as const
+
+export const DEFAULT_CHANCES: Chances = { easy: 80, medium: 60, hard: 40, extreme: 15 }
+
+export const GamebookSettingsSchema = z.object({
+  /** Kolik variant má AI nabídnout; `auto` = 2–5 podle situace */
+  choiceCount: ChoiceCountSchema.default('auto'),
+  /** Jak často mají být varianty riskantní */
+  risk: RiskSchema.default('balanced'),
+  /** Délka textu jednoho tahu */
+  length: LengthSchema.default('medium'),
+  /** Šance na úspěch podle obtížnosti (%) */
+  chances: ChancesSchema.default(DEFAULT_CHANCES),
+  /** Strop textu aktuální scény, který dostane AI (tokeny) */
+  sceneTextTokens: z.number().int().min(SCENE_TEXT_TOKENS.min).max(SCENE_TEXT_TOKENS.max).default(8000),
+  /** Kolik předchozích scén poslat jako shrnutí */
+  summaryCount: z.number().int().min(SUMMARY_COUNT.min).max(SUMMARY_COUNT.max).default(6),
+  /** Vlastní doplněk promptu */
+  extraPrompt: z.string().max(EXTRA_PROMPT_MAX_LENGTH).default(''),
+  /** Doplněk promptu jen pro scény 🔞 */
+  adultPrompt: z.string().max(EXTRA_PROMPT_MAX_LENGTH).default(''),
+})
+export type GamebookSettings = z.infer<typeof GamebookSettingsSchema>
+
+export const DEFAULT_SETTINGS: GamebookSettings = GamebookSettingsSchema.parse({})
+
+export const parseSettings = (value: unknown): GamebookSettings => {
+  const parsed = GamebookSettingsSchema.safeParse(value ?? {})
+  return parsed.success ? parsed.data : DEFAULT_SETTINGS
+}
+
+// ---------- Stav scény (§4.4) ----------
+
+export const ChoiceSchema = z.object({
+  id: z.string().min(1),
+  text: z.string().min(1).max(CHOICE_TEXT_MAX_LENGTH),
+  difficulty: DifficultySchema,
+})
+export type Choice = z.infer<typeof ChoiceSchema>
+
+export const DecisionSchema = z.object({
+  /** null = vlastní varianta hráče */
+  choiceId: z.string().nullable(),
+  text: z.string().min(1).max(CUSTOM_TEXT_MAX_LENGTH),
+  difficulty: DifficultySchema,
+  /** Šance z nastavení v okamžiku hodu; null = bez rizika */
+  chance: z.number().int().nullable(),
+  /** Hod 1–100 */
+  roll: z.number().int().nullable(),
+  success: z.boolean().nullable(),
+})
+export type Decision = z.infer<typeof DecisionSchema>
+
+export const TurnSchema = z.object({
+  id: z.string().min(1),
+  /** Běh generování, který tah (nebo jeho poslední varianty) napsal */
+  runId: z.string().min(1),
+  createdAt: z.number(),
+  /** Volba, která k tahu vedla; null = začátek scény nebo jen varianty k textu hráče */
+  decision: DecisionSchema.nullable(),
+  /** false = tah přidal jen varianty k textu hráče */
+  hasText: z.boolean(),
+  /** Id bloku prózy, kterým text tahu začíná; null = neznámé */
+  firstBlockId: z.string().nullable(),
+  choices: z.array(ChoiceSchema).max(MAX_CHOICES),
+  /** Scéna dospěla ke konci – krátký důvod */
+  ending: z.string().nullable(),
+})
+export type Turn = z.infer<typeof TurnSchema>
+
+export const DraftSchema = TurnSchema.omit({ firstBlockId: true }).extend({ text: z.string().min(1) })
+export type Draft = z.infer<typeof DraftSchema>
+
+export const GamebookStateSchema = z.object({
+  /** Poslední tah nese platné varianty */
+  turns: z.array(TurnSchema).max(MAX_TURNS),
+  /** Zvoleno a hozeno, čeká na text */
+  pending: DecisionSchema.nullable(),
+  /** Vygenerovaný text, který ještě není v próze */
+  draft: DraftSchema.nullable(),
+})
+export type GamebookState = z.infer<typeof GamebookStateSchema>
+
+export const EMPTY_STATE: GamebookState = { turns: [], pending: null, draft: null }
+
+// ---------- Výstup AI ----------
+
+export interface ParsedChoice {
+  text: string
+  difficulty: Difficulty
+}
+
+/** Výstup běhu (`GenerationRun.output`); u generátoru `choices` je text prázdný */
+export interface TurnOutput {
+  text: string
+  choices: ParsedChoice[]
+  ending: string | null
+}
