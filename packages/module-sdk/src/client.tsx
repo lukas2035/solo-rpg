@@ -35,6 +35,8 @@ export type SlotId =
   | 'scene.proseToolbar'
   /** `StoryEditor` – pod stránkou prózy scény; panel ukotvený ke scéně. Props: `{ sceneId }` */
   | 'scene.proseDock'
+  /** `ProseEditor` – konec stránky prózy scény, hned pod textem (roluje s ním); obsah navazující na text. Props: `{ sceneId }` */
+  | 'scene.proseEnd'
   /** `ProseEditor` – malé značky u textového bloku prózy s id, vpravo v okraji stránky. Props: `{ sceneId, blockId }` */
   | 'scene.proseBlockBadges'
   /** `SceneModal` – formulář scény; pole modulu u scény. Props: `{ sceneId | null }` + `form` */
@@ -61,6 +63,7 @@ interface SlotPropsBySlot {
   'scene.entryBadges': { sceneId: string; entryId: string }
   'scene.proseToolbar': { sceneId: string }
   'scene.proseDock': { sceneId: string }
+  'scene.proseEnd': { sceneId: string }
   /** `blockId` = id textového bloku prózy (`useProseBlockIds`, `proseTextBlocks`); jen u bloků s textem */
   'scene.proseBlockBadges': { sceneId: string; blockId: string }
   /** `sceneId` je null u nové scény (id dostane až v `form.onSubmit`) */

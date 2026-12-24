@@ -114,6 +114,11 @@ interface ProseEditorProps {
   blockBadges?: (blockId: string) => React.ReactNode
   /** Vlastní obsah na konci lišty, před stavem uložení (slot modulů `scene.proseToolbar`) */
   toolbarEnd?: React.ReactNode
+  /**
+   * Obsah na konci stránky hned pod textem – roluje s ním a drží šířku jeho sloupce (slot modulů `scene.proseEnd`).
+   * Dokud v něm nic není, stránka vypadá jako bez něj.
+   */
+  pageEnd?: React.ReactNode
   /** Úzký sloupec vpravo od textu (galerie fotopříběhu); má výšku stránky a při posouvání textu zůstává na místě */
   aside?: React.ReactNode
   ref?: Ref<ProseEditorHandle>
@@ -442,7 +447,7 @@ const BLOCK_PICK_CLASSES: Record<PickState, string> = {
 /** Blok zvýrazněný modulem mimo režim výběru */
 const BLOCK_HIGHLIGHT_CLASS = 'rounded-sm outline outline-2 outline-offset-4 outline-[var(--accent)] bg-[var(--accent)]/15'
 
-export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, onShowAiRuns, onCorrect, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick, onVisibleImageChange, imageIcons = false, onImageIconsChange, shownImage = null, soundsEnabled = false, imageIconLayout = false, moduleBlocks = false, blockBadges, toolbarEnd, aside, ref }: ProseEditorProps) {
+export default function ProseEditor({ game, sceneId, doc, background, font, fontPresets = [], onSave, onUploadImage, onBackgroundChange, onFontChange, onFontPresetsChange, onLibraryChanged, aiPrompts = [], onGenerateAi, onDeleteAiPrompt, onShowAiRuns, onCorrect, placeholder, className, toolbarStart, speakers, onToggleInteractive, interactive = false, onImageClick, onVisibleImageChange, imageIcons = false, onImageIconsChange, shownImage = null, soundsEnabled = false, imageIconLayout = false, moduleBlocks = false, blockBadges, toolbarEnd, pageEnd, aside, ref }: ProseEditorProps) {
   const version = useAssetVersion()
   const hostBlocks = useProseBlocksInternal()
   const blocks = moduleBlocks ? hostBlocks : NO_MODULE_BLOCKS
@@ -1249,6 +1254,11 @@ export default function ProseEditor({ game, sceneId, doc, background, font, font
               <EditorContent editor={editor} className="min-h-full" />
             </ProseAudioContext.Provider>
           </ProseImageContext.Provider>
+          {pageEnd && (
+            <div className="prose-sheet prose-end" onClick={e => { if (e.target === e.currentTarget) editor?.commands.focus('end') }}>
+              {pageEnd}
+            </div>
+          )}
           {blockBadges && editor && pageElement && <BlockBadgeLayer editor={editor} page={pageElement} render={blockBadges} />}
         </div>
         {aside && <div className="sticky top-0 h-full w-34 shrink-0">{aside}</div>}

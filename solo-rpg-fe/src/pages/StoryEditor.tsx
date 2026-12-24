@@ -1526,6 +1526,7 @@ export default function StoryEditor() {
               imageIconLayout
               moduleBlocks
               toolbarEnd={<ModuleSlot name="scene.proseToolbar" sceneId={currentScene.id} />}
+              pageEnd={<ModuleSlot name="scene.proseEnd" sceneId={currentScene.id} />}
               aside={!interactiveView && photoStory && gallerySource ? <SceneGalleryColumn key={photoStory.id} {...gallerySource} /> : undefined}
               blockBadges={blockId => <ModuleSlot name="scene.proseBlockBadges" sceneId={currentScene.id} blockId={blockId} />}
               className={interactiveView ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : undefined}
