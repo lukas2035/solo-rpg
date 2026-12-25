@@ -16,7 +16,8 @@ interface InteractiveBackdropProps {
 }
 
 /**
- * Obrázek v interaktivním pohledu: levá část okna vedle sloupce s textem; užší obrázek je zarovnaný doprava k textu. Zvětšení kolečkem, posun tažením,
+ * Obrázek v interaktivním pohledu: levá část okna vedle sloupce s textem; užší obrázek je zarovnaný doprava k textu. Zvětšení kolečkem, posun tažením
+ * nebo klávesami ↑ ↓ (mimo psaní),
  * dvojklik vrátí 100 % (viz `ZoomableImage`). Poměr šířek se mění tažením předělu mezi obrázkem a textem
  * (dvojklik na předěl vrátí výchozí šířku).
  */

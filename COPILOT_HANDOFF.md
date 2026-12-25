@@ -162,7 +162,7 @@ vault/<Název hry>/
                           kampaně `autoBackground` (mimo interaktivní pohled) / `interactiveAutoBackground` (v něm); vypnuto = `StoryPanel`
                           `onBackgroundImageClick` přepne pozadí klikem na náhled změny pozadí (klik na zobrazený vrátí obrázek scény; `shownBackgroundId`
                           zvýrazní zobrazený), zapnuto = klik otevře obrázek na celou obrazovku.
-                          Prohlížení obrázků: `ZoomableImage` (zvětšení kolečkem kolem kurzoru 100–800 %, posun tažením, procenta v rohu podle
+                          Prohlížení obrázků: `ZoomableImage` (zvětšení kolečkem kolem kurzoru 100–800 %, posun tažením a klávesami ↑ ↓, procenta v rohu podle
                           `UI_SHOW_ZOOM_PERCENT` přes `utils/uiConfig.useUiConfig`) používá interaktivní pohled (`InteractiveBackdrop`, dvojklik = 100 %)
                           i každé zobrazení přes celou obrazovku (`PortraitModal`: klik bez tažení nebo Esc zavře).
                           Interaktivní pohled (📺) funguje u hrané scény i prózy: obrázek vlevo, text ve sloupci vpravo; šířka sloupce s textem v px

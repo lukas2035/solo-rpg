@@ -14,7 +14,7 @@ interface PortraitModalProps {
 
 /**
  * Obrázek přes celou obrazovku (portrét, pozadí, ilustrace, galerie fotopříběhu). Kolečko myši zvětšuje, zvětšený
- * obrázek se posouvá tažením; klik bez tažení nebo Esc zobrazení zavře.
+ * obrázek se posouvá tažením nebo klávesami ↑ ↓; klik bez tažení nebo Esc zobrazení zavře.
  */
 export default function PortraitModal({ image, character, onStep, position, onClose }: PortraitModalProps) {
   // Esc zavře jen toto zobrazení, ne dialogy pod ním
@@ -37,7 +37,7 @@ export default function PortraitModal({ image, character, onStep, position, onCl
 
   return (
     <div className="fixed inset-0 bg-black z-[70]" role="dialog" aria-label={character}>
-      <ZoomableImage image={image} className="absolute inset-0" onClick={onClose} />
+      <ZoomableImage image={image} className="absolute inset-0" onClick={onClose} coversApp />
       {onStep && (
         <>
           <button type="button" onClick={e => { e.stopPropagation(); onStep(-1) }} title="Předchozí obrázek (←)" aria-label="Předchozí obrázek" className={`left-4 ${arrowClass}`}>‹</button>

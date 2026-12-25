@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useGalleryEditor, type SceneGallerySource } from '../hooks/useGalleryEditor'
+import { isTextField } from '../utils/keyboard'
 import GalleryAddButtons from './GalleryAddButtons'
 import GalleryThumb from './GalleryThumb'
 import ProseImageLibraryModal from './ProseImageLibraryModal'
@@ -13,9 +14,6 @@ interface SceneGalleryProps extends SceneGallerySource {
 
 /** Jak dlouho po posledním pohybu myši zůstanou ovládací prvky vidět (ms) */
 const IDLE_MS = 2500
-
-const isTextField = (target: EventTarget | null) =>
-  target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
 
 /**
  * Galerie fotopříběhu nad obrázkem v interaktivním pohledu: šipky, klávesy ← →, pás náhledů s přidáváním, řazením

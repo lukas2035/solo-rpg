@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { isTextField } from '../utils/keyboard'
 import { useUiConfig } from '../utils/uiConfig'
 
 interface ZoomableImageProps {
@@ -17,6 +18,11 @@ interface ZoomableImageProps {
   align?: 'center' | 'right'
   /** Umístění ukazatele zvětšení (výchozí vlevo dole) – jinde, když dole něco leží */
   indicatorClassName?: string
+  /**
+   * Obrázek zakrývá celou aplikaci: klávesy ↑ ↓ patří vždy jemu, i když kurzor zůstal v textu pod ním. Jinak je
+   * dostane jen mimo psaní a když ho nezakrývá dialog.
+   */
+  coversApp?: boolean
 }
 
 const MIN_ZOOM = 1
@@ -27,6 +33,8 @@ const WHEEL_STEP = 1.1
 const INDICATOR_MS = 1200
 /** O kolik pixelů se musí myš se stisknutým tlačítkem pohnout, aby šlo o tažení a ne o klik */
 const DRAG_THRESHOLD = 4
+/** Posun na jeden stisk klávesy ↑ / ↓ (px); podržená klávesa ho opakuje */
+const KEY_STEP = 60
 
 interface View {
   zoom: number
@@ -41,9 +49,10 @@ const FIT: View = { zoom: 1, x: 0, y: 0 }
  * Prohlížeč obrázku se zvětšováním a posunem – společný pro interaktivní pohled i zobrazení přes celou obrazovku.
  * Při 100 % se obrázek vejde celý. Kolečko myši zvětšuje / zmenšuje kolem kurzoru (v rohu se krátce ukáže zvětšení
  * v procentech, je-li to zapnuté v `.env`), zvětšený obrázek se posouvá tažením levým tlačítkem a nejde odtáhnout
- * z plochy. Při změně obrázku se pohled vrátí na 100 % a obrázky se pozvolna prolnou.
+ * z plochy. Klávesy ↑ ↓ posouvají obrázek vyšší než plocha (↓ ukáže jeho nižší část). Při změně obrázku se pohled
+ * vrátí na 100 % a obrázky se pozvolna prolnou.
  */
-export default function ZoomableImage({ image, className = '', style, onClick, align = 'center', indicatorClassName = 'bottom-4 left-4' }: ZoomableImageProps) {
+export default function ZoomableImage({ image, className = '', style, onClick, align = 'center', indicatorClassName = 'bottom-4 left-4', coversApp = false }: ZoomableImageProps) {
   const { showZoomPercent } = useUiConfig()
   const areaRef = useRef<HTMLDivElement | null>(null)
   const [view, setView] = useState<View>(FIT)
@@ -51,6 +60,8 @@ export default function ZoomableImage({ image, className = '', style, onClick, a
   const [ratio, setRatio] = useState<number | null>(null)
   const [indicator, setIndicator] = useState(false)
   const [dragging, setDragging] = useState(false)
+  /** Poslední posun byl klávesou – animuje se, aby neskákal; tažení a kolečko musí reagovat hned */
+  const [glide, setGlide] = useState(false)
   /** Stisk levého tlačítka: výchozí poloha myši a obrázku; `moved` = už jde o tažení */
   const pressRef = useRef<{ pointerId: number; startX: number; startY: number; x: number; y: number; moved: boolean } | null>(null)
   const ratioRef = useRef<number | null>(null)
@@ -59,6 +70,7 @@ export default function ZoomableImage({ image, className = '', style, onClick, a
   useEffect(() => {
     ratioRef.current = null
     setRatio(null)
+    setGlide(false)
     setView(FIT)
     if (!image) return
     const probe = new Image()
@@ -113,6 +125,7 @@ export default function ZoomableImage({ image, className = '', style, onClick, a
       const rect = area.getBoundingClientRect()
       const cx = e.clientX - rect.left - rect.width / 2
       const cy = e.clientY - rect.top - rect.height / 2
+      setGlide(false)
       setView(prev => {
         const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, prev.zoom * (e.deltaY < 0 ? WHEEL_STEP : 1 / WHEEL_STEP)))
         // Blízko 100 % dorovnat přesně, ať nezůstane 101 %
@@ -138,7 +151,30 @@ export default function ZoomableImage({ image, className = '', style, onClick, a
   // Po načtení poměru stran dorovnat posun podle skutečných rozměrů obrázku
   useEffect(() => { setView(prev => clamp(prev)) }, [ratio, clamp])
 
-  const zoomed = view.zoom > 1
+  // Klávesy ↑ ↓: posun obrázku vyššího než plocha
+  const zoom = view.zoom
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+      const overflows = clamp({ zoom, x: 0, y: Infinity }).y > 0
+      if (!coversApp) {
+        const area = areaRef.current
+        if (!area || !overflows || e.defaultPrevented || isTextField(e.target)) return
+        // Levý okraj plochy zakrývá jen dialog přes celé okno – šipky pak patří jemu
+        const rect = area.getBoundingClientRect()
+        if (!area.contains(document.elementFromPoint(rect.left + 2, rect.top + rect.height / 2))) return
+      }
+      e.preventDefault()
+      if (coversApp) e.stopPropagation()
+      if (!overflows || pressRef.current) return
+      setGlide(true)
+      setView(prev => clamp({ ...prev, y: prev.y + (e.key === 'ArrowUp' ? KEY_STEP : -KEY_STEP) }))
+    }
+    window.addEventListener('keydown', onKey, coversApp)
+    return () => window.removeEventListener('keydown', onKey, coversApp)
+  }, [zoom, coversApp, clamp])
+
+  const zoomed = zoom > 1
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
@@ -156,6 +192,7 @@ export default function ZoomableImage({ image, className = '', style, onClick, a
     if (!press.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
     press.moved = true
     setDragging(true)
+    setGlide(false)
     setView(prev => clamp({ zoom: prev.zoom, x: press.x + dx, y: press.y + dy }))
   }
   /** Poslední stisk skončil tažením – následující událost `click` se pak nepočítá jako klik */
@@ -193,10 +230,10 @@ export default function ZoomableImage({ image, className = '', style, onClick, a
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
       onClick={handleClick}
-      onDoubleClick={onClick ? undefined : () => { setView(FIT); flashIndicator() }}
+      onDoubleClick={onClick ? undefined : () => { setGlide(false); setView(FIT); flashIndicator() }}
     >
       <div
-        className={`absolute inset-0 bg-no-repeat bg-contain transition-[background-image] duration-700 ${align === 'right' ? 'bg-right' : 'bg-center'}`}
+        className={`absolute inset-0 bg-no-repeat bg-contain ${glide ? 'transition-[background-image,transform] [transition-duration:700ms,150ms]' : 'transition-[background-image] duration-700'} ${align === 'right' ? 'bg-right' : 'bg-center'}`}
         style={{
           backgroundImage: image ? `url('${image}')` : undefined,
           transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
