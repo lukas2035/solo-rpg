@@ -271,11 +271,15 @@ Návrh a důvody jsou v `ARCHITECTURE_ENTITY_GRAPH.md`, zadání jádra v `TASK_
 ### 4.3 Použití AI v jádru
 | Použití | Co dělá | Kde |
 |---|---|---|
-| `narrator` | výchozí AI pro moduly bez vlastního přiřazení (např. Tah vypravěče, Začátek scény) – jádro ji samo nevolá | `ai/gameAi.ts` |
+| `narrator`, `narrator-adult` | výchozí AI pro moduly bez vlastního přiřazení (např. Tah vypravěče, Začátek scény) – jádro ji samo nevolá | `ai/gameAi.ts` |
 | `summary`, `summary-adult` | shrnutí scény (+ pojmenování scény s výchozím názvem) | `ai/sceneSummary.ts` |
-| `prose` | pokračování / přepis úseku v editoru prózy | `ai/proseAi.ts` |
+| `prose`, `prose-adult` | pokračování / přepis úseku v editoru prózy | `ai/proseAi.ts` |
 | `correction` | jazyková korekce a revize textů | `ai/correction.ts`, `ai/correctionRewrite.ts` |
 | `image-prompt` | příprava promptu pro generátor obrázků | `ai/imagePrompt.ts` |
+
+Varianta `-adult` platí pro scény označené 🔞 (`aiUsageForScene`, 25. 12. 2026): běžné scény píše ve výchozím stavu AI
+s restrikcemi, 🔞 scény necenzurovaná. Korekce, prompty obrázků a modul
+„Aktualizace grafu“ mají záměrně jednu AI pro všechny scény: rozlišení je důležité jen tam, kde vzniká nový text.
 
 Vypravěče hrané scény jádro nemá: tah vypravěče píše modul `narrator-turn` přes společný běh generování (§4.5).
 

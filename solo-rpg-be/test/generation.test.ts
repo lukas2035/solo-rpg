@@ -530,9 +530,16 @@ describe('AI prózy – stopa běhu', () => {
     expect(result.text).toBe('Dveře se otevřely.')
     const stored = await runOf(result.runId)
     expect(stored).toMatchObject({ status: 'ok', moduleId: 'core', generatorId: 'prose-continue', sceneId: sceneB.id, output: { text: 'Dveře se otevřely.' } })
-    expect(stored.trace).toMatchObject({ ai: { usage: 'prose' }, responseText: 'Dveře se otevřely.', tokens: { prompt: 10, completion: 5 } })
+    expect(stored.trace).toMatchObject({ ai: { usage: 'prose-adult', provider: 'venice' }, responseText: 'Dveře se otevřely.', tokens: { prompt: 10, completion: 5 } })
     expect(stored.trace!.messages[0]).toEqual({ role: 'system', content: 'Jsi spisovatel.' })
     expect(stored.trace!.messages[1]!.content).toContain('## Pokyn autora\nNěkdo vejde.')
+  })
+
+  it('AI se řídí příznakem scény: po odznačení 🔞 píše prózu AI pro běžné scény', async () => {
+    mockAi('Dveře se otevřely.')
+    await storage.updateScene(G, sceneB.id, { title: sceneB.title, adult: false })
+    const result = await runProseAi(storage, generation, await proseConfig(), G, sceneB.id, { mode: 'continue', prompt: 'Dál.' }, log)
+    expect((await runOf(result.runId)).trace!.ai).toMatchObject({ usage: 'prose', provider: 'openrouter', name: 'AI s restrikcemi' })
   })
 
   it('postavy scény pošle jen se zaškrtnutím a jen když ve scéně nějaké jsou', async () => {

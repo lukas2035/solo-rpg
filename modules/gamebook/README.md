@@ -6,8 +6,8 @@ nikdy číslo ani procenta. Text i nové varianty jsou jedno volání AI. Zadán
 `docs/TASK_MODULE_GAMEBOOK.md`.
 
 ## Než začneš
-- **Přiřaď AI v 🧠.** Použití „Gamebook“ a „Gamebook 🔞“ dědí AI prózy, dokud jim nedáš vlastní. Mají‑li běžné scény psát
-  AI s restrikcemi a scény 🔞 AI bez nich, **musí mít každé jinou AI**.
+- **AI** se přepíná sama podle scény: „Gamebook“ dědí AI prózy pro běžné scény, „Gamebook 🔞“ AI prózy pro scény 🔞.
+  Vlastní AI jim přiřadíš v 🧠.
 - **Zapnutí modulu přepne sestavovač kontextu kampaně** na „Předchozí scény“ – i v kampani, která používala kontext
   z grafu, a platí to pro všechny generátory. Zpátky ho dáš v 🧠.
 - Osobu, čas a styl psaní napiš do zadání kampaně (🧠 „Zadání pro generátory“). Bez nich AI píše v druhé osobě

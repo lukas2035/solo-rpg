@@ -14,7 +14,7 @@ export const manifest = defineManifest<GamebookSettings>({
   },
   aiUsages: [
     { key: 'turn', label: 'Gamebook', hint: 'Píše příběh a varianty v běžných scénách.', fallback: 'prose' },
-    { key: 'turn-adult', label: 'Gamebook 🔞', hint: 'Příběh a varianty ve scénách označených 🔞 – sem patří necenzurovaný model.', fallback: 'prose' },
+    { key: 'turn-adult', label: 'Gamebook 🔞', hint: 'Příběh a varianty ve scénách označených 🔞 – sem patří necenzurovaný model.', fallback: 'prose-adult' },
     { key: 'neutral-summary', label: 'Gamebook – neutrální shrnutí 🔞', hint: 'Ze shrnutí scény 🔞 napíše verzi bez explicitních detailů pro běžné scény.', fallback: 'summary-adult' },
   ],
   contextBuilder: { label: 'Předchozí scény', hint: 'Shrnutí posledních scén v pořadí příběhu, bez grafu.' },

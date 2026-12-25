@@ -54,10 +54,11 @@ VENICE_MODEL=venice-uncensored-1-2
 V `.env` se zadávají jen API klíče providerů (`*_MODEL` je model předvyplněný u nové AI). Která AI se k čemu použije, se nastavuje
 pro každou kampaň zvlášť tlačítkem 🧠 **Nastavení AI**:
 
-- **Použití** – která AI je výchozí pro moduly (pokud modulu nepřiřadíš jinou), shrnuje běžné scény, shrnuje scény
-  s obsahem pro dospělé 🔞, píše prózu, dělá korekci a připravuje prompty obrázků; pod nimi použití zapnutých modulů.
+- **Použití** – která AI je výchozí pro moduly (pokud modulu nepřiřadíš jinou), shrnuje scény a píše prózu – každé zvlášť
+  pro běžné scény a pro scény s obsahem pro dospělé 🔞, aplikace mezi nimi přepíná sama podle scény. Korekce a prompty
+  obrázků mají jednu AI pro všechny scény. Pod nimi jsou použití zapnutých modulů.
 - **AI** – seznam AI kampaně (jméno, provider + model, označení „necenzurovaná“). Každá kampaň začíná se dvěma: *Necenzurovaná AI*
-  (Venice AI / DeepSeek uncensored) pro psaní a shrnutí 🔞 scén a *AI s restrikcemi* (OpenRouter / GPT-6.2 Sol) pro shrnutí běžných scén a korekci.
+  (Venice AI / DeepSeek uncensored) pro scény 🔞 a *AI s restrikcemi* (OpenRouter / GPT-6.2 Sol) pro běžné scény a korekci.
 - **Provideři** – informativní přehled providerů daných natvrdo v aplikaci (adresa API, stav klíče).
 - **Historie a spotřeba** – každý požadavek na AI s tokeny a cenou.
 

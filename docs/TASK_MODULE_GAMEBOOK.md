@@ -88,7 +88,7 @@ contextBuilder: { label: 'Předchozí scény', hint: 'Shrnutí posledních scén
 | `turn-adult` | tahy a varianty ve scénách 🔞 | `prose` |
 | `neutral-summary` | neutrální shrnutí scény 🔞 (§8.2) | `summary-adult` |
 
-README modulu připomene, že `turn` a `turn-adult` je potřeba v 🧠 přiřadit různým AI, jinak obě dědí AI prózy.
+Od 25. 12. 2026 má `turn-adult` fallback `prose-adult`, takže se AI přepíná podle scény sama i bez přiřazení v 🧠.
 
 ### 4.2 Generátory
 `turn` (text i varianty) a `choices` (jen varianty). Oba `sceneModes: ['prose']`, `aiUsage: 'turn'`,

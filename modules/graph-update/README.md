@@ -58,7 +58,7 @@ proto zpracuj před uzavřením.
   jmény) se při zjišťování stavu převede, pokud sedí.
 - **Kampaň** (`job`, v1): poslední chyba fronty.
 - **Záznamy běhů:** `update` (vstup `{ storylineId }`, výstup `{ changes, dropped }`) a `close`; oba tajné.
-- **Použití AI:** `update` a `update-adult` (scény 🔞); bez nastavení AI shrnutí scén.
+- **Použití AI:** `update` pro všechny scény včetně 🔞; bez nastavení AI shrnutí běžných scén (ve výchozím stavu s restrikcemi).
 
 ## Prompty a zprávy
 `server/prompts/update.md` (aktualizace) a `server/prompts/close.md` (uzavření linky). Zpráva aktualizace: zadání

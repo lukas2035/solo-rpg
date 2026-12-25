@@ -427,9 +427,9 @@ stát. Žádná změna tvaru `fields`. Jádro ho přiloží ke každému běhu v
   dokud se neukáže, které se opakují. Jediná výjimka je styl pro 🔞 scény, který do zadání umí připsat
   `scene-opening` (§9.1).
 
-**Explicitní scény a jiná AI.** Scéna už má příznak 🔞 (`SceneMeta.adult`) a jádro podle něj dnes volí AI pro
-shrnutí (`summary` / `summary-adult`). Stejný vzor pro generátory: `GeneratorSpec.aiUsageAdult` – u scény 🔞 se
-použije AI přiřazená tomuto použití (v 🧠 jí hráč přiřadí necenzurovaný model). Generátor bez `aiUsageAdult` píše
+**Explicitní scény a jiná AI.** Scéna už má příznak 🔞 (`SceneMeta.adult`) a jádro podle něj volí AI pro
+shrnutí, prózu i výchozí AI modulů (`summary` / `summary-adult`, `prose` / `prose-adult`, `narrator` / `narrator-adult`). Stejný vzor pro generátory: `GeneratorSpec.aiUsageAdult` – u scény 🔞 se
+použije AI přiřazená tomuto použití, jinak AI jeho fallbacku `-adult` (ve výchozím stavu necenzurovaná). Generátor bez `aiUsageAdult` píše
 všechny scény jednou AI.
 
 ---
@@ -704,7 +704,7 @@ Ověření, že kontrakt stačí. Závazné jsou první tři (zadání ve fází
   běh textu) – prompt obrázku vzniká z hotového (případně hráčem upraveného) textu.
 - **Materiál scény:** název, popis, lokace, postavy scény; má‑li už scéna text, i jeho konec. Zadání scény (§5b)
   přikládá jádro; dialog ho uloží do scény před spuštěním běhu.
-- **AI:** použití `text` + `text-adult` (`aiUsageAdult`, fallback `narrator`) – explicitní scény píše jiná AI.
+- **AI:** použití `text` + `text-adult` (`aiUsageAdult`, fallback `narrator` / `narrator-adult`) – explicitní scény píše jiná AI.
 - **Data:** žádná. Nastavení modulu: poslední volby dialogu a `adultStyle` (text stylu pro 🔞 scény).
 - **Později:** varianta „začátek přes tabulku“ (vyžaduje `random-table`), přímé generování obrázku (Venice AI).
 
@@ -764,7 +764,7 @@ Upřesnění z implementace (fáze 4; modul `modules/random-table/`, podrobnosti
 - **Parsování tabulky:** JSON pole řetězců (toleruje blok kódu a text okolo); záložně očíslovaný seznam. Číslování
   v řádcích se odstraní, prázdné řádky vynechají; jiný počet než N → `rejected`.
 - **Generátor `interpret` nemá dialog**, takže se v nabídce ✨ nezobrazuje. Obě použití AI (`text`, `text-adult`)
-  sdílí tabulka i výklad; bez nastavení se použije výchozí AI pro moduly (použití `narrator`).
+  sdílí tabulka i výklad; bez nastavení se použije výchozí AI pro moduly (použití `narrator` / `narrator-adult`).
 - **Nastavení modulu** = poslední volby dialogu (velikost, skrytá); formulář v okně Moduly modul nemá.
 - `sceneMarkdown` a konec přepisu jsou zkopírované ze `scene-opening` (moduly se navzájem neimportují); při třetím
   výskytu je čas přesunout je do `module-sdk`.

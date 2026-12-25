@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises'
-import type { Character, GenerationRunStatus, GenerationTrace, ProseAiRequest, ProseAiResponse, ProsePromptEntry, SceneMeta } from '@solo-rpg/shared'
+import { aiUsageForScene, type Character, type GenerationRunStatus, type GenerationTrace, type ProseAiRequest, type ProseAiResponse, type ProsePromptEntry, type SceneMeta } from '@solo-rpg/shared'
 import type { FastifyBaseLogger as Logger } from 'fastify'
 import type { Config } from '../config.js'
 import type { GenerationRepository } from '../storage/GenerationRepository.js'
@@ -34,12 +34,13 @@ export const MAX_PROSE_PROMPTS = 50
 export async function runProseAi(storage: StorageProvider, runs: GenerationRepository, config: Config, gameName: string, sceneId: string, request: ProseAiRequest, log?: Logger): Promise<ProseAiResponse> {
   const detail = await storage.getGame(gameName)
   if (!detail) throw new NotFoundError(`Hra „${gameName}“ neexistuje.`)
-  // AI přiřazená v kampani próze (pokračování i přepis)
-  const aiConfig = await storage.getGameAi(gameName)
-  const ai = requireGameAi(config, aiConfig, 'prose')
   const scene = detail.scenes.find(s => s.id === sceneId)
   if (!scene) throw new NotFoundError(`Scéna „${sceneId}“ neexistuje.`)
   if (scene.mode !== 'prose') throw new AiError(400, 'Scéna není v režimu „próza“.')
+  // AI přiřazená v kampani próze (pokračování i přepis) – 🔞 scény mají vlastní
+  const aiConfig = await storage.getGameAi(gameName)
+  const usage = aiUsageForScene('prose', scene)
+  const ai = requireGameAi(config, aiConfig, usage)
 
   const promptPath = request.mode === 'rewrite' ? config.ai.proseRewritePromptPath : config.ai.prosePromptPath
   let systemPrompt: string
@@ -96,7 +97,7 @@ export async function runProseAi(storage: StorageProvider, runs: GenerationRepos
   const runId = newPrefixedId('gen')
   const started = Date.now()
   const trace: GenerationTrace = {
-    ai: { name: ai.name, provider: ai.provider, model: ai.model, usage: 'prose' },
+    ai: { name: ai.name, provider: ai.provider, model: ai.model, usage },
     messages: messages.map(m => ({ role: m.role, content: m.content })),
     responseText: null,
     context: { builderId: null, sections: [], sources: [], warnings: [], tokens: 0 },

@@ -7,6 +7,7 @@ import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { defaultGameAiConfig, pruneModuleUsage, usagesOfAi, validateGameAiConfig, type GameAiConfig } from '@solo-rpg/shared'
 import { defineManifest, type ModuleManifest } from '@solo-rpg/module-sdk'
+import { MODULE_MANIFESTS } from '@solo-rpg/modules/manifests'
 import { defineServerModule, type ModuleServerContext, type ServerModule } from '@solo-rpg/module-sdk/server'
 import { loadConfig, type Config } from '../src/config.js'
 import { resolveModuleAi, requireModuleAi } from '../src/ai/gameAi.js'
@@ -454,10 +455,27 @@ describe('AI pro moduly', () => {
 
   it('nepřiřazené použití = AI fallback použití jádra; přiřazené = vybraná AI; bez klíče 503', () => {
     const ai = withAis()
-    expect(resolveModuleAi(config, ai, 'alpha:rooms', 'narrator').model).toBe(defaultGameAiConfig().ais[0].model)
+    expect(resolveModuleAi(config, ai, 'alpha:rooms', 'narrator').name).toBe('AI s restrikcemi')
+    expect(resolveModuleAi(config, ai, 'alpha:rooms', 'narrator-adult').name).toBe('Necenzurovaná AI')
     const assigned = { ...ai, moduleUsage: { 'alpha:rooms': 'restricted' } }
-    expect(resolveModuleAi(config, assigned, 'alpha:rooms', 'narrator')).toMatchObject({ provider: 'openrouter', apiKey: 'or-key' })
+    expect(resolveModuleAi(config, assigned, 'alpha:rooms', 'narrator-adult')).toMatchObject({ provider: 'openrouter', apiKey: 'or-key' })
     expect(() => requireModuleAi(config, { ...ai, moduleUsage: { 'alpha:rooms': 'mistral' } }, 'alpha:rooms', 'narrator')).toThrow(AiError)
+  })
+
+  it('použití pro 🔞 scény mají ve všech modulech fallback pro 🔞 scény, ostatní ne', () => {
+    for (const manifest of MODULE_MANIFESTS) {
+      const usages = manifest.aiUsages ?? []
+      const adult = new Set((manifest.generators ?? []).flatMap(g => g.aiUsageAdult ?? []))
+      for (const generator of manifest.generators ?? []) {
+        // Jen aktualizace grafu má záměrně jednu AI pro všechny scény (zpracovává hotový text)
+        expect(!!generator.aiUsageAdult, `${manifest.id}/${generator.id}`).toBe(manifest.id !== 'graph-update')
+        const plain = usages.find(u => u.key === generator.aiUsage)!
+        expect(plain.kind !== 'speech' && plain.fallback, `${manifest.id}:${plain.key}`).not.toMatch(/-adult$/)
+      }
+      for (const usage of usages.filter(u => adult.has(u.key))) {
+        expect(usage.kind !== 'speech' && usage.fallback, `${manifest.id}:${usage.key}`).toMatch(/-adult$/)
+      }
+    }
   })
 
   it('použití modulu drží AI před smazáním; přiřazení na neexistující AI se zahodí', () => {

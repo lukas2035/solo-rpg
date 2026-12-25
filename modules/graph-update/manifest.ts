@@ -12,9 +12,9 @@ export const manifest = defineManifest<GraphUpdateSettings>({
     scene: { scope: 'entity', entityKinds: ['scene'], schema: SceneUpdateDataSchema, version: 1 },
     job: { scope: 'campaign', schema: JobDataSchema, version: 1 },
   },
+  // Jediné použití i pro 🔞 scény (rozhodl Lukáš 25. 12. 2026): zpracovává hotový text, takže necenzurovanou AI nepotřebuje
   aiUsages: [
-    { key: 'update', label: 'Aktualizace grafu', hint: 'Ze scény zapisuje do grafu entity, stavy, tajemství a vazby.', fallback: 'summary' },
-    { key: 'update-adult', label: 'Aktualizace grafu 🔞', hint: 'Zpracovává scény označené 🔞 – sem patří necenzurovaný model.', fallback: 'summary-adult' },
+    { key: 'update', label: 'Aktualizace grafu', hint: 'Ze scény zapisuje do grafu entity, stavy, tajemství a vazby. Stejná AI pro běžné i 🔞 scény – je to náročný úkol nad hotovým textem, dej sem tu nejlepší.', fallback: 'summary' },
   ],
   generators: [
     {
@@ -24,7 +24,6 @@ export const manifest = defineManifest<GraphUpdateSettings>({
       hint: 'Zapíše do grafu kampaně, co se ve scéně stalo.',
       sceneModes: ['play', 'prose'],
       aiUsage: 'update',
-      aiUsageAdult: 'update-adult',
     },
     {
       id: CLOSE_GENERATOR_ID,
@@ -33,7 +32,6 @@ export const manifest = defineManifest<GraphUpdateSettings>({
       hint: 'Ze shrnutí scén linky napíše její celkové shrnutí a linku uzavře.',
       sceneModes: ['play', 'prose'],
       aiUsage: 'update',
-      aiUsageAdult: 'update-adult',
     },
   ],
 })

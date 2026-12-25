@@ -10,7 +10,7 @@ import { AiError } from '../src/ai/types.js'
 const config = { ai: { providers: { openrouter: { apiKey: null }, mistral: { apiKey: null }, venice: { apiKey: 'venice-key' } } } } as unknown as Config
 
 describe('výchozí nastavení AI kampaně', () => {
-  it('čtyři použití na necenzurované AI (psaní a shrnutí 🔞 scén), shrnutí běžných scén a korekce na AI s restrikcemi; korekce vypnutá', () => {
+  it('běžné scény a korekce na AI s restrikcemi, 🔞 scény na necenzurované AI; korekce vypnutá', () => {
     const ai = defaultGameAiConfig()
     expect(ai.ais).toEqual([
       { id: 'uncensored', name: 'Necenzurovaná AI', uncensored: true, provider: 'venice', model: 'deepseek-v4-1-flash-1017-uncensored' },
@@ -20,7 +20,12 @@ describe('výchozí nastavení AI kampaně', () => {
       { id: 'speech-male', name: 'Mužská hlasová AI', kind: 'speech', uncensored: false, provider: 'elevenlabs', model: 'eleven_v4', voice: { id: 'iP95p4xoKVk53GoZ742B', name: 'Chris - Charming, Down-to-Earth' } },
     ])
     expect(ai.seededAis).toEqual(['speech', 'speech-male'])
-    expect(ai.usage).toEqual({ narrator: 'uncensored', summary: 'restricted', 'summary-adult': 'uncensored', prose: 'uncensored', correction: 'restricted', 'image-prompt': 'image-prompt' })
+    expect(ai.usage).toEqual({
+      narrator: 'restricted', 'narrator-adult': 'uncensored',
+      summary: 'restricted', 'summary-adult': 'uncensored',
+      prose: 'restricted', 'prose-adult': 'uncensored',
+      correction: 'restricted', 'image-prompt': 'image-prompt',
+    })
     expect(ai.correctionEnabled).toBe(false)
     expect(GameAiConfigSchema.safeParse(ai).success).toBe(true)
     expect(validateGameAiConfig(ai)).toBeNull()
@@ -36,8 +41,8 @@ describe('validateGameAiConfig', () => {
   it('AI, která se používá, nejde smazat; nepoužitou ano', () => {
     const withoutRestricted = { ...base(), ais: base().ais.filter(a => a.id !== 'restricted') }
     expect(validateGameAiConfig(withoutRestricted)).toContain('nejde smazat')
-    expect(usagesOfAi(base(), 'restricted')).toEqual(['summary', 'correction'])
-    expect(usagesOfAi(base(), 'uncensored')).toEqual(['narrator', 'summary-adult', 'prose'])
+    expect(usagesOfAi(base(), 'restricted')).toEqual(['narrator', 'summary', 'prose', 'correction'])
+    expect(usagesOfAi(base(), 'uncensored')).toEqual(['narrator-adult', 'summary-adult', 'prose-adult'])
 
     const extra = { ...base(), ais: [...base().ais, { id: 'x', name: 'Zkušební', uncensored: false, provider: 'mistral' as const, model: 'm' }] }
     expect(validateGameAiConfig(extra)).toBeNull()
@@ -56,7 +61,7 @@ describe('validateGameAiConfig', () => {
     expect(GameAiConfigSchema.safeParse({ ...base(), ais: [{ ...base().ais[0], model: '  ' }, base().ais[1]] }).success).toBe(false)
     const { correction: _omitted, ...partialUsage } = base().usage
     expect(GameAiConfigSchema.safeParse({ ...base(), usage: partialUsage }).success).toBe(false)
-    expect(AI_USAGES).toEqual(['narrator', 'summary', 'summary-adult', 'prose', 'correction', 'image-prompt'])
+    expect(AI_USAGES).toEqual(['narrator', 'narrator-adult', 'summary', 'summary-adult', 'prose', 'prose-adult', 'correction', 'image-prompt'])
   })
 
   it('uložené nastavení z doby před shrnutím 🔞 scén: nové použití převezme AI, která dosud shrnovala všechno', () => {
@@ -69,6 +74,28 @@ describe('validateGameAiConfig', () => {
     expect(upgradeGameAiConfig(base())).toEqual(base())
     expect(upgradeGameAiConfig(null)).toBeNull()
     expect(upgradeGameAiConfig({ ais: [] })).toEqual({ ais: [] })
+  })
+
+  it('uložené nastavení z doby jediné AI pro prózu a moduly: rozdělí ji na běžné a 🔞 scény', () => {
+    const { 'narrator-adult': _n, 'prose-adult': _p, ...single } = base().usage
+    const upgrade = (usage: object) => {
+      const upgraded = GameAiConfigSchema.parse(upgradeGameAiConfig({ ...base(), usage: { ...single, ...usage } }))
+      expect(validateGameAiConfig(upgraded)).toBeNull()
+      expect(upgradeGameAiConfig(upgraded)).toBe(upgraded)
+      return upgraded.usage
+    }
+    const split = { narrator: 'restricted', 'narrator-adult': 'uncensored', prose: 'restricted', 'prose-adult': 'uncensored', summary: 'restricted', 'summary-adult': 'uncensored' }
+    // Ať byla dosud pro všechno necenzurovaná, nebo s restrikcemi, výsledek je stejný
+    expect(upgrade({ narrator: 'uncensored', prose: 'uncensored' })).toMatchObject(split)
+    expect(upgrade({ narrator: 'restricted', prose: 'restricted' })).toMatchObject(split)
+    expect(upgrade({ narrator: 'restricted', prose: 'uncensored' })).toMatchObject(split)
+    // Vlastní volba AI pro běžné scény zůstane
+    expect(upgrade({ prose: 'image-prompt' })).toMatchObject({ prose: 'image-prompt', 'prose-adult': 'uncensored' })
+  })
+
+  it('už rozdělené nastavení nechá být, i když hráč zvolil necenzurovanou AI i pro běžné scény', () => {
+    const own = { ...base(), usage: { ...base().usage, prose: 'uncensored', narrator: 'uncensored' } }
+    expect(upgradeGameAiConfig(own)).toBe(own)
   })
 
   it('uložené nastavení z doby před prompty obrázků: přidá výchozí AI pro prompty obrázků, existující se stejným jménem použije', () => {
@@ -153,7 +180,7 @@ describe('validateGameAiConfig', () => {
 
 describe('resolveGameAi', () => {
   it('pro použití vrátí providera, model a klíč přiřazené AI', () => {
-    expect(resolveGameAi(config, defaultGameAiConfig(), 'narrator')).toEqual({ name: 'Necenzurovaná AI', provider: 'venice', model: 'deepseek-v4-1-flash-1017-uncensored', apiKey: 'venice-key' })
+    expect(resolveGameAi(config, defaultGameAiConfig(), 'narrator-adult')).toEqual({ name: 'Necenzurovaná AI', provider: 'venice', model: 'deepseek-v4-1-flash-1017-uncensored', apiKey: 'venice-key' })
     expect(resolveGameAi(config, defaultGameAiConfig(), 'correction')).toEqual({ name: 'AI s restrikcemi', provider: 'openrouter', model: 'openai/gpt-6.2-sol', apiKey: null })
   })
 
@@ -165,7 +192,7 @@ describe('resolveGameAi', () => {
   })
 
   it('requireGameAi bez klíče providera vyhodí 503 se jménem AI a názvem proměnné', () => {
-    expect(requireGameAi(config, defaultGameAiConfig(), 'prose').apiKey).toBe('venice-key')
+    expect(requireGameAi(config, defaultGameAiConfig(), 'prose-adult').apiKey).toBe('venice-key')
     const attempt = () => requireGameAi(config, defaultGameAiConfig(), 'correction')
     expect(attempt).toThrow(AiError)
     try {

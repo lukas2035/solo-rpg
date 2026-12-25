@@ -1376,13 +1376,20 @@ export const aiKindOf = (ai: Pick<GameAi, 'kind'>): AiKind => ai.kind ?? 'text'
 
 /**
  * K čemu aplikace AI používá – každému použití je v kampani přiřazena jedna AI.
- * `narrator` = výchozí AI pro moduly, které nemají vlastní přiřazení (fallback jejich použití),
- * `summary` = shrnutí běžných scén, `summary-adult` = shrnutí scén označených jako obsah pro dospělé (`SceneMeta.adult`),
- * `image-prompt` = příprava promptu pro generátor obrázků (Midjourney).
+ * `narrator` = výchozí AI pro moduly, které nemají vlastní přiřazení (fallback jejich použití), `summary` = shrnutí scén,
+ * `prose` = pokračování a přepis prózy; varianta `-adult` platí pro scény označené jako obsah pro dospělé
+ * (`SceneMeta.adult`, výběr dělá `aiUsageForScene`).
+ * `correction` (jazyková korekce) a `image-prompt` (prompt pro Midjourney) mají jednu AI pro všechny scény.
  */
-export const AiUsageSchema = z.enum(['narrator', 'summary', 'summary-adult', 'prose', 'correction', 'image-prompt'])
+export const AiUsageSchema = z.enum(['narrator', 'narrator-adult', 'summary', 'summary-adult', 'prose', 'prose-adult', 'correction', 'image-prompt'])
 export type AiUsage = z.infer<typeof AiUsageSchema>
 export const AI_USAGES: readonly AiUsage[] = AiUsageSchema.options
+
+/** Použití, která mají zvláštní AI pro scény 🔞 */
+export type SceneAiUsage = 'narrator' | 'summary' | 'prose'
+
+/** Použití AI pro konkrétní scénu: 🔞 scéna → varianta `-adult`, ostatní → základní */
+export const aiUsageForScene = (usage: SceneAiUsage, scene: { adult: boolean }): AiUsage => (scene.adult ? `${usage}-adult` : usage)
 
 /** Nastavení AI kampaně (`GET/PUT /api/games/:game/ai`) */
 export const GameAiConfigSchema = z.object({
@@ -1448,9 +1455,9 @@ const defaultMaleSpeechAi = (): GameAi => ({
 const SEEDED_AIS: ReadonlyArray<() => GameAi> = [defaultSpeechAi, defaultMaleSpeechAi]
 
 /**
- * Výchozí nastavení AI nové kampaně (a kampaně, která ještě žádné AI nemá): necenzurovaná AI pro psaní příběhu
- * a shrnutí scén s obsahem pro dospělé, AI s restrikcemi pro shrnutí běžných scén a korekci (do budoucna i překlad),
- * AI pro prompty obrázků a ženská a mužská hlasová AI.
+ * Výchozí nastavení AI nové kampaně (a kampaně, která ještě žádné AI nemá): AI s restrikcemi (lepší a rychlejší) pro
+ * všechno v běžných scénách a pro korekci, necenzurovaná AI jen pro scény s obsahem pro dospělé, AI pro prompty
+ * obrázků a ženská a mužská hlasová AI.
  */
 export function defaultGameAiConfig(): GameAiConfig {
   return {
@@ -1462,10 +1469,12 @@ export function defaultGameAiConfig(): GameAiConfig {
       defaultMaleSpeechAi(),
     ],
     usage: {
-      narrator: DEFAULT_UNCENSORED_AI_ID,
+      narrator: DEFAULT_RESTRICTED_AI_ID,
+      'narrator-adult': DEFAULT_UNCENSORED_AI_ID,
       summary: DEFAULT_RESTRICTED_AI_ID,
       'summary-adult': DEFAULT_UNCENSORED_AI_ID,
-      prose: DEFAULT_UNCENSORED_AI_ID,
+      prose: DEFAULT_RESTRICTED_AI_ID,
+      'prose-adult': DEFAULT_UNCENSORED_AI_ID,
       correction: DEFAULT_RESTRICTED_AI_ID,
       'image-prompt': DEFAULT_IMAGE_PROMPT_AI_ID,
     },
@@ -1487,6 +1496,8 @@ const findSameAi = (ais: unknown[], target: GameAi): { id?: unknown } | undefine
 /**
  * Doplní do uloženého nastavení použití, která přibyla později, aby kvůli nim uložené nastavení nepropadlo na výchozí:
  * - `summary-adult` převezme AI, která dosud shrnovala všechny scény (`summary`);
+ * - `narrator-adult` a `prose-adult` vzniknou rozdělením dosud jediné AI na běžné a 🔞 scény: necenzurovaná AI zůstane
+ *   u 🔞 scén a běžné převezme AI pro shrnutí běžných scén; jiná zůstane u běžných a 🔞 scény převezme AI pro shrnutí 🔞;
  * - `image-prompt` dostane nově přidanou výchozí „AI pro prompty obrázků“ (když už AI s tím id nebo jménem existuje,
  *   použije se ta; když je seznam AI plný, převezme ho AI korekce);
  * - zruší se zaniklé použití `context` (výběr kontextových scén je dnes použitím modulu);
@@ -1505,6 +1516,15 @@ export function upgradeGameAiConfig(raw: unknown): unknown {
   const added: Record<string, unknown> = {}
   let nextAis: unknown[] = ais
   if (current['summary-adult'] === undefined && current.summary !== undefined) added['summary-adult'] = current.summary
+  const uncensoredIds = ais.filter(a => (a as { uncensored?: unknown } | null)?.uncensored === true).map(a => (a as { id?: unknown }).id)
+  for (const key of ['narrator', 'prose'] as const) {
+    const single = current[key]
+    if (single === undefined || current[`${key}-adult`] !== undefined) continue
+    if (uncensoredIds.includes(single)) {
+      added[`${key}-adult`] = single
+      if (current.summary !== undefined) added[key] = current.summary
+    } else added[`${key}-adult`] = current['summary-adult'] ?? added['summary-adult'] ?? single
+  }
   if (current['image-prompt'] === undefined) {
     const imageAi = defaultImagePromptAi()
     const existing = findSameAi(ais, imageAi)

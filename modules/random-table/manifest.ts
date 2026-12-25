@@ -10,7 +10,7 @@ export const manifest = defineManifest<TableSettings>({
   settings: { schema: TableSettingsSchema, defaults: DEFAULT_SETTINGS },
   aiUsages: [
     { key: 'text', label: 'Náhodná tabulka', hint: 'Vyrábí tabulky a vykládá hody.', fallback: 'narrator' },
-    { key: 'text-adult', label: 'Náhodná tabulka 🔞', hint: 'Tabulky a výklad ve scénách označených 🔞 – sem patří necenzurovaný model.', fallback: 'narrator' },
+    { key: 'text-adult', label: 'Náhodná tabulka 🔞', hint: 'Tabulky a výklad ve scénách označených 🔞 – sem patří necenzurovaný model.', fallback: 'narrator-adult' },
   ],
   generators: [
     {

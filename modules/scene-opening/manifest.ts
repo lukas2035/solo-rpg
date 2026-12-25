@@ -10,7 +10,7 @@ export const manifest = defineManifest<OpeningSettings>({
   settings: { schema: OpeningSettingsSchema, defaults: DEFAULT_SETTINGS },
   aiUsages: [
     { key: 'text', label: 'Začátek scény', hint: 'Píše úvod scény a tajné pozadí.', fallback: 'narrator' },
-    { key: 'text-adult', label: 'Začátek scény 🔞', hint: 'Píše úvod scén označených 🔞 – sem patří necenzurovaný model.', fallback: 'narrator' },
+    { key: 'text-adult', label: 'Začátek scény 🔞', hint: 'Píše úvod scén označených 🔞 – sem patří necenzurovaný model.', fallback: 'narrator-adult' },
     { key: 'image-prompt', label: 'Začátek scény – prompt obrázku', hint: 'Z hotového úvodu scény připraví prompt pro Midjourney.', fallback: 'image-prompt' },
   ],
   generators: [

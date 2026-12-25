@@ -14,7 +14,7 @@ export const manifest = defineManifest<TurnSettings>({
   },
   aiUsages: [
     { key: 'turn', label: 'Tah vypravěče', hint: 'Píše další krok hrané scény.', fallback: 'narrator' },
-    { key: 'turn-adult', label: 'Tah vypravěče 🔞', hint: 'Tahy ve scénách označených 🔞 – sem patří necenzurovaný model.', fallback: 'narrator' },
+    { key: 'turn-adult', label: 'Tah vypravěče 🔞', hint: 'Tahy ve scénách označených 🔞 – sem patří necenzurovaný model.', fallback: 'narrator-adult' },
   ],
   generators: [
     {

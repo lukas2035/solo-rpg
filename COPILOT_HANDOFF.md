@@ -363,11 +363,11 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
 - **AI kampaně** (dialog 🧠 v `CharacterBar` → `AiSettingsModal` + `AiEditModal`; uloženo per kampaň ve sloupci `games.ai_config`,
   migrace `0012`; `GET/PUT /api/games/:game/ai`; `StorageProvider.getGameAi/saveGameAi`): `GameAiConfig { ais: GameAi[], usage, correctionEnabled }`.
   `GameAi` = pojmenovaná kombinace providera a modelu + příznak `uncensored` (jen informace od hráče, aplikace ho nevynucuje).
-  `usage` přiřazuje každému použití (`AiUsage`: `narrator`, `summary` = shrnutí běžných scén, `summary-adult` = shrnutí scén s `SceneMeta.adult`
+  `usage` přiřazuje každému použití (`AiUsage`; `narrator`, `summary` a `prose` mají variantu `-adult` pro 🔞 scény – `aiUsageForScene`: `narrator`, `summary` = shrnutí běžných scén, `summary-adult` = shrnutí scén s `SceneMeta.adult`
   (`sceneSummary.summaryUsage`), `context`, `prose` = pokračování i přepis, `correction`, `image-prompt` = prompt obrázku 🎨) jednu AI. Nové použití přidané později musí
   doplnit `upgradeGameAiConfig`, jinak uložené nastavení neprojde schématem a propadne na výchozí.
   Kampaň bez uloženého nastavení (starší i nová) dostane `defaultGameAiConfig()`: „Necenzurovaná AI“ (venice /
-  `deepseek-v4-1-flash-1017-uncensored`) pro psaní a shrnutí 🔞 scén, „AI s restrikcemi“ (openrouter / `openai/gpt-6.2-sol`) pro shrnutí běžných scén a korekci
+  `deepseek-v4-1-flash-1017-uncensored`) pro všechno v 🔞 scénách, „AI s restrikcemi“ (openrouter / `openai/gpt-6.2-sol`) pro všechno v běžných scénách a korekci
   a „AI pro prompty obrázků“ (openrouter / `openai/gpt-6-luna`, id `image-prompt`). Uloženému nastavení bez `image-prompt` ji
   `upgradeGameAiConfig` doplní (existující AI se stejným id/jménem použije; při 30 AI přiřadí AI korekce).
   `validateGameAiConfig`: unikátní jména, použití musí mířit na existující AI → používanou AI nejde smazat (BE 400, FE tlačítko vypnuté).

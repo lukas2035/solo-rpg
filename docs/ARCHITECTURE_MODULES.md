@@ -438,7 +438,8 @@ v pořadí děje.
 
 - Modul deklaruje svá použití v manifestu (`aiUsages`). Identifikátor použití = `<moduleId>:<key>`.
 - `GameAiConfig` dostane `moduleUsage: Record<string, string>` (`'<moduleId>:<key>'` → id AI z `ais`). Nepřiřazené
-  použití = AI přiřazená `fallback` použití jádra. `validateGameAiConfig`, `usagesOfAi` a mazání AI v dialogu musí
+  použití = AI přiřazená `fallback` použití jádra; použití pro 🔞 scény (`aiUsageAdult`) má mít fallback s `-adult`
+  (`narrator-adult`, `prose-adult`, `summary-adult`). `validateGameAiConfig`, `usagesOfAi` a mazání AI v dialogu musí
   s `moduleUsage` počítat (AI přiřazenou modulu nelze smazat bez přeřazení; přiřazení na neexistující AI se zahodí).
 - Dialog „Nastavení AI“ (`AiSettingsModal`) pod použitími jádra vypíše pro každý **zapnutý** modul skupinu jeho použití
   (label a hint z manifestu). Tím je splněno „modul si vybere některou z nadefinovaných AI“.

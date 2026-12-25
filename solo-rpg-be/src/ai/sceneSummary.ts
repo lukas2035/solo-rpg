@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises'
-import { SCENE_TITLE_MAX, campaignNarratorName, cleanSceneTitle, isDefaultSceneTitle, proseLeadingHeading, type AiUsage, type SceneMeta, type SceneSummaryResponse } from '@solo-rpg/shared'
+import { SCENE_TITLE_MAX, aiUsageForScene, campaignNarratorName, cleanSceneTitle, isDefaultSceneTitle, proseLeadingHeading, type AiUsage, type SceneMeta, type SceneSummaryResponse } from '@solo-rpg/shared'
 import { z } from 'zod'
 import type { FastifyBaseLogger as Logger } from 'fastify'
 import type { Config } from '../config.js'
@@ -100,7 +100,7 @@ export function uniqueSceneTitle(title: string, taken: readonly string[]): strin
 
 /** Které použití AI shrnuje danou scénu: scény s obsahem pro dospělé mají vlastní (typicky necenzurovanou) AI */
 export function summaryUsage(scene: Pick<SceneMeta, 'adult'>): AiUsage {
-  return scene.adult ? 'summary-adult' : 'summary'
+  return aiUsageForScene('summary', scene)
 }
 
 const TitleBlockSchema = z.object({ title: z.string().optional() })

@@ -71,11 +71,13 @@ function GenerationBriefField({ value, onSave }: { value: string; onSave: (value
 }
 
 const USAGE_LABELS: Record<AiUsage, { label: string; hint: string }> = {
-  narrator: { label: '🧩 Výchozí AI pro moduly', hint: 'Výchozí AI pro moduly, které nemají vlastní (např. Tah vypravěče, Začátek scény) – použije se, dokud jim v sekci modulů nepřiřadíš jinou.' },
+  narrator: { label: '🧩 Výchozí AI pro moduly – běžné scény', hint: 'Výchozí AI pro moduly, které nemají vlastní (např. Tah vypravěče, Začátek scény, Náhodná tabulka) – použije se, dokud jim v sekci modulů nepřiřadíš jinou.' },
+  'narrator-adult': { label: '🧩 Výchozí AI pro moduly – scény s obsahem pro dospělé 🔞', hint: 'Totéž pro scény označené 🔞. Přepne se sama podle scény – sem patří necenzurovaná AI.' },
   summary: { label: '📚 Shrnutí běžných scén', hint: 'Shrnuje děj scén bez obsahu pro dospělé.' },
   'summary-adult': { label: '📚 Shrnutí scén s obsahem pro dospělé 🔞', hint: 'Shrnuje scény označené 🔞 (erotický a pornografický text) – i při hromadném doplňování shrnutí.' },
-  prose:  { label: '✍️ Próza', hint: 'Pokračování textu a přepis označeného úseku ve scénách typu próza.' },
-  correction: { label: '🩹 Korekce textů od AI', hint: 'Opravuje gramatiku, skloňování, neexistující a nesmyslná slova – automaticky v textu od AI (pokud je zapnutá) a při ruční korekci celé scény 🩹 (její druh, např. i s narativní konzistencí, nastavíš v ⚙️ Nastavení kampaně).' },
+  prose: { label: '✍️ Próza – běžné scény', hint: 'Pokračování textu a přepis označeného úseku ve scénách typu próza bez obsahu pro dospělé.' },
+  'prose-adult': { label: '✍️ Próza – scény s obsahem pro dospělé 🔞', hint: 'Pokračování textu a přepis označeného úseku ve scénách typu próza označených 🔞 – sem patří necenzurovaná AI.' },
+  correction: { label: '🩹 Korekce textů od AI', hint: 'Opravuje gramatiku, skloňování, neexistující a nesmyslná slova – automaticky v textu od AI (pokud je zapnutá) a při ruční korekci celé scény 🩹 (její druh, např. i s narativní konzistencí, nastavíš v ⚙️ Nastavení kampaně). Stejná AI pro běžné i 🔞 scény.' },
   'image-prompt': { label: '🎨 Prompty obrázků', hint: 'Připravuje anglický prompt pro Midjourney podle zadání a shrnutí scén (tlačítko 🎨 v liště scény).' },
 }
 

@@ -50,9 +50,10 @@ Vzory: `modules/scene-opening` a `modules/narrator-turn` (rozložení složek, `
 
 ### 4.1 Manifest
 - `id: 'graph-update'`, název „Aktualizace grafu“, ikona 🕸.
-- `aiUsages`: `update` (fallback `summary`), `update-adult` (fallback `summary-adult`).
-- `generators`: jeden (`id: 'update'`, `sceneModes: ['play', 'prose']`, `aiUsage: 'update'`,
-  `aiUsageAdult: 'update-adult'`). **Bez klientského dialogu**, takže se v nabídce ✨ neukáže; existuje, aby běh šel
+- `aiUsages`: `update` (fallback `summary`) pro všechny scény. Původní `update-adult` pro 🔞 scény zrušeno 25. 12. 2026:
+  úkol je náročný a pracuje s hotovým textem, takže ho má dělat vždy ta nejlepší AI.
+- `generators`: jeden (`id: 'update'`, `sceneModes: ['play', 'prose']`, `aiUsage: 'update'`).
+  **Bez klientského dialogu**, takže se v nabídce ✨ neukáže; existuje, aby běh šel
   přes `ctx.generation.run` a byl vidět ve stopě 🔍.
 - `settings`: `autoOnSummary: boolean` (výchozí `true`); `create: { character, location, other }` s hodnotami
   `'auto' | 'ask' | 'never'` (výchozí `auto`, `ask`, `auto`); `stateWords` (80) a `storylineStateWords` (250).

@@ -473,6 +473,14 @@ describe('kdy běží', () => {
   })
 })
 
+it('scénu 🔞 zpracuje stejná AI jako běžnou – ve výchozím stavu ta s restrikcemi', async () => {
+  await storage.updateScene(G, scene.id, { title: scene.title, summary: 'Noc ve skladu.', adult: true })
+  respond([])
+  await update(scene)
+  const [run] = await generation.listRuns(await generation.gameId(G), { limit: 1 })
+  expect((await generation.getRun(await generation.gameId(G), run.id))!.trace).toMatchObject({ ai: { usage: 'update', name: 'AI s restrikcemi' } })
+})
+
 describe('uzavření linky', () => {
   const close = (id: string) => app.inject({ method: 'POST', url: `${base()}/storylines/${id}/close` })
 
@@ -501,6 +509,16 @@ describe('uzavření linky', () => {
     g = await graph()
     expect(byName(g, 'Noční sklady')).toMatchObject({ state: '', status: 'active' })
     expect(byName(g, 'Práce pro Vectru')?.state).toBe('Marek pracuje pro firmu.')
+  })
+
+  it('linku uzavírá stejná AI jako u běžných scén, i když končí scénou 🔞', async () => {
+    await storage.updateScene(G, scene.id, { title: scene.title, summary: 'Marek vešel do skladu.' })
+    const last = await storage.createScene(G, { title: 'Ráno', storylineId: stl })
+    await storage.updateScene(G, last.id, { title: last.title, summary: 'Noc ve skladu.', adult: true })
+    mockAi('{ "summary": "Celkové shrnutí linky." }')
+    const { runId } = (await close(stl)).json<{ runId: string }>()
+    const run = await generation.getRun(await generation.gameId(G), runId)
+    expect(run).toMatchObject({ sceneId: last.id, trace: { ai: { usage: 'update', name: 'AI s restrikcemi' } } })
   })
 
   it('linka bez scén se jen uzavře, bez AI', async () => {
