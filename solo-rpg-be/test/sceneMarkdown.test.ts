@@ -19,6 +19,12 @@ describe('sceneMarkdown – značky AI, pozadí a staré pokyny pro AI', () => {
     expect(parsed[1]).toMatchObject({ id: '3', narratorName: 'Kronikář', ai: true })
   })
 
+  it('round-trip zachová příznak „neposílat AI“', () => {
+    const md = serializeEntries([{ id: '1', characterName: null, narratorName: 'Kronikář', text: 'Tabulka možností.', timestamp: 1, ai: true, noAi: true }])
+    expect(md).toContain('ai="1" noai="1"')
+    expect(parseEntries(md, known)[0]).toMatchObject({ ai: true, noAi: true })
+  })
+
   it('starý pokyn pro AI (kind=prompt) se při čtení zahodí celý, i s tučnými hlavičkami uvnitř', () => {
     const md = [
       '<!-- entry id="1" ts="1" -->\n**[[Julia Kreuzová|Julia]]**: Ahoj.',

@@ -43,8 +43,9 @@ exports[`buildGraphContext > Lukášův příklad: linka, Adéla, hlídač, skla
     {
       "id": "recent-scenes",
       "markdown": "- Uzavřená dílčí linka **Bedna v hale**: Marek našel v hale prázdnou bednu.
+- **Zadání** (linka Práce od Vectra Logistics): Martin zadal Markovi práci.
 - **Příjezd**: Marek přijel ke skladům.",
-      "title": "Poslední scény linky",
+      "title": "Poslední scény",
     },
     {
       "id": "secrets",
@@ -108,6 +109,11 @@ exports[`buildGraphContext > Lukášův příklad: linka, Adéla, hlídač, skla
       "entityId": "stl_hala",
       "kind": "storyline",
       "label": "dějová linka: Bedna v hale",
+    },
+    {
+      "entityId": "s1",
+      "kind": "scene-summary",
+      "label": "scéna: Zadání",
     },
     {
       "entityId": "s2",

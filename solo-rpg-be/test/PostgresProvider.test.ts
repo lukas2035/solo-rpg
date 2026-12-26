@@ -400,6 +400,20 @@ describe('postavy a scény', () => {
     await storage.deleteCharacter(G, hero.id)
   })
 
+  it('replika „neposílat AI“: příznak se uloží a přepnutí označí shrnutí za zastaralé', async () => {
+    const scene = await storage.createScene(G, { title: 'Scéna s tabulkou', summary: 'Shrnutí.' })
+    const table = { id: 't', characterName: null, text: '| k6 | Možnost |', timestamp: 1 }
+    const read = async () => (await storage.getSceneEntries(G, scene.id))![0]
+    const stale = async () => (await storage.getGame(G))!.scenes.find(s => s.id === scene.id)!.summaryStale
+    await storage.saveSceneEntries(G, scene.id, [table])
+    expect((await read()).noAi).toBeUndefined()
+    await storage.updateScene(G, scene.id, { title: scene.title, summary: 'Nové shrnutí.' })
+    expect(await stale()).toBe(false)
+    await storage.saveSceneEntries(G, scene.id, [{ ...table, noAi: true }])
+    expect((await read()).noAi).toBe(true)
+    expect(await stale()).toBe(true)
+  })
+
   it('změna pozadí ve scéně: záznam `background` se uloží bez mluvčího, počítá se do použití obrázku, nahrazení ho přemapuje a smazání obrázku záznam odebere', async () => {
     const scene = await storage.createScene(G, { title: 'Dlouhá scéna' })
     const image = await storage.saveAsset(G, { kind: 'scene', ownerName: 'Dlouhá scéna – pozadí', filename: 'next.png', mimeType: 'image/png', data: Buffer.from('next-bg') })

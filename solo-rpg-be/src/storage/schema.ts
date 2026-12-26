@@ -128,6 +128,8 @@ export const sceneEntries = pgTable(
     markdown: boolean('markdown').notNull().default(false),
     /** Text vygenerovala AI */
     ai: boolean('ai').notNull().default(false),
+    /** Neposílat AI (`StoryEntry.noAi`) */
+    noAi: boolean('no_ai').notNull().default(false),
     timestamp: timestamp('timestamp', { withTimezone: true, mode: 'date' }).notNull(),
   },
   table => [uniqueIndex('scene_entries_scene_id_idx').on(table.sceneId, table.id), index('scene_entries_scene_pos_idx').on(table.sceneId, table.position)],

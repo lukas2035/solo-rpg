@@ -374,7 +374,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
       const rec = voicesRef.current?.[entry.id]
       if (
-        entry.kind || !speechText(entry.text) || (rec && rec.textHash === textHash(entry.text))
+        entry.kind || entry.noAi || !speechText(entry.text) || (rec && rec.textHash === textHash(entry.text))
         || (job.edited && (!rec || !(entry.ai ? autoAi : autoPlayer)))
       ) {
         updateJob(job, { state: 'skipped' })

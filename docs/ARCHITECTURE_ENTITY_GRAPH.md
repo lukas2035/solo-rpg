@@ -229,6 +229,11 @@ Scéna bez linky dostane jen body 2 a 3 a varování „scéna nepatří do žá
   skladu tak AI ví o Martinovi a Julii z nadřazené linky „Práce od Vectra Logistics“.
 - **Přes hráčské postavy scény se nerozbaluje nikdy**, bez ohledu na počet vazeb.
 
+- **Další linky téhož případu** (26. 12. 2026): případ = strom linek od nejvyšší nadřazené. Nejvýš 3 naposledy hrané
+  linky stromu jdou do kontextu jako nadřazené – stav a entity zkráceně, i s tajemstvími. Bez toho nová linka
+  („druhý den“) přišla o všechno, co se stalo v sousední. Pořadí scén samo o sobě nestačí: scéna bez linky nebo
+  z jiného příběhu (oběd s kamarádkou mezi dvěma scénami případu) z případu nic dostat nemá (rozhodl Lukáš).
+
 ### 5.2a Tajemství
 Tajemství entit, které se do kontextu dostaly, jdou do samostatné sekce „Co ví jen vypravěč“. Ve stopě 🔍 budou
 vidět; stávající varování před tajným obsahem stopy stačí (potvrdil Lukáš 9. 12. 2026). Aby varování naskočilo,
@@ -240,7 +245,8 @@ po „Odkrýt“.
 
 ### 5.3 Shrnutí scén a linek
 Stav linky říká „kde děj je“. K němu se přidají:
-- shrnutí (`SceneMeta.summary`) posledních scén téže linky, od nejnovější, dokud se vejdou;
+- shrnutí (`SceneMeta.summary`) posledních scén téže linky, od nejnovější, dokud se vejdou; volná místa doplní
+  poslední scény ostatních neuzavřených linek případu;
 - **uzavřené dílčí linky jen svým celkovým shrnutím** (§6.6), bez jednotlivých scén.
 
 Tím se drží velikost i u dlouhé linky: „První návštěva skladu“ má po uzavření jeden odstavec, ne deset shrnutí scén.
@@ -253,7 +259,7 @@ Martin než Adéla, a hráč nemusí zadávat žádné váhy. Počítají se vš
 těch, kdo v ní byli jen na dálku (📞, `remoteCharacters`; 26. 12. 2026).
 
 ### 5.4 Pořadí při nedostatku místa
-Stav linky → entity z kroku 1 → postavy a místo scény → tajemství → shrnutí posledních scén → nadřazené linky → krok 2.
+Stav linky → entity z kroku 1 → postavy a místo scény → další linky případu → tajemství → shrnutí posledních scén → nadřazené linky → krok 2.
 Co se nevešlo, je vyjmenováno ve `warnings`, aby to bylo vidět ve stopě 🔍.
 
 ### 5.5 Výstup
@@ -268,7 +274,7 @@ Marek (detektiv) má zjistit, co se v noci děje ve skladech firmy. Vyšetřová
 - **Adéla** (postava) – v noci pracuje ve skladech. Stav: …
 - **Hlídač** (postava) – hlídá sklady. Stav: … Noční ostraha: Firma.
 
-### Poslední scény linky
+### Poslední scény
 - Zadání v kanceláři: …
 ```
 

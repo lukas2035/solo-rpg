@@ -303,7 +303,7 @@ export default function GraphEntityModal(props: GraphEntityModalProps) {
                 </label>
                 {hasParent && (
                   <label className="flex flex-col gap-1 text-left text-sm">
-                    {kind === 'storyline' ? 'Nadřazená linka' : 'Leží v'} <span className="opacity-60">(prázdné = nejvyšší úroveň)</span>
+                    {kind === 'storyline' ? 'Nadřazená linka' : 'Leží v'} <span className="opacity-60">{kind === 'storyline' ? '(případ, na který navazuje – AI z něj zná poslední scény; prázdné = samostatný příběh)' : '(prázdné = nejvyšší úroveň)'}</span>
                     <select value={parentId ?? ''} onChange={(e) => setParentId(e.target.value || null)} className={inputClass}>
                       <option value="">— žádná —</option>
                       {parentCandidates.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}

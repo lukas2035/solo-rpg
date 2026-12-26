@@ -22,7 +22,9 @@ i v próze.
 - **Viditelná tabulka:** ukáže tabulku (číslo | možnost).
   **Vložit tabulku do scény** (hned po vygenerování, i po hodu) vloží celou tabulku jako markdown: otázka tučně
   a GFM tabulka (`tableMarkdown`); v hrané scéně je to replika vypravěče, v próze tabulka v textu (na kurzor, jinak na
-  konec). Padlý řádek je tučně. Dialog zůstane otevřený, jde dál házet a vykládat. Hod: vlastní číslo („Použít“) nebo „🎲 Hodit“ (losuje server);
+  konec). Padlý řádek je tučně. V hrané scéně tabulku **AI nečte** (`insertIntoScene(…, { noAi: true })`, jde přepnout
+  u repliky), jinak by možnosti, které nepadly, brala jako fakta; do děje patří výklad nebo padlý řádek. V próze AI
+  tabulku čte. Dialog zůstane otevřený, jde dál házet a vykládat. Hod: vlastní číslo („Použít“) nebo „🎲 Hodit“ (losuje server);
   padlý řádek se zvýrazní. Pak „Vložit řádek do scény“ (tak, jak je), nebo „Vyložit pomocí AI“.
 - **Skrytá tabulka:** ukáže jen „Tabulka má N skrytých řádků“. Po hodu se výsledek zapíše do skryté paměti scény
   a hned se spustí výklad; hráč vidí jen vyprávění (ani číslo z 🎲). Hodit jde jen jednou.

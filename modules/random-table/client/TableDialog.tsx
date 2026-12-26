@@ -123,8 +123,8 @@ export function TableDialog({ sceneId, close }: GeneratorDialogProps) {
     setBusy('insert')
     setError(null)
     try {
-      await actions.insertIntoScene({ markdown: tableMarkdown(prompt, result.rows, rolled?.roll ?? null) })
-      actions.notify('Tabulka je vložená do scény.')
+      await actions.insertIntoScene({ markdown: tableMarkdown(prompt, result.rows, rolled?.roll ?? null) }, { noAi: true })
+      actions.notify(scene?.mode === 'prose' ? 'Tabulka je vložená do scény.' : 'Tabulka je vložená do scény. AI ji nečte, dostane jen to, co z ní vložíš do děje.')
       setTableInserted(true)
     } catch (err) {
       setError(message(err, 'Tabulku se nepodařilo vložit do scény.'))
@@ -277,7 +277,7 @@ export function TableDialog({ sceneId, close }: GeneratorDialogProps) {
                 onClick={() => void insertTable()}
                 disabled={busy !== null || tableInserted}
                 className={buttonClass}
-                title="Vloží celou tabulku do scény – v hrané scéně jako repliku vypravěče, v próze jako tabulku. Padlý řádek bude tučně."
+                title="Vloží celou tabulku do scény – v hrané scéně jako repliku vypravěče, v próze jako tabulku. Padlý řádek bude tučně. V hrané scéně tabulku AI nečte (jde přepnout u repliky)."
               >
                 {tableInserted ? '✓ Tabulka vložená' : 'Vložit tabulku do scény'}
               </button>

@@ -80,6 +80,8 @@ interface StoryEntry {
   kind?: 'background'
   /** Text vygenerovala AI */
   ai?: boolean
+  /** Neposílat AI – text vidí jen hráč */
+  noAi?: boolean
 }
 
 type CharacterModalState = { mode: 'create' } | { mode: 'edit'; id: string }
@@ -510,7 +512,7 @@ export default function StoryEditor() {
           updated.push(character)
         }
       }
-      return { id: e.id, character, text: e.text, timestamp: e.timestamp, markdown: e.markdown, kind: e.kind, ai: e.ai }
+      return { id: e.id, character, text: e.text, timestamp: e.timestamp, markdown: e.markdown, kind: e.kind, ai: e.ai, noAi: e.noAi }
     })
     return { entries, characters: updated }
   }, [])
@@ -588,6 +590,7 @@ export default function StoryEditor() {
       markdown: e.markdown,
       kind: e.kind,
       ai: e.ai,
+      noAi: e.noAi,
     }))
 
   /** Poslední probíhající uložení scény – AI se spouští až po něm (BE čte scénu z vaultu) */
@@ -598,7 +601,7 @@ export default function StoryEditor() {
     const sceneId = currentSceneId
     // Obsah scény pro shrnutí = všechny záznamy kromě změn pozadí (ty na děj nemají vliv); BE to počítá stejně
     const content = (list: StoryEntry[]) => list.filter(e => e.kind !== 'background')
-    const contentKey = (list: StoryEntry[]) => JSON.stringify(content(list).map(e => [e.id, e.text]))
+    const contentKey = (list: StoryEntry[]) => JSON.stringify(content(list).map(e => [e.id, e.text, e.noAi === true]))
     const changed = contentKey(entries) !== contentKey(storyEntries)
     const entryCount = content(entries).length
     // Mluvčí scény (`SceneMeta.speakers`) – BE je dopočítává stejně; dočasné postavy se nepočítají
@@ -867,6 +870,13 @@ export default function StoryEditor() {
     if (before && before.text !== newText) void saving.then(() => emitEntriesWritten([entryId], 'edited', 'player'))
   }
 
+  /** Přepne u repliky „neposílat AI“ (vypravěč, shrnutí ani graf ji pak nečtou) */
+  const handleEntryNoAiChange = (entryId: string, noAi: boolean) => {
+    const newEntries = storyEntries.map(entry => (entry.id === entryId ? { ...entry, noAi: noAi || undefined } : entry))
+    setStoryEntries(newEntries)
+    persistStory(newEntries)
+  }
+
   /** Ruční korekce hrané scény (🩹): korektor opraví repliky a opravy se rovnou uloží; výsledek hlásí pruh nad vstupem */
   const [sceneCorrection, setSceneCorrection] = useState<{ sceneId: string; busy: boolean; message: string; error?: boolean } | null>(null)
   const storyEntriesRef = useRef(storyEntries)
@@ -876,7 +886,7 @@ export default function StoryEditor() {
   const handleCorrectScene = async () => {
     const sceneId = currentSceneId
     if (!sceneId || sceneCorrection?.busy) return
-    const targets = storyEntries.filter(e => !e.kind && e.text.trim())
+    const targets = storyEntries.filter(e => !e.kind && !e.noAi && e.text.trim())
     if (targets.length === 0) {
       setSceneCorrection({ sceneId, busy: false, message: 'Scéna zatím nemá žádný text k opravě.' })
       return
@@ -1246,8 +1256,8 @@ export default function StoryEditor() {
   }
 
   /** Nová dějová linka z dialogu scény; vrací její id */
-  const createStorylineFromSceneModal = async (name: string): Promise<string> => {
-    const { entityId } = await api.createGraphEntity(gameName, { kind: 'storyline', name })
+  const createStorylineFromSceneModal = async (name: string, parentId: string | null): Promise<string> => {
+    const { entityId } = await api.createGraphEntity(gameName, { kind: 'storyline', name, parentId })
     if (!entityId) throw new Error('Dějovou linku se nepodařilo založit.')
     await refreshGraph()
     return entityId
@@ -1329,6 +1339,7 @@ export default function StoryEditor() {
         timestamp: now,
         markdown: item.text.includes('\n') || undefined,
         ai: true,
+        noAi: options?.noAi || undefined,
       }
     })
     if (newEntries.length === 0) return { entryIds: [], blockIds: [] }
@@ -1574,6 +1585,7 @@ export default function StoryEditor() {
             onPortraitClick={handlePortraitClick}
             onEntryDelete={handleEntryDelete}
             onEntryEdit={handleEntryEdit}
+            onEntryNoAiChange={handleEntryNoAiChange}
             speakerOptions={{ characters: displayCharacters }}
             narratorName={narratorLabel}
             onEntrySpeakerChange={handleEntrySpeakerChange}

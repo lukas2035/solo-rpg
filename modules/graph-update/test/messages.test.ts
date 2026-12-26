@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { GenerationMaterial } from '@solo-rpg/module-sdk/server'
 import type { Character, GameDetail, GraphEntity, GraphSnapshot, SceneMeta, StoryEntry } from '@solo-rpg/shared'
-import { buildUpdateMessages, fillPrompt, parseUpdateResponse, sceneSourceHash, sceneTextFromEntries } from '../server/messages.js'
+import { buildUpdateMessages, fillPrompt, parseUpdateResponse, sceneContentFromEntries, sceneSourceHash, sceneTextFromEntries } from '../server/messages.js'
 
 const entity = (id: string, kind: GraphEntity['kind'], name: string, extra: Partial<GraphEntity> = {}): GraphEntity => ({
   id,
@@ -171,6 +171,13 @@ describe('parseUpdateResponse', () => {
 })
 
 describe('pomocné funkce', () => {
+  it('text „neposílat AI“ nejde do přepisu, ale otisk scény jeho přepnutí nezmění', () => {
+    const story: StoryEntry[] = [{ id: '1', characterName: null, text: 'Zhaslo světlo.', timestamp: 1 }]
+    const table: StoryEntry = { id: '2', characterName: null, text: 'Nehozená možnost', timestamp: 2 }
+    expect(sceneTextFromEntries([...story, { ...table, noAi: true }], [], 'Vypravěč')!.text).toBe('**Vypravěč**: Zhaslo světlo.')
+    expect(sceneContentFromEntries([...story, { ...table, noAi: true }])).toBe(sceneContentFromEntries([...story, table]))
+  })
+
   it('fillPrompt doplní hodnoty a neznámé značky nechá', () => {
     expect(fillPrompt('{{stateWords}} / {{x}}', { stateWords: 80 })).toBe('80 / {{x}}')
   })

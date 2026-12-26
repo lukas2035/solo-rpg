@@ -32,6 +32,7 @@ stejný text neplatí znovu.
   nezastaví, jen vypne režim výběru (klik na text a obrázky funguje jako obvykle) a tlačítko ukazuje „🔊 Namlouvám
   3 / 12…“; dalším klikem se panel s průběhem zase ukáže, konec ohlásí notifikace. Zavření neběžícího panelu výběr
   zahodí. Otevření panelu přehrávání hromadné namlouvání jen skryje. Přepnutí scény namlouvání zastaví a panel zavře.
+- Repliky „neposílat AI“ (🙈, např. vložená náhodná tabulka) se automaticky nenamlouvají; ručně to jde.
 - **Přehrávání scény** – jedna logika pro panel, pravý klik na ▶️ i automatické přehrávání: od zvolené repliky
   přehrává nahrávky jednu po druhé až do konce scény; repliky bez nahrávky přeskočí, na repliku, která se právě
   namlouvá (nebo čeká ve frontě), počká. Hrající (nebo čekající) replika má plný rámeček a scéna se na ni posune

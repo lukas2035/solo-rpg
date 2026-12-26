@@ -136,6 +136,11 @@ export interface SceneInsertOptions {
    * dokumentu – kurzor zůstane, kde je, a stránka se posune na začátek nového textu. V hrané scéně vždy na konec.
    */
   at?: 'cursor' | 'end'
+  /**
+   * Vložené repliky neposílat AI (`StoryEntry.noAi`) – pomůcka pro hráče, která není součástí děje (tabulka možností).
+   * Jen hraná scéna; v próze se neuplatní. Hráč to u repliky může přepnout.
+   */
+  noAi?: boolean
 }
 
 export const defineClientModule = (module: ClientModule) => module

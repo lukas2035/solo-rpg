@@ -42,6 +42,8 @@ interface StoryEntry {
   backgroundImage?: string | null
   /** Text vygenerovala AI */
   ai?: boolean
+  /** Neposílat AI */
+  noAi?: boolean
 }
 
 interface StoryPanelProps {
@@ -49,6 +51,8 @@ interface StoryPanelProps {
   onPortraitClick: (image: string, characterName: string) => void
   onEntryDelete?: (entryId: string) => void
   onEntryEdit?: (entryId: string, newText: string) => void
+  /** Přepnutí „neposílat AI“ u repliky (tlačítko u rozkliknuté repliky) */
+  onEntryNoAiChange?: (entryId: string, noAi: boolean) => void
   /** Postavy, na které lze záznam přepsat klikem na jméno (postavy aktuální scény); vypravěč jde vybrat vždy */
   speakerOptions?: { characters: Character[] }
   /** Jméno vypravěče kampaně – popisek všech záznamů vypravěče */
@@ -83,7 +87,7 @@ const ENTRY_IMAGE_MAX_WIDTH = 140 // Zvětšená šířka pro obrázky
 /** Popisek záznamu vypravěče bez souboru, když rodič nepředá název vypravěče kampaně */
 const NARRATOR_FALLBACK = 'Vypravěč'
 
-export default function StoryPanel({ entries, onPortraitClick, onEntryDelete, onEntryEdit, speakerOptions, narratorName = NARRATOR_FALLBACK, onEntrySpeakerChange, darkenEntries, onActiveBackgroundChange, onBackgroundEntryClick, onBackgroundImageClick, shownBackgroundId, onBackgroundClick, entryActions, entryBadges }: StoryPanelProps) {
+export default function StoryPanel({ entries, onPortraitClick, onEntryDelete, onEntryEdit, onEntryNoAiChange, speakerOptions, narratorName = NARRATOR_FALLBACK, onEntrySpeakerChange, darkenEntries, onActiveBackgroundChange, onBackgroundEntryClick, onBackgroundImageClick, shownBackgroundId, onBackgroundClick, entryActions, entryBadges }: StoryPanelProps) {
   const [aspectRatios, setAspectRatios] = useState<Record<string, number>>({})
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editText, setEditText] = useState('')
@@ -276,6 +280,8 @@ export default function StoryPanel({ entries, onPortraitClick, onEntryDelete, on
         const actions = entryActions && editing ? entryActions(entry.id) : null
         const badges = entryBadges ? entryBadges(entry.id) : null
         const aiBadge = editing && entry.ai
+        const noAiToggle = editing && onEntryNoAiChange
+        const noAiBadge = !noAiToggle && entry.noAi
 
         return (
           <div key={entry.id} data-entry-id={entry.id} data-empty-area className="group flex animate-fadeIn gap-4" style={{ alignItems: 'flex-start' }}>
@@ -351,7 +357,7 @@ export default function StoryPanel({ entries, onPortraitClick, onEntryDelete, on
                   if (editable && editingId !== entry.id) startEditing(entry)
                 }}
               >
-                {(actions || aiBadge || badges) && (
+                {(actions || aiBadge || badges || noAiToggle || noAiBadge) && (
                   // mousedown nesmí vzít fokus textaree – její blur by editaci ukončil a tlačítko zmizelo dřív než klik.
                   // Nativní posluchač: tlačítka modulů jsou v portálu, React handler by jejich události nedostal (DOM ano).
                   // Klik na značku nemá repliku rozkliknout.
@@ -361,6 +367,21 @@ export default function StoryPanel({ entries, onPortraitClick, onEntryDelete, on
                     onClick={(e) => e.stopPropagation()}
                   >
                     {actions}
+                    {noAiToggle && (
+                      <button
+                        type="button"
+                        onClick={() => onEntryNoAiChange(entry.id, !entry.noAi)}
+                        title={entry.noAi ? 'AI tento text nedostává. Klik = zase ho posílat.' : 'Klik = text zůstane jen pro tebe, AI ho nedostane (vypravěč, shrnutí, graf).'}
+                        className={`px-1.5 py-0.5 rounded-md border text-xs shadow ${entry.noAi ? 'border-amber-300 bg-amber-950 text-amber-200' : 'border-white/40 bg-black text-white/80 hover:border-amber-300 hover:text-amber-200'}`}
+                      >
+                        {entry.noAi ? '🙈 AI nečte' : '🙈 Neposílat AI'}
+                      </button>
+                    )}
+                    {noAiBadge && (
+                      <span title="Jen pro tebe – AI tento text nedostává" className="px-1.5 py-0.5 rounded-md border border-amber-300/60 bg-amber-950 text-amber-200 text-xs cursor-help select-none shadow">
+                        🙈 AI nečte
+                      </span>
+                    )}
                     {aiBadge && (
                       <span
                         title="Text vygenerovala AI"

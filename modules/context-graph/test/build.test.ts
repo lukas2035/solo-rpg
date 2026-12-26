@@ -131,6 +131,44 @@ describe('buildGraphContext', () => {
     expect(ctx.secret).toBeUndefined()
   })
 
+  describe('nová linka a případ', () => {
+    const day2 = (parentId: string | null) => ({ ...GRAPH, entities: [...GRAPH.entities, entity('stl_den2', 'storyline', 'Druhý den', { parentId })] })
+    const s5 = scene('s5', 5, { storylineId: 'stl_den2', characters: ['Marek Sýkora', 'Adéla Novotná'], aiCharacters: ['Adéla Novotná'] })
+    const scenes = [...SCENES.slice(0, 3), { ...SCENES[3], summary: 'Marek našel pět mrtvých.' }, s5]
+
+    it('linka pod případem zná stav, tajemství i poslední scény sousední linky', () => {
+      const ctx = run(s5, { graph: day2('stl_prace'), scenes })
+      const lines = ctx.sections.find(s => s.id === 'case-lines')!
+      expect(lines.title).toBe('Další linky téhož případu')
+      expect(lines.markdown).toContain('- **První návštěva skladu**. Stav: Marek je poprvé ve skladu.')
+      expect(lines.markdown).toContain('  - Hlídač (postava) – hlídá sklady')
+      expect(ctx.sections.find(s => s.id === 'secrets')!.markdown).toContain('Ve skladu se překládá krev pro upíry.')
+      expect(ctx.sections.find(s => s.id === 'recent-scenes')!.markdown).toBe(
+        '- **Zadání** (linka Práce od Vectra Logistics): Martin zadal Markovi práci.\n' +
+        '- **Příjezd** (linka První návštěva skladu): Marek přijel ke skladům.\n' +
+        '- **Noc ve skladu** (linka První návštěva skladu): Marek našel pět mrtvých.',
+      )
+    })
+
+    it('přednost mají scény vlastní linky; z uzavřené sousední linky jde jen její stav', () => {
+      const own = scene('s4b', 4.5, { storylineId: 'stl_den2', title: 'Ráno', summary: 'Marek vstal.' })
+      const one = run(s5, { graph: day2('stl_prace'), scenes: [...scenes, own], settings: { sceneSummaries: 1 } })
+      expect(one.sections.find(s => s.id === 'recent-scenes')!.markdown).toBe('- **Ráno**: Marek vstal.')
+      const graph = day2('stl_prace')
+      const closed = { ...graph, entities: graph.entities.map(e => (e.id === 'stl_sklad' ? { ...e, status: 'closed' as const } : e)) }
+      const text = md(run(s5, { graph: closed, scenes }))
+      expect(text).toContain('- **První návštěva skladu**. Stav: Marek je poprvé ve skladu.')
+      expect(text).not.toContain('Marek našel pět mrtvých.')
+    })
+
+    it('samostatná linka nedostane z cizího případu nic, jen varování', () => {
+      const ctx = run(s5, { graph: day2(null), scenes })
+      expect(ctx.sections.map(s => s.id)).toEqual(['storyline', 'scene-cast', 'secrets'])
+      expect(ctx.sections.find(s => s.id === 'secrets')!.markdown).toBe('- **Adéla Novotná**: Adéla je ghúl.')
+      expect(ctx.warnings).toEqual([expect.stringMatching(/Linka „Druhý den“ na nic nenavazuje/)])
+    })
+  })
+
   it('hráčská postava se nerozbaluje; uzel nad prahem se vypíše, ale nerozbalí', () => {
     // Marek připojený k lince: Klára (jeho sousedka) se do kontextu nedostane
     const graph = { ...GRAPH, links: [...GRAPH.links, link('stl_sklad', 'chr_marek', 'vyšetřuje sklady')] }

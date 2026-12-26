@@ -41,6 +41,8 @@ const block = (text: string) => {
 const stateOf = (e: GraphEntity) => (e.state.trim() ? ` Stav: ${oneLine(e.state)}` : '')
 const entitySource = (e: GraphEntity): ContextSource => ({ kind: e.kind, entityId: e.id, label: `${KIND_LABEL[e.kind]}: ${e.name}` })
 const sceneSource = (s: SceneMeta): ContextSource => ({ kind: 'scene-summary', entityId: s.id, label: `scéna: ${s.title}` })
+/** Kolik dalších linek téhož případu (od naposledy hrané) se vypíše se stavem */
+const CASE_LINES = 3
 const plural = (n: number, one: string, few: string, many: string) => (n === 1 ? one : n >= 2 && n <= 4 ? few : many)
 
 export function buildGraphContext(input: GraphContextInput): BuiltContext {
@@ -66,6 +68,13 @@ export function buildGraphContext(input: GraphContextInput): BuiltContext {
   // ---------- výchozí body (§5.1) ----------
   const storyline = scene.storylineId ? byId.get(scene.storylineId) : undefined
   const parents = storyline ? ancestorsOf(storyline) : []
+  // Případ = celý strom linek od nejvyšší nadřazené: nová linka („druhý den“) tak zná děj sousedních linek téhož
+  // případu, kdežto linka jiného příběhu ani scéna bez linky z něj nic nedostane
+  const root = parents[parents.length - 1] ?? storyline
+  const caseIds = new Set(root ? graph.entities.filter(e => e.kind === 'storyline' && (e.id === root.id || ancestorsOf(e).some(a => a.id === root.id))).map(e => e.id) : [])
+  const earlierCaseScenes = detail.scenes
+    .filter(s => s.storylineId && caseIds.has(s.storylineId) && s.order < scene.order && !s.offStory)
+    .sort((a, b) => b.order - a.order)
   const isPlayer = playerCharacterTest(graph, scene.aiCharacters)
   const cast = scene.characters.map(name => {
     const entity = byKindName('character', name)
@@ -88,6 +97,19 @@ export function buildGraphContext(input: GraphContextInput): BuiltContext {
     .sort((a, b) => Math.max(...b.via.map(l => l.id)) - Math.max(...a.via.map(l => l.id)))
 
   const drafts: Draft[] = []
+
+  /** Jiná linka než linka scény: jméno, stav a entity zkráceně */
+  const describeLine = (line: GraphEntity): { item: string; sources: ContextSource[] } => {
+    const lines = [`- **${line.name}**.${stateOf(line)}`]
+    const used = [entitySource(line)]
+    const near = graphNeighborhood(graph, [line.id], { depth: 1, noExpandIds: players }).entries.filter(e => e.step === 1 && !excluded.has(e.entity.id))
+    for (const { entity } of near) {
+      const note = linkBetween(line.id, entity.id)?.note.trim()
+      lines.push(`  - ${entity.name} (${KIND_LABEL[entity.kind]})${note ? ` – ${note}` : ''}`)
+      used.push(entitySource(entity))
+    }
+    return { item: lines.join('\n'), sources: used }
+  }
 
   // 1. Linka
   if (storyline) {
@@ -175,47 +197,51 @@ export function buildGraphContext(input: GraphContextInput): BuiltContext {
     if (items.length) drafts.push({ id: 'scene-cast', title: 'Postavy a místo scény', items, sources })
   }
 
+  // 3b. Další linky téhož případu (od naposledy hrané); jejich entity nesou i tajemství, proto jsou před nimi
+  if (storyline) {
+    const closedOwn = (e: GraphEntity) => e.parentId === storyline.id && e.status === 'closed'
+    const lineIds = [...new Set(earlierCaseScenes.map(s => s.storylineId!))]
+    const others = lineIds.map(id => byId.get(id)!).filter(e => !excluded.has(e.id) && !closedOwn(e)).slice(0, CASE_LINES)
+    if (others.length) {
+      const described = others.map(describeLine)
+      drafts.push({ id: 'case-lines', title: 'Další linky téhož případu', items: described.map(d => d.item), sources: described.map(d => d.sources) })
+    }
+  }
+
   // 4. Tajemství entit z předchozích sekcí (doplní se po ořezu – jen zahrnutých)
   const secretsIndex = drafts.length
 
-  // 5. Poslední scény linky a uzavřené dílčí linky
+  // 5. Poslední scény a uzavřené dílčí linky
   if (storyline) {
-    const own = detail.scenes
-      .filter(s => s.storylineId === storyline.id && s.order < scene.order && !s.offStory)
-      .sort((a, b) => b.order - a.order)
-      .slice(0, settings.sceneSummaries)
-    const missing = own.filter(s => !s.summary.trim())
-    const stale = own.filter(s => s.summary.trim() && s.summaryStale)
+    // Přednost mají scény linky; volná místa doplní poslední scény zbytku případu (uzavřenou linku zastupuje její stav)
+    const own = earlierCaseScenes.filter(s => s.storylineId === storyline.id)
+    const rest = earlierCaseScenes.filter(s => s.storylineId !== storyline.id && byId.get(s.storylineId!)?.status !== 'closed')
+    const recent = [...own, ...rest].slice(0, settings.sceneSummaries).sort((a, b) => b.order - a.order)
+    const missing = recent.filter(s => !s.summary.trim())
+    const stale = recent.filter(s => s.summary.trim() && s.summaryStale)
+    if (!earlierCaseScenes.length && !storyline.state.trim() && detail.scenes.some(s => s.order < scene.order && !s.offStory)) {
+      warnings.push(`Linka „${storyline.name}“ na nic nenavazuje a nemá stav – AI z předchozího děje nic neví. Pokud patří k rozehranému příběhu, nastav jí nadřazenou linku.`)
+    }
     if (missing.length) warnings.push(`${missing.length} ${plural(missing.length, 'scéna linky nemá', 'scény linky nemají', 'scén linky nemá')} shrnutí: ${missing.map(s => s.title).join(', ')}.`)
     if (stale.length) warnings.push(`Zastaralé shrnutí (scéna se od shrnutí změnila): ${stale.map(s => s.title).join(', ')}.`)
-    const withSummary = own.filter(s => s.summary.trim())
+    const withSummary = recent.filter(s => s.summary.trim())
     const closedChildren = graph.entities.filter(e => e.kind === 'storyline' && e.parentId === storyline.id && e.status === 'closed')
     // Uzavřené dílčí linky napřed, pak scény od nejnovější – ořez bere od konce, tedy nejstarší scény
     const items = [
       ...closedChildren.map(c => `- Uzavřená dílčí linka **${c.name}**:${c.state.trim() ? block(c.state) : ' (bez shrnutí)'}`),
-      ...withSummary.map(s => `- **${s.title}**:${block(s.summary)}`),
+      ...withSummary.map(s => {
+        const line = s.storylineId === storyline.id ? undefined : byId.get(s.storylineId!)
+        return `- **${s.title}**${line ? ` (linka ${line.name})` : ''}:${block(s.summary)}`
+      }),
     ]
     const sources = [...closedChildren.map(c => [entitySource(c)]), ...withSummary.map(s => [sceneSource(s)])]
-    if (items.length) drafts.push({ id: 'recent-scenes', title: 'Poslední scény linky', items, sources, reverseFrom: closedChildren.length })
+    if (items.length) drafts.push({ id: 'recent-scenes', title: 'Poslední scény', items, sources, reverseFrom: closedChildren.length })
   }
 
   // 6. Nadřazené linky: jméno, stav, entity zkráceně
   if (parents.length) {
-    const items: string[] = []
-    const sources: ContextSource[][] = []
-    for (const parent of parents) {
-      const lines = [`- **${parent.name}**.${stateOf(parent)}`]
-      const used = [entitySource(parent)]
-      const near = graphNeighborhood(graph, [parent.id], { depth: 1, noExpandIds: players }).entries.filter(e => e.step === 1 && !excluded.has(e.entity.id))
-      for (const { entity } of near) {
-        const note = linkBetween(parent.id, entity.id)?.note.trim()
-        lines.push(`  - ${entity.name} (${KIND_LABEL[entity.kind]})${note ? ` – ${note}` : ''}`)
-        used.push(entitySource(entity))
-      }
-      items.push(lines.join('\n'))
-      sources.push(used)
-    }
-    drafts.push({ id: 'parents', title: 'Nadřazené linky', items, sources })
+    const described = parents.map(describeLine)
+    drafts.push({ id: 'parents', title: 'Nadřazené linky', items: described.map(d => d.item), sources: described.map(d => d.sources) })
   }
 
   // 7. Širší okolí (krok 2)
@@ -284,7 +310,7 @@ function fit(
   if (left.length) warnings.push(`Do rozpočtu kontextu se nevešlo: ${left.join(', ')}.`)
 
   // Výstup v pořadí čtení, ne důležitosti
-  const ORDER = ['storyline', 'parents', 'related', 'wider', 'scene-cast', 'recent-scenes', 'secrets']
+  const ORDER = ['storyline', 'parents', 'case-lines', 'related', 'wider', 'scene-cast', 'recent-scenes', 'secrets']
   const sections: ContextSection[] = []
   const sources: ContextSource[] = []
   const seen = new Set<string>()

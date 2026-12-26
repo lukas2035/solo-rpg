@@ -162,6 +162,13 @@
       "when": 1797193447665,
       "tag": "0022_app_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798248819692,
+      "tag": "0023_entry_no_ai",
+      "breakpoints": true
     }
   ]
 }

@@ -85,8 +85,8 @@ interface SceneModalProps {
   onCreateLocation?: (name: string) => Promise<string>
   /** Dějové linky kampaně (výběr linky scény; nabízí neuzavřené a dosavadní linku scény) */
   storylines?: GraphEntity[]
-  /** Založí novou dějovou linku z dialogu scény; vrátí její id */
-  onCreateStoryline?: (name: string) => Promise<string>
+  /** Založí novou dějovou linku z dialogu scény (`parentId` = linka, na kterou navazuje); vrátí její id */
+  onCreateStoryline?: (name: string, parentId: string | null) => Promise<string>
   /** Linka nové scény (aktuální linka kampaně) */
   defaultStorylineId?: string | null
   /** Postavy dané linky (a nadřazených) – výběr postav je nabídne přednostně */
@@ -152,6 +152,8 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
   const [storylineId, setStorylineId] = useState<string | null>(scene ? scene.storylineId : defaultStorylineId)
   /** Název nové dějové linky (null = vybírá se z existujících) */
   const [newStoryline, setNewStoryline] = useState<string | null>(null)
+  /** Na co nová linka navazuje (její nadřazená linka); null = samostatný příběh */
+  const [newStorylineParent, setNewStorylineParent] = useState<string | null>(null)
   const storylineOptions = storylines.filter(s => s.status !== 'closed' || s.id === storylineId).sort((a, b) => a.name.localeCompare(b.name, 'cs'))
   const [notes, setNotes] = useState<string[]>(scene?.notes ?? defaultNotes)
   const sortedNotes = [...allNotes].sort((a, b) => a.title.localeCompare(b.title, 'cs'))
@@ -172,7 +174,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
 
   const dirty = useChangedSinceOpen([
     title, sceneType, adult, offStory, order, description, aiPrompt, summary, [...selected].sort(), [...aiSelected].sort(), [...remoteSelected].sort(),
-    location, newLocation?.trim() || null, storylineId, newStoryline?.trim() || null, [...notes].sort(), imageChanged,
+    location, newLocation?.trim() || null, storylineId, newStoryline?.trim() || null, newStoryline === null ? null : newStorylineParent, [...notes].sort(), imageChanged,
   ])
   const guard = useUnsavedGuard({ dirty: dirty || summarizing, blocked: required || saving, onClose, onSave: () => void handleSubmit() })
   const { requestClose, confirming } = guard
@@ -246,7 +248,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
     try {
       const createdLocation = newLocation?.trim() && onCreateLocation ? await onCreateLocation(newLocation.trim()) : null
       // Založená linka se hned vybere – když pak uložení scény selže, opakování ji nezaloží podruhé
-      const createdStoryline = newStoryline?.trim() && onCreateStoryline ? await onCreateStoryline(newStoryline.trim()) : null
+      const createdStoryline = newStoryline?.trim() && onCreateStoryline ? await onCreateStoryline(newStoryline.trim(), newStorylineParent) : null
       if (createdStoryline) {
         setStorylineId(createdStoryline)
         setNewStoryline(null)
@@ -397,7 +399,13 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
                   {onCreateStoryline && (
                     <button
                       type="button"
-                      onClick={() => setNewStoryline(prev => (prev === null ? '' : null))}
+                      onClick={() => {
+                        // Předvybere se případ dosavadní linky – bez návaznosti by AI z předchozího děje nic nevěděla
+                        const previous = [...scenes].filter(s => !scene || s.order < scene.order).sort((a, b) => b.order - a.order)[0]
+                        const current = storylines.find(s => s.id === (storylineId ?? previous?.storylineId))
+                        setNewStorylineParent(current?.parentId ?? current?.id ?? null)
+                        setNewStoryline(prev => (prev === null ? '' : null))
+                      }}
                       title={newStoryline === null ? 'Založit novou dějovou linku – vytvoří se a přiřadí scéně při uložení' : 'Zpět na výběr existující linky'}
                       className="px-3 rounded-lg border border-dashed border-[var(--accent)]/70 text-xs text-[var(--accent)] hover:border-solid hover:bg-black/40 transition-all whitespace-nowrap"
                     >
@@ -405,6 +413,20 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
                     </button>
                   )}
                 </div>
+                {newStoryline !== null && storylines.length > 0 && (
+                  <label className="flex flex-col gap-1 mt-1">
+                    Navazuje na
+                    <select value={newStorylineParent ?? ''} onChange={(e) => setNewStorylineParent(e.target.value || null)} className={inputClass}>
+                      <option value="">— na nic, je to samostatný příběh —</option>
+                      {[...storylines].sort((a, b) => a.name.localeCompare(b.name, 'cs')).map(s => <option key={s.id} value={s.id}>{s.name}{s.status === 'closed' ? ' (uzavřená)' : ''}</option>)}
+                    </select>
+                    <span className="text-xs opacity-70">
+                      {newStorylineParent
+                        ? 'AI bude znát poslední scény celého tohoto případu. Pro další den nebo hovor ve stejném případu nová linka není potřeba.'
+                        : 'AI dostane jen postavy a místo scény; z předchozího děje nebude vědět nic.'}
+                    </span>
+                  </label>
+                )}
               </div>
             )}
             {(allLocations.length > 0 || onCreateLocation) && (

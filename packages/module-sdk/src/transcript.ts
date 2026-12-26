@@ -4,8 +4,8 @@
  */
 import type { Character, Narrator, StoryEntry } from '@solo-rpg/shared'
 
-/** Jen repliky příběhu – záznamy typu `prompt` (jednorázové pokyny pro AI) ani změny pozadí do přepisu nepatří */
-export const storyEntries = (entries: StoryEntry[]) => entries.filter(e => !e.kind)
+/** Repliky příběhu pro AI – změny pozadí ani texty označené „neposílat AI“ (`noAi`) do přepisu nepatří */
+export const storyEntries = (entries: StoryEntry[]) => entries.filter(e => !e.kind && !e.noAi)
 
 const normalize = (s: string) => s.trim().toLocaleLowerCase('cs')
 

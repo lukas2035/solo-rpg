@@ -73,7 +73,7 @@ export const v2SceneSourceHash = (content: string, summary: string) => contentHa
 
 /**
  * Obsah hrané scény pro otisk: mluvčí (vypravěč = null, postava id – smazaná postava jen jménem), příznak markdown a
- * text. Bez `characters` jsou postavy jménem (obsah otisku v2).
+ * text. Texty „neposílat AI“ se počítají také – jejich přepnutí scénu nezmění. Bez `characters` jsou postavy jménem (obsah otisku v2).
  */
 export function sceneContentFromEntries(entries: StoryEntry[], characters?: readonly Character[]): string {
   const speaker = (name: string | null) => {
@@ -81,7 +81,7 @@ export function sceneContentFromEntries(entries: StoryEntry[], characters?: read
     const id = characters.find(c => c.name === name)?.id
     return id ? { id } : name
   }
-  return JSON.stringify(storyEntries(entries).map(e => [speaker(e.characterName), e.markdown === true, e.text]))
+  return JSON.stringify(entries.filter(e => !e.kind).map(e => [speaker(e.characterName), e.markdown === true, e.text]))
 }
 
 /** Entity grafu, kterých se scéna týká */

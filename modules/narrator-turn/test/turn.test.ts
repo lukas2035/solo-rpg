@@ -52,6 +52,12 @@ const messages = (patch: Partial<TurnPromptInput> = {}, settings: Partial<TurnSe
 }
 
 describe('sestavení zpráv', () => {
+  it('text označený „neposílat AI“ do průběhu scény nejde', () => {
+    const { user } = messages({ entries: [...ENTRIES, { ...entry('t1', null, '| 1 | Nehozená možnost |'), noAi: true }] })
+    expect(user).toContain('Je tu někdo?')
+    expect(user).not.toContain('Nehozená možnost')
+  })
+
   it('obsahuje zadání, kontext, paměť, postavy a průběh v daném pořadí', () => {
     const { system, user } = messages()
     expect(system).toBe('SYSTÉM TAHU')

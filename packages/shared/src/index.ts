@@ -1061,6 +1061,8 @@ export const StoryEntrySchema = z.object({
   kind: z.enum(['background']).optional(),
   /** Text vygenerovala AI */
   ai: z.boolean().optional(),
+  /** Neposílat AI: hráč text ve scéně vidí, ale do přepisu pro AI (vypravěč, shrnutí, graf…) nejde – např. tabulka možností */
+  noAi: z.boolean().optional(),
 })
 export type StoryEntry = z.infer<typeof StoryEntrySchema>
 

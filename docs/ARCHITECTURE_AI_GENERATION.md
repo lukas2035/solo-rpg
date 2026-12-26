@@ -627,6 +627,10 @@ export type SceneInsert =
   vkládání markdownu od AI umí: `insertContentAt(…, { contentType: 'markdown' })`). `{ entries }` v próze → chyba.
   S `options.at: 'end'` jde text vždy na konec dokumentu (prázdné odstavce na konci se nahradí), kurzor zůstane, kde
   je, a stránka se posune na **začátek** nového textu – pro moduly, které v příběhu pokračují za jeho koncem.
+- **`options.noAi`** (jen hraná scéna) vloží repliky s příznakem „neposílat AI“ (`StoryEntry.noAi`): hráč je ve scéně
+  vidí (značka 🙈), ale `storyEntries` / `formatTranscript` je vynechají, takže nejdou do tahu vypravěče, shrnutí,
+  grafu ani jiných generátorů. Hráč příznak přepne u rozkliknuté repliky. Modul, který si přepis skládá sám, musí
+  použít `storyEntries`. V próze se příznak neuplatní.
 - **Výsledek** `{ entryIds, blockIds }` – id vložených replik hrané scény (v próze prázdné), resp. id vložených
   textových bloků prózy (jen když id některý modul chce, `useProseBlockIds`). Modul si je může zapamatovat a později
   repliku změnit nebo konec prózy odříznout.

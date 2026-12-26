@@ -91,6 +91,7 @@ export function serializeEntries(entries: StoryEntry[], nicknames: ReadonlyMap<s
       const attrs = [`id="${entry.id}"`, `ts="${entry.timestamp}"`]
       if (entry.kind) attrs.push(`kind="${entry.kind}"`)
       if (entry.ai) attrs.push('ai="1"')
+      if (entry.noAi) attrs.push('noai="1"')
       return `<!-- entry ${attrs.join(' ')} -->\n${speaker}${separator}${text}`
     })
     .join('\n\n')
@@ -130,6 +131,7 @@ export function parseEntries(body: string, known: SceneSpeakers = { characters: 
       text: parsed.text,
       markdown: parsed.markdown || undefined,
       ai: attrs.ai === '1' || attrs.ai === 'true' || undefined,
+      noAi: attrs.noai === '1' || attrs.noai === 'true' || undefined,
     })
   }
 

@@ -43,6 +43,9 @@ Zapíná se per kampaň (okno Moduly). Tlačítka jsou ve všech hraných scén�
 `server/prompts/turn.md` (systémový prompt) a `server/prompts/rules.md` (sekce pravidel) se čtou při každém běhu.
 Vycházejí z promptů vestavěného vypravěče (`solo-rpg-be/prompts/scene-prompt.md`, `rules-prompt.md`).
 
+Prompt tahu drží děj jednoduchý (26. 12. 2026): nová stopa nebo zvrat jen na hráčův popud a nejvýš jedna za odpověď,
+na zmatek hráče postava odpoví prostým vysvětlením, postavy napřed reagují jako lidé a scéna smí doznít.
+
 Zpráva pro AI: zadání kampaně → zadání scény → jméno vypravěče → postavy hráče (za ty AI nemluví) → postavy hrané AI →
 scéna (místo se stavem, popis) → kontext → co ví jen vypravěč → přepis scény (ořez na 8000 tokenů od
 nejstarších) → pokyn hráče → úkol s délkou. Vypravěč scény je jen mluvčí, jeho `aiPrompt` se nečte.

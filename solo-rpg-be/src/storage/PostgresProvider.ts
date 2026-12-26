@@ -628,6 +628,8 @@ export class PostgresProvider implements StorageProvider {
       .from(sceneDocuments)
       .innerJoin(entities, eq(entities.id, sceneDocuments.sceneId))
       .where(eq(sceneDocuments.gameId, game.id))
+      // Pevné pořadí míst použití: nejdřív scény (v pořadí příběhu), pak poznámky
+      .orderBy(desc(entities.kind), asc(entities.sortOrder), asc(entities.name))
     const byRef = new Map<string, { usage: number; places: string[] }>()
     for (const row of docs) {
       const place = `${row.kind === 'note' ? 'Poznámky' : 'Próza'}: ${row.ownerName}`
@@ -1222,6 +1224,7 @@ export class PostgresProvider implements StorageProvider {
       }
       if (r.markdown) entry.markdown = true
       if (r.ai) entry.ai = true
+      if (r.noAi) entry.noAi = true
       return entry
     })
   }
@@ -1231,12 +1234,12 @@ export class PostgresProvider implements StorageProvider {
       const scene = snap.require('scene', sceneId)
       // Porovnat obsah před přepisem – no‑op uložení nemá zneplatnit shrnutí; změny pozadí se do obsahu nepočítají
       const before = await tx
-        .select({ id: sceneEntries.id, text: sceneEntries.text })
+        .select({ id: sceneEntries.id, text: sceneEntries.text, noAi: sceneEntries.noAi })
         .from(sceneEntries)
         .where(and(eq(sceneEntries.sceneId, sceneId), ne(sceneEntries.speakerKind, 'background')))
         .orderBy(asc(sceneEntries.position))
       const content = entries.filter(e => e.kind !== 'background')
-      const changed = before.length !== content.length || before.some((b, i) => b.id !== content[i].id || b.text !== content[i].text)
+      const changed = before.length !== content.length || before.some((b, i) => b.id !== content[i].id || b.text !== content[i].text || b.noAi !== (content[i].noAi === true))
       await tx.delete(sceneEntries).where(eq(sceneEntries.sceneId, sceneId))
       // Repliky vypravěče patří vždy jedinému vypravěči kampaně
       const narrator = snap.list('narrator')[0]
@@ -1262,6 +1265,7 @@ export class PostgresProvider implements StorageProvider {
             text: entry.text,
             markdown: entry.markdown === true,
             ai: entry.ai === true,
+            noAi: entry.noAi === true,
             timestamp: new Date(entry.timestamp),
           },
         ]

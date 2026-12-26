@@ -125,7 +125,7 @@ entities  ( id, tenant_id, game_id, kind, name, aliases text[],
 links     ( id, game_id, from_id, to_id, kind, position, data jsonb, created_at )  -- generické hrany
 events    ( id, tenant_id, game_id, scene_id, kind, payload jsonb, created_at )  -- neměnný log (i historie grafu)
 assets    ( … viz 2.3 )
-scene_entries ( id, game_id, scene_id, order, speaker_id, text, markdown bool, created_at )  -- repliky
+scene_entries ( id, game_id, scene_id, order, speaker_id, text, markdown bool, ai bool, no_ai bool, created_at )  -- repliky (no_ai = neposílat AI)
 scene_documents ( scene_id PK, game_id, doc jsonb, updated_at )  -- próza: text scény v režimu „textový editor“
 ```
 - **Sloupec** = to, podle čeho se filtruje/joinuje nebo je společné všem. **JSONB** = per‑typ (např. režim a vzhled scény).
