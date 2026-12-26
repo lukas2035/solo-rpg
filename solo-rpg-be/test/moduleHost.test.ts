@@ -409,6 +409,29 @@ describe('routy modulů', () => {
   })
 })
 
+describe('onEntriesDeleted', () => {
+  it('dostane jen id smazaných replik, i vypnutý modul; výjimka hooku se jen zaloguje', async () => {
+    const calls: string[] = []
+    const hooked = (id: string, fail = false): ServerModule => ({
+      manifest: { id, name: id, description: '', icon: '' },
+      lifecycle: {
+        async onEntriesDeleted(_game, sceneId, entryIds) {
+          calls.push(`${id} ${sceneId} ${entryIds.join(',')}`)
+          if (fail) throw new Error('hook spadl')
+        },
+      },
+    })
+    const deleteHost = new ModuleHost([hooked('d-fail', true), hooked('d-off')], { storage, repo, generation, config, log })
+    await deleteHost.setup()
+    await deleteHost.entriesSaved(G, 'scn_1', ['a', 'b'], ['b', 'a', 'c'])
+    expect(calls).toEqual([])
+    warnings.length = 0
+    await deleteHost.entriesSaved(G, 'scn_1', ['a', 'b', 'c'], ['b', 'd'])
+    expect(calls).toEqual(['d-fail scn_1 a,c', 'd-off scn_1 a,c'])
+    expect(warnings.some(w => w.includes('d-fail.onEntriesDeleted'))).toBe(true)
+  })
+})
+
 describe('onSceneSummarized', () => {
   it('jen při změně neprázdného shrnutí, jen zapnutému modulu; výjimka hooku se jen zaloguje', async () => {
     const calls: string[] = []

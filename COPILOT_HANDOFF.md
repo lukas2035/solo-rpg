@@ -217,6 +217,8 @@ Nová hra **nemá** automatickou „Scéna 1“ – FE při hře bez scén otev�
 - Dokud hra nemá vypravěče: v `InputArea` je místo tabu vypravěče tlačítko **„Zadat vypravěče“** (otevře `NarratorModal`),
   výběr vypravěče (klik, Ctrl/Alt+0, Tab) není možný, výchozí výběr padne na první postavu; první vytvořený vypravěč se
   rovnou stane vypravěčem aktuální scény. Záznam vypravěče nese `narrator` (portrét + jméno v `StoryPanel`); bez souboru → placeholder „Vypravěč“.
+- **🗑️ Hromadně mazat** (hraná scéna, `InputArea` vlevo nahoře): `useBulkEntryDelete` + `BulkDeletePanel` – výběr textů
+  klikem, „od textu dál“, smazání po potvrzení. Nahrávky smazaných replik uklidí hook modulů `onEntriesDeleted`.
 - `StoryPanel`: klik do textu = inline editace (`onEntryEdit`), pravý klik = smazání, **klik na jméno nad textem = změna
   mluvčího** (`speakerOptions` = postavy aktuální scény + vypravěči hry, `onEntrySpeakerChange` → `handleEntrySpeakerChange`
   přepíše `character`/`narrator` záznamu a uloží scénu). Select má hodnoty `c:<id>` / `n:<id>`; aktuální mluvčí mimo nabídku

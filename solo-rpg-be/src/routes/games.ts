@@ -361,7 +361,10 @@ export async function registerGameRoutes(app: FastifyInstance, vault: VaultManag
   app.put('/api/games/:game/scenes/:scene', async (request, reply) => {
     const { game, scene } = SceneParams.parse(request.params)
     const entries = z.array(StoryEntrySchema).parse(request.body)
+    const previous = (await vault.storage.getSceneEntries(game, scene)) ?? []
     await vault.storage.saveSceneEntries(game, scene, entries)
+    // Moduly uklidí svá data u smazaných replik (nahrávky)
+    await modules.entriesSaved(game, scene, previous.map(e => e.id), entries.map(e => e.id))
     return reply.code(204).send()
   })
 

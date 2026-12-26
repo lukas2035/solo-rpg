@@ -6,6 +6,8 @@ import { DEFAULT_CAMPAIGN_PREFERENCES, DEFAULT_PROSE_BACKGROUND, isPhotoStory, p
 import type { CampaignPreferences, GraphEntity, GraphEntityKind, GraphSnapshot } from '@solo-rpg/shared'
 import CharacterBar from '../components/CharacterBar'
 import StoryPanel from '../components/StoryPanel'
+import BulkDeletePanel from '../components/BulkDeletePanel'
+import { useBulkEntryDelete } from '../hooks/useBulkEntryDelete'
 import InputArea from '../components/InputArea'
 import ProseEditor, { type ProseEditorHandle } from '../components/ProseEditor'
 import AudioPlayerWindow from '../components/AudioPlayerWindow'
@@ -838,11 +840,15 @@ export default function StoryEditor() {
     void persistStory(newEntries).then(() => emitEntriesWritten([newEntry.id], 'added', 'player'))
   }
 
-  const handleEntryDelete = (entryId: string) => {
-    const newEntries = storyEntries.filter(entry => entry.id !== entryId)
+  /** Smaže záznamy scény; data modulů k nim (nahrávky) uklidí BE po uložení (`lifecycle.onEntriesDeleted`) */
+  const deleteEntries = (entryIds: readonly string[]) => {
+    const removed = new Set(entryIds)
+    const newEntries = storyEntries.filter(entry => !removed.has(entry.id))
     setStoryEntries(newEntries)
     persistStory(newEntries)
   }
+  const storyTextIds = useMemo(() => storyEntries.filter(e => !e.kind).map(e => e.id), [storyEntries])
+  const bulkDelete = useBulkEntryDelete(isProse ? null : currentSceneId, storyTextIds)
 
   /** Uloží změnu pozadí z dialogu: nový soubor / URL se nahraje do knihovny (druh `scene`), odkaz z knihovny se použije rovnou */
   const handleBackgroundEntrySave = async (draft: ProseBackgroundDraft) => {
@@ -1583,7 +1589,8 @@ export default function StoryEditor() {
           <StoryPanel
             entries={displayEntries}
             onPortraitClick={handlePortraitClick}
-            onEntryDelete={handleEntryDelete}
+            onEntryDelete={entryId => deleteEntries([entryId])}
+            entryPicker={bulkDelete.picker}
             onEntryEdit={handleEntryEdit}
             onEntryNoAiChange={handleEntryNoAiChange}
             speakerOptions={{ characters: displayCharacters }}
@@ -1599,7 +1606,19 @@ export default function StoryEditor() {
             entryBadges={currentSceneId ? entryId => <ModuleSlot name="scene.entryBadges" sceneId={currentSceneId} entryId={entryId} /> : undefined}
           />
           {/* Panely modulů ukotvené ke scéně */}
-          {currentSceneId && <ModuleSlot name="scene.dock" sceneId={currentSceneId} />}
+          {/* Při hromadném mazání jen skryté – výběr replik patří mazání, stav modulů zůstane */}
+          <div className={bulkDelete.open ? 'hidden' : 'contents'}>
+            {currentSceneId && <ModuleSlot name="scene.dock" sceneId={currentSceneId} />}
+          </div>
+          {bulkDelete.open && (
+            <BulkDeletePanel
+              bulk={bulkDelete}
+              onDelete={entryIds => {
+                deleteEntries(entryIds)
+                bulkDelete.close()
+              }}
+            />
+          )}
           {/* Hromadné doplňování shrnutí: chyba */}
           {summaryError && (
             <div className="flex-shrink-0 mx-4 mb-2 px-4 py-2 rounded-lg border text-sm flex items-center gap-3 bg-red-900/70 border-red-500 text-red-100">
@@ -1639,6 +1658,8 @@ export default function StoryEditor() {
             interactive={interactiveView}
             onCorrectScene={currentScene ? () => void handleCorrectScene() : undefined}
             correctionBusy={!!sceneCorrection?.busy && sceneCorrection.sceneId === currentSceneId}
+            onToggleBulkDelete={currentScene ? bulkDelete.toggle : undefined}
+            bulkDeleteOpen={bulkDelete.open}
           />
           </>
           )}

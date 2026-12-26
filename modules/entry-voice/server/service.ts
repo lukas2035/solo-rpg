@@ -76,7 +76,13 @@ export class VoiceService {
     if (!entry) throw new NotFoundError('Replika ve scéně není – možná ji mezitím někdo smazal.')
     if (entry.kind === 'background') throw new ValidationError('Namluvit jde jen repliku příběhu.')
     const { ai, variant } = await (await this.readers(game, sceneId)).voice(entry.characterName ?? null)
-    return this.record(game, sceneId, entryId, { source: entry.text, spoken: entry.text, ai, variant, what: 'Replika', long: 'dlouhá' })
+    const recording = await this.record(game, sceneId, entryId, { source: entry.text, spoken: entry.text, ai, variant, what: 'Replika', long: 'dlouhá' })
+    // Replika smazaná během namlouvání – úklid po smazání (`forgetItems`) už proběhl, nahrávka by zůstala viset
+    if (!(await this.ctx.storage.getSceneEntries(game, sceneId))?.some(e => e.id === entryId)) {
+      await this.forgetItems(game, sceneId, [entryId])
+      throw new NotFoundError('Replika byla během namlouvání smazaná.')
+    }
+    return recording
   }
 
   /**
@@ -195,6 +201,18 @@ export class VoiceService {
     for (const variant of VARIANTS) {
       for (const { data } of await this.ctx.data.list<VoiceRecording>(game, variant, sceneId)) {
         await this.ctx.files.delete(game, data.ref)
+      }
+    }
+  }
+
+  /** Po smazání replik: smaže jejich nahrávky i soubory z obou variant (hlavní i alternativní hlas) */
+  async forgetItems(game: string, sceneId: string, itemIds: readonly string[]): Promise<void> {
+    const removed = new Set(itemIds)
+    for (const variant of VARIANTS) {
+      for (const { id, data } of await this.ctx.data.list<VoiceRecording>(game, variant, sceneId)) {
+        if (!removed.has(id)) continue
+        await this.ctx.files.delete(game, data.ref)
+        await this.ctx.data.delete(game, itemKey(variant, id), sceneId)
       }
     }
   }

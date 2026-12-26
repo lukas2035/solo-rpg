@@ -1,6 +1,6 @@
 ﻿import { useEffect, useRef, useState } from 'react'
 import { ALTGR_CLEANUP_WINDOW_MS, stripDeadKey } from '../utils/deadKeys'
-import { InputBarToggle } from '@solo-rpg/module-sdk/ui'
+import { InputBarToggle, inputBarButtonClass } from '@solo-rpg/module-sdk/ui'
 import ModuleSlot from '../moduleHost/ModuleSlot'
 
 interface Character {
@@ -38,9 +38,13 @@ interface InputAreaProps {
   onCorrectScene?: () => void
   /** Korekce scény právě běží – tlačítko je neaktivní a pulzuje */
   correctionBusy?: boolean
+  /** Otevře / zavře hromadné mazání textů scény; undefined = bez tlačítka */
+  onToggleBulkDelete?: () => void
+  /** Hromadné mazání je otevřené – akce modulů vlevo se schovají (klik na text teď vybírá ke smazání) */
+  bulkDeleteOpen?: boolean
 }
 
-export default function InputArea({ sceneId, characters, showShortcutNumbers, onAddEntry, darkBackground = false, onDarkBackgroundChange, onOpenBackground, onInsertBackground, onToggleInteractive, interactive = false, narratorName, onEmptySubmit, onCorrectScene, correctionBusy = false }: InputAreaProps) {
+export default function InputArea({ sceneId, characters, showShortcutNumbers, onAddEntry, darkBackground = false, onDarkBackgroundChange, onOpenBackground, onInsertBackground, onToggleInteractive, interactive = false, narratorName, onEmptySubmit, onCorrectScene, correctionBusy = false, onToggleBulkDelete, bulkDeleteOpen = false }: InputAreaProps) {
   const [text, setText] = useState('')
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null)
   const [quoteMode, setQuoteMode] = useState(false)
@@ -184,10 +188,23 @@ export default function InputArea({ sceneId, characters, showShortcutNumbers, on
 
   return (
     <div className="flex-shrink-0 border-t-2 border-[#aa3bff]/50 bg-black/90 px-4 pt-3 pb-4 flex flex-col gap-2.5">
-      {/* Horní řádek: vlevo akce modulů, vpravo přepínače a ikonky */}
+      {/* Horní řádek: vlevo akce modulů a hromadné mazání, vpravo přepínače a ikonky */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          {sceneId && <ModuleSlot name="scene.inputToolbar" sceneId={sceneId} />}
+          {/* Jen skrýt, ne odpojit – komponenty modulů neztratí stav */}
+          <div className={bulkDeleteOpen ? 'hidden' : 'contents'}>
+            {sceneId && <ModuleSlot name="scene.inputToolbar" sceneId={sceneId} />}
+          </div>
+          {onToggleBulkDelete && (
+            <button
+              type="button"
+              onClick={onToggleBulkDelete}
+              title={bulkDeleteOpen ? 'Zavřít hromadné mazání (nic se nesmaže)' : 'Hromadné mazání: vyber kliknutím texty scény a smaž je najednou'}
+              className={`${inputBarButtonClass} ${bulkDeleteOpen ? 'bg-[var(--accent)]/20' : ''}`}
+            >
+              🗑️ Hromadně mazat
+            </button>
+          )}
         </div>
 
         <div className="ml-auto flex items-center gap-3">

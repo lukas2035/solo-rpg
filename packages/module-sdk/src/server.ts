@@ -32,6 +32,11 @@ export interface ServerModule {
      */
     onSceneDeleting?(game: string, sceneId: string): Promise<void>
     /**
+     * Po uložení hrané scény, ze které zmizely repliky (i u vypnutého modulu, čeká se) – modul smaže svá data a soubory
+     * k nim. `entryIds` = id smazaných záznamů (i změn pozadí). Chyba se jen zaloguje.
+     */
+    onEntriesDeleted?(game: string, sceneId: string, entryIds: string[]): Promise<void>
+    /**
      * Po uložení scény, jejíž shrnutí se změnilo a není prázdné – jen u zapnutého modulu. Jádro na hook nečeká
      * (uložení scény nezdržuje) a jeho chybu jen zaloguje. Hromadné shrnutí ukládá scény popořadě, takže hooky
      * přicházejí v pořadí děje.

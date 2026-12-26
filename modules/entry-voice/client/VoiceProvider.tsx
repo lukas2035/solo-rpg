@@ -282,6 +282,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     if (!started) singleRef.current = false
   }, [playing, stopListen, startAudio, resume])
 
+  // Smazaný text přestane hrát (jeho nahrávka se maže s ním)
+  useEffect(() => {
+    if (playing && !items.some(item => item.id === playing)) stopListen()
+  }, [playing, items, stopListen])
+
   const togglePause = useCallback(() => {
     const state = listenRef.current
     if (!state.entry) {
@@ -316,7 +321,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   }, [playFromUser, isPending])
 
   // ---------- namlouvání ----------
-  /** Namluví jednu repliku; chybu ohlásí a vrátí null */
+  /** Replika v aktuální scéně pořád je (hráč ji mohl během namlouvání smazat) */
+  const itemExists = useCallback((entryId: string) => itemsRef.current.some(item => item.id === entryId), [])
+  /** Namluví jednu repliku; chybu ohlásí (u mezitím smazané repliky mlčí) a vrátí null */
   const narrateOne = useCallback(async (id: string, entryId: string): Promise<SceneRecording | null> => {
     const sceneMode = modeRef.current
     if (!sceneMode) return null
@@ -333,14 +340,14 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }
       return recording
     } catch (error) {
-      notify(errorMessage(error, `${sceneMode === 'prose' ? 'Odstavec' : 'Repliku'} se nepodařilo namluvit.`), 'error')
+      if (sceneIdRef.current !== id || itemExists(entryId)) notify(errorMessage(error, `${sceneMode === 'prose' ? 'Odstavec' : 'Repliku'} se nepodařilo namluvit.`), 'error')
       return null
     } finally {
       narratingNow.current.delete(entryId)
       setNarrating(new Set(narratingNow.current))
       resume()
     }
-  }, [notify, resume, saveProse])
+  }, [notify, resume, saveProse, itemExists])
 
   const narrate = useCallback(async (entryId: string) => {
     const id = sceneIdRef.current
@@ -384,14 +391,14 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       void narrateOne(job.sceneId, entry.id).then(recording => {
         updateJob(job, { state: recording ? 'done' : 'skipped' })
         // První chyba (např. došlý kredit) zahodí, co ještě nebylo odesláno
-        if (!recording) for (const other of jobs.current) if (other.state === 'waiting') updateJob(other, { state: 'skipped' })
+        if (!recording && itemExists(entry.id)) for (const other of jobs.current) if (other.state === 'waiting') updateJob(other, { state: 'skipped' })
         pumpAuto()
       })
     }
     jobs.current = jobs.current.filter(job => job.state === 'waiting' || job.state === 'running')
     if (retry) setTimeout(pumpAuto, AUTO_ENTRY_WAIT_MS)
     resume()
-  }, [narrateOne, resume])
+  }, [narrateOne, resume, itemExists])
 
   useEffect(() => { pumpAuto() }, [currentEntries, pumpAuto])
 
@@ -502,10 +509,16 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     stopRequested.current = false
     updateBulk(s => ({ ...s, fromMode: false, progress: { done: 0, total: queue.length } }))
     let done = 0
+    let skipped = 0
     try {
       for (const entryId of queue) {
         if (stopRequested.current || sceneIdRef.current !== id) break
-        if (!(await narrateOne(id, entryId))) break
+        // Text smazaný před namluvením nebo během něj se přeskočí, jiná chyba namlouvání zastaví
+        if (!itemExists(entryId) || !(await narrateOne(id, entryId))) {
+          if (itemExists(entryId)) break
+          skipped++
+          continue
+        }
         done++
         updateBulk(s => ({ ...s, progress: { done, total: queue.length } }))
       }
@@ -514,8 +527,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       // Se skrytým panelem už výběr nikdo neuvidí – zahodit; s otevřeným zůstane (vypadnou z něj namluvené)
       setBulk(prev => (!prev ? prev : bulkPanelRef.current ? { ...prev, progress: null } : null))
     }
-    if (done === queue.length) notify(`Hromadné namlouvání hotové – ${modeRef.current === 'prose' ? 'namluvené odstavce' : 'namluvené repliky'}: ${done}.`)
-  }, [bulk, eligible, selected, narrateOne, updateBulk, notify])
+    if (done && done + skipped === queue.length) notify(`Hromadné namlouvání hotové – ${modeRef.current === 'prose' ? 'namluvené odstavce' : 'namluvené repliky'}: ${done}.`)
+  }, [bulk, eligible, selected, narrateOne, updateBulk, notify, itemExists])
 
   const stopBulk = useCallback(() => { stopRequested.current = true }, [])
 

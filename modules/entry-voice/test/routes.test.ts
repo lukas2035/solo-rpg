@@ -9,12 +9,14 @@ import type { Config } from '../../../solo-rpg-be/src/config.js'
 import { loadConfig } from '../../../solo-rpg-be/src/config.js'
 import { ModuleHost } from '../../../solo-rpg-be/src/moduleHost/host.js'
 import { registerModuleRoutes } from '../../../solo-rpg-be/src/moduleHost/routes.js'
-import { sendError } from '../../../solo-rpg-be/src/routes/games.js'
+import { registerGameRoutes, sendError } from '../../../solo-rpg-be/src/routes/games.js'
 import { FsAssetStore } from '../../../solo-rpg-be/src/storage/AssetStore.js'
 import { openDatabase, type Database } from '../../../solo-rpg-be/src/storage/db.js'
 import { GenerationRepository } from '../../../solo-rpg-be/src/storage/GenerationRepository.js'
 import { ModuleRepository } from '../../../solo-rpg-be/src/storage/ModuleRepository.js'
+import type { ObsidianExporter } from '../../../solo-rpg-be/src/storage/ObsidianExporter.js'
 import { PostgresProvider } from '../../../solo-rpg-be/src/storage/PostgresProvider.js'
+import type { VaultManager } from '../../../solo-rpg-be/src/vault/VaultManager.js'
 import {
   MODULE_ID,
   speechText,
@@ -49,6 +51,8 @@ let tmp: string
 let storage: PostgresProvider
 let host: ModuleHost
 let app: FastifyInstance
+/** Routy jádra (ukládání scény volá hooky modulů) */
+let core: FastifyInstance
 let G: string
 let play: SceneMeta
 let counter = 0
@@ -78,6 +82,9 @@ beforeAll(async () => {
   app.setErrorHandler((error, _request, reply) => sendError(reply, error))
   await registerModuleRoutes(app, host)
   await app.ready()
+  core = Fastify({ logger: false })
+  await registerGameRoutes(core, { storage, watcher: { noteOwnChange() {} } } as unknown as VaultManager, config, {} as ObsidianExporter, host)
+  await core.ready()
 })
 
 beforeEach(async () => {
@@ -97,6 +104,7 @@ afterEach(() => {
 
 afterAll(async () => {
   await app?.close()
+  await core?.close()
   for (const g of await storage.listGames()) if (g.name.startsWith(PREFIX)) await storage.deleteGame(g.name)
   await database.close()
   await fs.rm(tmp, { recursive: true, force: true })
@@ -136,6 +144,42 @@ describe('namlouvání repliky', () => {
     await storage.saveSceneEntries(G, play.id, entries.filter(e => e.id !== 'e2'))
     expect(await voices()).toEqual({})
     expect(await assetExists(recording.ref)).toBe(false)
+  })
+
+  it('smazání repliky ve scéně hned smaže její nahrávky obou hlasů i se soubory', async () => {
+    mockSpeech()
+    const marek = await storage.createCharacter(G, { firstName: 'Marek', lastName: 'Novák', nickname: 'Marek' })
+    const line = (id: string) => ({ id, characterName: marek.name, text: `Text ${id}.`, timestamp: 1 })
+    const save = (ids: string[]) => core.inject({ method: 'PUT', url: `/api/games/${encodeURIComponent(G)}/scenes/${play.id}`, payload: ids.map(line) })
+    const data = (key: string, entity: string, payload: Record<string, unknown>) =>
+      app.inject({ method: 'PUT', url: `/api/games/${encodeURIComponent(G)}/modules/${MODULE_ID}/data/${key}?entity=${entity}`, payload })
+    expect((await save(['m1', 'm2', 'm3'])).statusCode).toBe(204)
+    const refs: Record<string, string[]> = { m1: [], m2: [], m3: [] }
+    const narrateAll = async () => {
+      for (const id of Object.keys(refs)) refs[id].push((await narrate(id)).json<VoiceRecording>().ref)
+    }
+    await narrateAll()
+    await data('characterAltVoice', marek.id, { ai: 'speech-male' })
+    await data('voiceCast', play.id, { alt: [marek.id] })
+    await narrateAll()
+
+    // Bez načtení nahrávek (GET), i s vypnutým modulem
+    await host.update(G, MODULE_ID, { enabled: false })
+    expect((await save(['m2'])).statusCode).toBe(204)
+    for (const ref of [...refs.m1, ...refs.m3]) expect(await assetExists(ref)).toBe(false)
+    expect(refs.m2).toHaveLength(2)
+    for (const ref of refs.m2) expect(await assetExists(ref)).toBe(true)
+  })
+
+  it('replika smazaná během namlouvání po sobě nenechá nahrávku', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      await storage.saveSceneEntries(G, play.id, [])
+      return new Response(Buffer.from('mp3'), { status: 200, headers: { 'content-type': 'audio/mpeg' } })
+    })
+    const saved = vi.spyOn(storage, 'saveModuleFile')
+    expect((await narrate('e1')).statusCode).toBe(404)
+    expect(saved).toHaveBeenCalledTimes(1)
+    expect(await assetExists(await saved.mock.results[0].value as string)).toBe(false)
   })
 
   it('DELETE smaže nahrávku; „Smazat data modulu“ smaže i soubory', async () => {

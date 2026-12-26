@@ -355,6 +355,8 @@ export interface ServerModule {
      * zaloguje a scéna se smaže; kdyby smazání scény selhalo, úklid už proběhl (soubory jsou pryč, odkazy zůstanou).
      */
     onSceneDeleting?(game: string, sceneId: string): Promise<void>
+    /** Po uložení hrané scény, ze které zmizely repliky (i u vypnutého modulu) – úklid dat a souborů modulu k nim (§6.3) */
+    onEntriesDeleted?(game: string, sceneId: string, entryIds: string[]): Promise<void>
     /** Po uložení scény se změněným neprázdným shrnutím – jen u zapnutého modulu, na pozadí (§6.3) */
     onSceneSummarized?(game: string, sceneId: string): Promise<void>
   }
@@ -427,6 +429,7 @@ Serverové hooky modulu jsou `lifecycle` (§6.1, §4.3) a `onSceneSummarized` (p
 | `onEnabled` / `onDisabled` | po zapnutí / vypnutí modulu v kampani | tomu modulu | jen zaloguje |
 | `onSettingsChanged` | po uložení změněného nastavení | tomu modulu (i vypnutému) | jen zaloguje |
 | `onSceneDeleting` | těsně před smazáním scény (`DELETE /scenes/:scene`) | všem modulům (i vypnutým), čeká se | jen zaloguje, scéna se smaže |
+| `onEntriesDeleted` | po uložení replik hrané scény (`PUT /scenes/:scene`), když některé zmizely – mazání po jedné, hromadné i vymazání scény; dostane id smazaných záznamů (i změn pozadí) | všem modulům (i vypnutým), čeká se | jen zaloguje, repliky zůstanou smazané |
 | `onSceneSummarized` | po uložení scény (`PATCH /scenes/:scene`), když se text shrnutí změnil a není prázdný | zapnutým modulům, **nečeká se** (běží na pozadí za sebou) | jen zaloguje, uložení scény se nezdrží |
 
 Hromadné shrnutí scén (FE, `fillMissingSummaries`) ukládá scény popořadě, takže `onSceneSummarized` přichází
@@ -656,6 +659,8 @@ Seznam slotů je uzavřený typ v SDK; nový slot = změna SDK + jedno `<ModuleS
   zapnutý, klik na repliku příběhu **neotevře editaci**, ale zavolá `onPick` (u `disabled` nic); mazání pravým tlačítkem
   a změna mluvčího nejdou, rozepsaná editace se ukončí. Jádro repliky orámuje: vybraná = plný rámeček v barvě
   aplikace, jde vybrat = přerušovaný, nejde = ztlumená. Změny pozadí se nevybírají.
+  Stejný výběr používá i jádro pro 🗑️ hromadné mazání (`useBulkEntryDelete`): dokud je otevřené, má přednost před
+  výběrem modulu a sloty `scene.inputToolbar` a `scene.dock` jsou skryté (zůstanou připojené, stav modulu se neztratí).
   Zapnutý je nejvýš jeden výběr (poslední vyhrává); `null` nebo odpojení komponenty ho vypne. Výběr si drží modul
   (typicky v `Provider`u) a ovládání ukáže ve slotu `scene.dock` (hromadné namlouvání a přehrávání u `entry-voice`).
 - **Zvýraznění repliky:** `useEntryHighlight(entryId | null)` – jádro repliku orámuje (jako vybranou) a při změně ji

@@ -282,6 +282,25 @@ export class ModuleHost {
   }
 
   /**
+   * Po uložení replik hrané scény: zmizely‑li nějaké, `lifecycle.onEntriesDeleted` všech modulů (i vypnutých – mohou mít
+   * k replikám data); chyby se jen zalogují
+   */
+  async entriesSaved(game: string, sceneId: string, previousIds: readonly string[], ids: readonly string[]): Promise<void> {
+    const kept = new Set(ids)
+    const deleted = previousIds.filter(id => !kept.has(id))
+    if (!deleted.length) return
+    for (const { module } of this.hosted.values()) {
+      const hook = module.lifecycle?.onEntriesDeleted
+      if (!hook) continue
+      try {
+        await hook.call(module.lifecycle, game, sceneId, deleted)
+      } catch (error) {
+        this.deps.log.warn(`[moduly] ${module.manifest.id}.onEntriesDeleted selhal: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+  }
+
+  /**
    * Po uložení scény: změnilo‑li se shrnutí a není prázdné, `lifecycle.onSceneSummarized` zapnutých modulů.
    * Volající na výsledek nečeká – hooky běží na pozadí, v kampani za sebou v pořadí uložení, chyby se jen zalogují;
    * promise (dokončení těchto hooků) je kvůli testům.

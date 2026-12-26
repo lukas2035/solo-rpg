@@ -95,8 +95,9 @@ Hlasové AI posílá jen text repliky bez jména mluvčího, markdownu, wikilink
   vypnutí prózy, smazání scény i „Smazat data modulu“ platí pro obě kolekce.
   `textHash` = FNV-1a otisk textu repliky (u prózy prostého textu odstavce, `proseTextBlocks`) v době namluvení; FE ho
   porovná s aktuálním textem.
-- Nahrávky = soubory modulu (`ctx.files`), v knihovně zvuků nejsou. Nahrávky smazaných replik se uklidí při
-  načtení nahrávek scény (GET), nahrávky smazané scény v `lifecycle.onSceneDeleting`, „Smazat data modulu“ smaže
+- Nahrávky = soubory modulu (`ctx.files`), v knihovně zvuků nejsou. Nahrávky smazaných replik (oba hlasy) se
+  smažou hned v `lifecycle.onEntriesDeleted`; smazané odstavce prózy se uklidí až při načtení nahrávek scény (GET, smazání
+  v editoru jde vrátit Ctrl+Z), nahrávky smazané scény v `lifecycle.onSceneDeleting`, „Smazat data modulu“ smaže
   všechny.
 
 ## Routy (`/api/games/:game/modules/entry-voice`)

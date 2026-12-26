@@ -15,5 +15,6 @@ export default defineServerModule({
   },
   lifecycle: {
     onSceneDeleting: (game, sceneId) => service.forgetScene(game, sceneId),
+    onEntriesDeleted: (game, sceneId, entryIds) => service.forgetItems(game, sceneId, entryIds),
   },
 })

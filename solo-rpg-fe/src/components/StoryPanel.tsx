@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
-import type { EntryPickState } from '@solo-rpg/module-sdk/client'
+import type { EntryPicker, EntryPickState } from '@solo-rpg/module-sdk/client'
 import { useEntryHighlightInternal, useEntryPickerInternal } from '../moduleHost/context'
 
 /** Replika zvýrazněná modulem (`useEntryHighlight`) mimo režim výběru */
@@ -81,13 +81,15 @@ interface StoryPanelProps {
   entryActions?: (entryId: string) => ReactNode
   /** Značky modulů u repliky (slot `scene.entryBadges`); vidět pořád vpravo nahoře */
   entryBadges?: (entryId: string) => ReactNode
+  /** Režim výběru replik jádra (hromadné mazání); má přednost před výběrem modulu */
+  entryPicker?: EntryPicker | null
 }
 
 const ENTRY_IMAGE_MAX_WIDTH = 140 // Zvětšená šířka pro obrázky
 /** Popisek záznamu vypravěče bez souboru, když rodič nepředá název vypravěče kampaně */
 const NARRATOR_FALLBACK = 'Vypravěč'
 
-export default function StoryPanel({ entries, onPortraitClick, onEntryDelete, onEntryEdit, onEntryNoAiChange, speakerOptions, narratorName = NARRATOR_FALLBACK, onEntrySpeakerChange, darkenEntries, onActiveBackgroundChange, onBackgroundEntryClick, onBackgroundImageClick, shownBackgroundId, onBackgroundClick, entryActions, entryBadges }: StoryPanelProps) {
+export default function StoryPanel({ entries, onPortraitClick, onEntryDelete, onEntryEdit, onEntryNoAiChange, speakerOptions, narratorName = NARRATOR_FALLBACK, onEntrySpeakerChange, darkenEntries, onActiveBackgroundChange, onBackgroundEntryClick, onBackgroundImageClick, shownBackgroundId, onBackgroundClick, entryActions, entryBadges, entryPicker }: StoryPanelProps) {
   const [aspectRatios, setAspectRatios] = useState<Record<string, number>>({})
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editText, setEditText] = useState('')
@@ -96,7 +98,8 @@ export default function StoryPanel({ entries, onPortraitClick, onEntryDelete, on
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const editRef = useRef<HTMLTextAreaElement | null>(null)
   const canChangeSpeaker = Boolean(onEntrySpeakerChange && speakerOptions)
-  const picker = useEntryPickerInternal()
+  const modulePicker = useEntryPickerInternal()
+  const picker = entryPicker ?? modulePicker
   // Zapnutí režimu výběru ukončí rozepsanou editaci (blur ji už uložil) i výběr mluvčího
   if (picker && (editingId !== null || speakerEditId !== null)) {
     setEditingId(null)
@@ -271,7 +274,7 @@ export default function StoryPanel({ entries, onPortraitClick, onEntryDelete, on
         const speaker = entry.character
           ? { name: entry.character.name, label: entry.character.nickname, image: entry.character.image }
           : { name: narratorName, label: narratorName, image: entry.narrator?.image ?? null }
-        // Režim výběru replik modulu: klik vybírá, editace, mazání ani změna mluvčího nejdou
+        // Režim výběru replik (modul nebo hromadné mazání): klik vybírá, editace, mazání ani změna mluvčího nejdou
         const pickState = picker ? picker.state(entry.id) : null
         const speakerEditable = canChangeSpeaker && !picker
         const editable = Boolean(onEntryEdit) && !picker
