@@ -11,7 +11,7 @@ const material = (patch: { scene?: object; blocks?: object } = {}) =>
   ({
     scene: {
       id: 'scn_1', title: 'Večeře', location: 'Restaurace', description: 'Jednání o smlouvě.', adult: false,
-      characters: ['Klára Nová', 'Josef Malý', 'Neznámý'], aiCharacters: ['Josef Malý'], ...patch.scene,
+      characters: ['Klára Nová', 'Josef Malý', 'Neznámý'], aiCharacters: ['Josef Malý'], remoteCharacters: [], ...patch.scene,
     },
     detail: {
       setup: {

@@ -521,10 +521,12 @@ export class ObsidianVaultProvider implements StorageProvider {
       const body = renameSpeaker(scene.body, oldName, newName, nickname)
       const inScene = scene.meta.characters.includes(oldName)
       const inAi = scene.meta.aiCharacters.includes(oldName)
-      if (body === null && !inScene && !inAi) continue
+      const inRemote = scene.meta.remoteCharacters.includes(oldName)
+      if (body === null && !inScene && !inAi && !inRemote) continue
       const data: Frontmatter = { ...scene.data }
       if (inScene) data.characters = toCharacterLinks(scene.meta.characters.map(n => (n === oldName ? newName : n)))
       if (inAi) data.aiCharacters = toCharacterLinks(scene.meta.aiCharacters.map(n => (n === oldName ? newName : n)))
+      if (inRemote) data.remoteCharacters = toCharacterLinks(scene.meta.remoteCharacters.map(n => (n === oldName ? newName : n)))
       await writeFileAtomic(path.join(dir, SCENE_DIR, scene.fileName), matter.stringify(body ?? scene.body, data))
     }
   }
@@ -534,10 +536,12 @@ export class ObsidianVaultProvider implements StorageProvider {
     for (const scene of await this.readScenes(dir)) {
       const inScene = scene.meta.characters.includes(name)
       const inAi = scene.meta.aiCharacters.includes(name)
-      if (!inScene && !inAi) continue
+      const inRemote = scene.meta.remoteCharacters.includes(name)
+      if (!inScene && !inAi && !inRemote) continue
       const data: Frontmatter = { ...scene.data }
       if (inScene) data.characters = toCharacterLinks(scene.meta.characters.filter(n => n !== name))
       if (inAi) data.aiCharacters = toCharacterLinks(scene.meta.aiCharacters.filter(n => n !== name))
+      if (inRemote) data.remoteCharacters = toCharacterLinks(scene.meta.remoteCharacters.filter(n => n !== name))
       await writeFileAtomic(path.join(dir, SCENE_DIR, scene.fileName), matter.stringify(scene.body, data))
     }
   }
@@ -965,6 +969,9 @@ export class ObsidianVaultProvider implements StorageProvider {
           location: parseLink(data.location),
           storylineId: null,
           aiCharacters: parseCharacterLinks(data.aiCharacters),
+          remoteCharacters: parseCharacterLinks(data.remoteCharacters),
+          // Vault slouží jen k importu a exportu – mluvčí se dopočítají až v databázi
+          speakers: [],
           aiPrompt: stringOrNull(data.aiPrompt) ?? '',
           darkBackground: typeof data.darkBackground === 'boolean' ? data.darkBackground : (gameDarkBackground ?? false),
           adult: data.adult === true,
@@ -1016,6 +1023,7 @@ export class ObsidianVaultProvider implements StorageProvider {
       characters: toCharacterLinks(meta.characters),
       location: meta.location ? `[[${meta.location}]]` : null,
       aiCharacters: toCharacterLinks(meta.aiCharacters),
+      remoteCharacters: meta.remoteCharacters.length ? toCharacterLinks(meta.remoteCharacters) : null,
       aiPrompt: meta.aiPrompt.trim() ? meta.aiPrompt.trim() : null,
       // Výchozí hodnoty (původní jas) se do frontmatteru nezapisují
       darkBackground: meta.darkBackground ? true : null,
@@ -1137,6 +1145,8 @@ export class ObsidianVaultProvider implements StorageProvider {
       proseFont,
       prosePrompts: input.prosePrompts ?? [],
       aiCharacters: await this.normalizeSceneCharacters(dir, aiCharacters),
+      remoteCharacters: await this.normalizeSceneCharacters(dir, input.remoteCharacters ?? []),
+      speakers: [],
       // Doplňující popis situace je specifický pro scénu – nedědí se
       aiPrompt: input.aiPrompt ?? '',
       createdAt: now,
@@ -1204,6 +1214,7 @@ export class ObsidianVaultProvider implements StorageProvider {
       prosePrompts: input.prosePrompts ?? previous.prosePrompts,
       // AI může hrát jen postavy, které ve scéně jsou
       aiCharacters: aiCharacters.filter(n => characters.includes(n)),
+      remoteCharacters: input.remoteCharacters ? await this.normalizeSceneCharacters(dir, input.remoteCharacters) : previous.remoteCharacters,
       aiPrompt: input.aiPrompt ?? previous.aiPrompt,
       notes: input.notes ? await this.normalizeNoteRefs(dir, input.notes) : previous.notes,
       updatedAt: Date.now(),

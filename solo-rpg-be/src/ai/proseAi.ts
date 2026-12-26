@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises'
-import { aiUsageForScene, type Character, type GenerationRunStatus, type GenerationTrace, type ProseAiRequest, type ProseAiResponse, type ProsePromptEntry, type SceneMeta } from '@solo-rpg/shared'
+import { aiUsageForScene, remoteCharacterNote, type Character, type GenerationRunStatus, type GenerationTrace, type ProseAiRequest, type ProseAiResponse, type ProsePromptEntry, type SceneMeta } from '@solo-rpg/shared'
 import type { FastifyBaseLogger as Logger } from 'fastify'
 import type { Config } from '../config.js'
 import type { GenerationRepository } from '../storage/GenerationRepository.js'
@@ -170,12 +170,12 @@ export async function runProseAi(storage: StorageProvider, runs: GenerationRepos
  * `## Postavy ve scéně` – postavy scény s popisem (poznámky postavy); scéna bez postav = prázdný řetězec (sekce se
  * vůbec nepošle). Postavy hráče jsou označené, kdo píše repliky (🤖), próza nepotřebuje.
  */
-export function proseCharactersMarkdown(characters: readonly Character[], scene: Pick<SceneMeta, 'characters'>): string {
+export function proseCharactersMarkdown(characters: readonly Character[], scene: Pick<SceneMeta, 'characters' | 'remoteCharacters'>): string {
   const present = characters.filter(c => scene.characters.includes(c.name))
   if (!present.length) return ''
   const blocks = present.map(c => {
     const name = c.nickname === c.name ? c.name : `${c.nickname} (${c.name})`
-    const heading = `### ${name}${c.player ? ' – postava hráče' : ''}`
+    const heading = `### ${name}${c.player ? ' – postava hráče' : ''}${remoteCharacterNote(scene, c.name)}`
     return c.notes.trim() ? `${heading}\n${c.notes.trim()}` : heading
   })
   return ['## Postavy ve scéně', ...blocks].join('\n')

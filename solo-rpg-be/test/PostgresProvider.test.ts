@@ -175,6 +175,37 @@ describe('postavy a scény', () => {
     expect(next.aiCharacters).toEqual(['Strážná Eva'])
   })
 
+  it('mluvčí scény a příznak na dálku: přežijí odebrání postavy ze scény, přejmenování i smazání', async () => {
+    const julie = await storage.createCharacter(G, { firstName: 'Julie', lastName: 'Dálková', nickname: 'Julie' })
+    const petr = await storage.createCharacter(G, { firstName: 'Petr', lastName: 'Místní', nickname: 'Petr' })
+    const scene = await storage.createScene(G, { title: 'Telefonát', characters: ['Petr Místní', 'Julie Dálková'] })
+    expect(scene).toMatchObject({ speakers: [], remoteCharacters: [] })
+    await storage.saveSceneEntries(G, scene.id, [
+      { id: 't1', characterName: null, narratorName: null, text: 'Zvoní telefon.', timestamp: 1 },
+      { id: 't2', characterName: 'Julie Dálková', text: 'Haló?', timestamp: 2 },
+      { id: 't3', characterName: 'Petr Místní', text: 'To jsem já.', timestamp: 3 },
+      { id: 't4', characterName: 'Julie Dálková', text: 'Ahoj.', timestamp: 4 },
+      { id: 't5', characterName: 'Někdo Neznámý', text: 'Hm.', timestamp: 5 },
+    ])
+    const remote = await storage.updateScene(G, scene.id, { title: 'Telefonát', remoteCharacters: ['Julie Dálková', 'Neznámý'] })
+    expect(remote).toMatchObject({ speakers: ['Julie Dálková', 'Petr Místní'], remoteCharacters: ['Julie Dálková'] })
+
+    const removed = await storage.updateScene(G, scene.id, { title: 'Telefonát', characters: ['Petr Místní'] })
+    expect(removed).toMatchObject({ characters: ['Petr Místní'], speakers: ['Julie Dálková', 'Petr Místní'], remoteCharacters: ['Julie Dálková'] })
+    // Do další scény se „na dálku“ nedědí
+    const next = await storage.createScene(G, { title: 'Po telefonátu', order: removed.order + 1, characters: ['Petr Místní', 'Julie Dálková'] })
+    expect(next).toMatchObject({ speakers: [], remoteCharacters: [] })
+
+    const find = async () => (await storage.listScenes(G)).find(s => s.id === scene.id)!
+    await storage.updateCharacter(G, julie.id, { firstName: 'Julie', lastName: 'Nová', nickname: 'Julie' })
+    expect(await find()).toMatchObject({ speakers: ['Julie Nová', 'Petr Místní'], remoteCharacters: ['Julie Nová'] })
+    await storage.deleteCharacter(G, julie.id)
+    expect(await find()).toMatchObject({ speakers: ['Petr Místní'], remoteCharacters: [] })
+    await storage.deleteScene(G, next.id)
+    await storage.deleteScene(G, scene.id)
+    await storage.deleteCharacter(G, petr.id)
+  })
+
   it('repliky: uloží a vrátí v pořadí; jméno smazané postavy zůstane ze snímku', async () => {
     const tmpChar = await storage.createCharacter(G, { firstName: 'Tmp', lastName: '', nickname: 'Tmp' })
     const [scene] = await storage.listScenes(G)
@@ -487,7 +518,7 @@ describe('vypravěči a setup', () => {
     expect((await storage.getSceneEntries(name, scene.id))!.map(e => e.narratorName)).toEqual(['Vypravěč', 'Vypravěč'])
 
     // Změna názvu vypravěče kampaně přejmenuje entitu i dřívější repliky
-    const preferences = { ...DEFAULT_CAMPAIGN_PREFERENCES, interactiveTextWidth: 512, autoBackground: false, newSceneAdult: true }
+    const preferences = { ...DEFAULT_CAMPAIGN_PREFERENCES, interactiveTextWidth: 512, autoBackground: false, newSceneAdult: true, remoteCharacters: false }
     const setup = await storage.saveSetup(name, { backgroundImage: 'https://x/bg.png', rules: 'VtM', narratorName: ' Storyteller ', proseFonts: [], preferences })
     expect(setup.narratorName).toBe('Storyteller')
     expect(setup.narrator).toMatchObject({ id: narratorId, name: 'Storyteller' })

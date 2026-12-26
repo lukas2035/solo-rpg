@@ -4,6 +4,7 @@
  */
 import { graphNeighborhood, playerCharacterTest } from '@solo-rpg/module-sdk'
 import { estimateTokens, type BuiltContext } from '@solo-rpg/module-sdk/server'
+import { remoteCharacterNote, sceneParticipants } from '@solo-rpg/shared'
 import type { ContextSection, ContextSource, GameDetail, GraphEntity, GraphLink, GraphSnapshot, SceneMeta } from '@solo-rpg/shared'
 import type { ContextGraphSettings } from '../shared/index.js'
 
@@ -136,7 +137,7 @@ export function buildGraphContext(input: GraphContextInput): BuiltContext {
       sources.push([])
     }
     for (const c of cast) {
-      const role = c.player ? 'postava hráče' : 'postava'
+      const role = `${c.player ? 'postava hráče' : 'postava'}${remoteCharacterNote(scene, c.name)}`
       items.push(c.entity ? `- **${c.entity.name}** (${role}).${stateOf(c.entity)}` : `- **${c.name}** (${role}).`)
       sources.push(c.entity ? [entitySource(c.entity)] : [])
     }
@@ -158,7 +159,9 @@ export function buildGraphContext(input: GraphContextInput): BuiltContext {
       }
       const presence = [...candidates.values()]
         .map(entity => {
-          const at = here.filter(s => s.characters.some(n => n.toLowerCase() === entity.name.toLowerCase()))
+          const key = entity.name.toLowerCase()
+          // Kdo byl ve scéně jen na dálku, na jejím místě nebyl
+          const at = here.filter(s => sceneParticipants(s).some(n => n.toLowerCase() === key) && !s.remoteCharacters.some(n => n.toLowerCase() === key))
           const last = at.length ? before.length - before.indexOf(at[at.length - 1]) : 0
           return { entity, count: at.length, last }
         })

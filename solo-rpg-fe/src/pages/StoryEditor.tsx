@@ -404,10 +404,11 @@ export default function StoryEditor() {
   const displayCharacters = useMemo(() => {
     const inScene = new Set(currentScene?.characters ?? [])
     const aiSet = new Set(currentScene?.aiCharacters ?? [])
+    const remoteSet = new Set(currentScene?.remoteCharacters ?? [])
     const speaking = new Set(storyEntries.map(e => e.character?.id))
     return characters
       .filter(c => inScene.has(c.name) || (isEphemeral(c) && speaking.has(c.id)))
-      .map(c => ({ ...toDisplay(c), ai: aiSet.has(c.name) || undefined, inScene: inScene.has(c.name) }))
+      .map(c => ({ ...toDisplay(c), ai: aiSet.has(c.name) || undefined, remote: remoteSet.has(c.name) || undefined, inScene: inScene.has(c.name) }))
   }, [characters, currentScene, storyEntries, toDisplay])
   /** Portrét vypravěče kampaně pro záznamy scény */
   const narratorImage = narrator?.image ?? null
@@ -600,9 +601,19 @@ export default function StoryEditor() {
     const contentKey = (list: StoryEntry[]) => JSON.stringify(content(list).map(e => [e.id, e.text]))
     const changed = contentKey(entries) !== contentKey(storyEntries)
     const entryCount = content(entries).length
+    // Mluvčí scény (`SceneMeta.speakers`) – BE je dopočítává stejně; dočasné postavy se nepočítají
+    const speakers = [...new Set(entries.flatMap(e => (e.character && !isEphemeral(e.character) ? [e.character.name] : [])))]
     const saving = api.saveSceneEntries(gameName, sceneId, toApiEntries(entries))
       // BE při změně obsahu označí shrnutí za zastaralé – promítnout bez dalšího načítání
-      .then(() => { if (changed) setScenes(prev => prev.map(s => (s.id === sceneId && (s.entryCount !== entryCount || !s.summaryStale) ? { ...s, summaryStale: true, entryCount } : s))) })
+      .then(() => {
+        setScenes(prev => prev.map(s => {
+          if (s.id !== sceneId) return s
+          const staleChanged = changed && (s.entryCount !== entryCount || !s.summaryStale)
+          const speakersChanged = s.speakers.join('\n') !== speakers.join('\n')
+          if (!staleChanged && !speakersChanged) return s
+          return { ...s, speakers, ...(staleChanged ? { summaryStale: true, entryCount } : {}) }
+        }))
+      })
       .catch(error => console.error('Uložení scény selhalo:', error))
     pendingSaveRef.current = saving
     return saving
@@ -673,6 +684,16 @@ export default function StoryEditor() {
     setScenes(prev => prev.map(s => (s.id === saved.id ? saved : s)))
   }
 
+  /** Přepne, jestli je postava na místě aktuální scény, nebo je v ní jen na dálku (telefon, zpráva…) */
+  const toggleCharacterRemote = async (characterId: string) => {
+    const scene = currentScene
+    const name = characters.find(c => c.id === characterId)?.name
+    if (!scene || !name || !scene.characters.includes(name)) return
+    const remoteCharacters = scene.remoteCharacters.includes(name) ? scene.remoteCharacters.filter(n => n !== name) : [...scene.remoteCharacters, name]
+    const saved = await api.updateScene(gameName, scene.id, { title: scene.title, remoteCharacters })
+    setScenes(prev => prev.map(s => (s.id === saved.id ? saved : s)))
+  }
+
   /** Submit dialogu postavy: vytvoří/aktualizuje soubor postavy a uloží portrét */
   const handleCharacterSubmit = async (values: CharacterFormValues) => {
     const editing = editingCharacter
@@ -699,6 +720,8 @@ export default function StoryEditor() {
           ...s,
           characters: s.characters.map(n => (n === editing.name ? saved.name : n)),
           aiCharacters: s.aiCharacters.map(n => (n === editing.name ? saved.name : n)),
+          remoteCharacters: s.remoteCharacters.map(n => (n === editing.name ? saved.name : n)),
+          speakers: s.speakers.map(n => (n === editing.name ? saved.name : n)),
         })))
       }
     } else {
@@ -740,6 +763,8 @@ export default function StoryEditor() {
       ...s,
       characters: s.characters.filter(n => n !== character.name),
       aiCharacters: s.aiCharacters.filter(n => n !== character.name),
+      remoteCharacters: s.remoteCharacters.filter(n => n !== character.name),
+      speakers: s.speakers.filter(n => n !== character.name),
     })))
   }
 
@@ -784,7 +809,7 @@ export default function StoryEditor() {
     setCharacters(resolved.characters)
     setStoryEntries(prev => [...prev, ...resolved.entries])
     setScenes(prev => prev.map(s => (s.id === sceneId
-      ? { ...s, summaryStale: true, entryCount: s.entryCount + result.entries.length, characters: [...s.characters, ...result.addedCharacters.filter(n => !s.characters.includes(n))] }
+      ? { ...s, summaryStale: true, entryCount: s.entryCount + result.entries.length, characters: [...s.characters, ...result.addedCharacters.filter(n => !s.characters.includes(n))], speakers: [...new Set([...s.speakers, ...resolved.entries.flatMap(e => (e.character && !isEphemeral(e.character) ? [e.character.name] : []))])] }
       : s)))
     if (resolved.entries.length) {
       moduleRuntime.emit('scene.entriesWritten', { sceneId, entryIds: resolved.entries.map(e => e.id), change: 'added', by: 'import' })
@@ -1067,7 +1092,7 @@ export default function StoryEditor() {
     try {
       await api.saveSceneEntries(gameName, currentSceneId, [])
       setStoryEntries([])
-      setScenes(prev => prev.map(s => (s.id === currentSceneId ? { ...s, summaryStale: true, entryCount: 0 } : s)))
+      setScenes(prev => prev.map(s => (s.id === currentSceneId ? { ...s, summaryStale: true, entryCount: 0, speakers: [] } : s)))
       return true
     } catch (error) {
       console.error('Vymazání scény selhalo:', error)
@@ -1140,6 +1165,7 @@ export default function StoryEditor() {
       summary: values.summary,
       characters: values.characters,
       aiCharacters: values.aiCharacters,
+      remoteCharacters: values.remoteCharacters,
       location: values.location,
       storylineId: values.storylineId,
       order: values.order,
@@ -1395,6 +1421,8 @@ export default function StoryEditor() {
         onPortraitFloat={handlePortraitFloat}
         onCharacterImageDrop={handleCharacterImageDrop}
         onCharacterRemoveFromScene={(id) => void removeCharacterFromCurrentScene(id).catch(error => console.error('Odebrání postavy ze scény selhalo:', error))}
+        onCharacterToggleRemote={(id) => void toggleCharacterRemote(id).catch(error => console.error('Přepnutí postavy na dálku selhalo:', error))}
+        offerRemote={preferences.remoteCharacters}
         onExportMarkdown={handleExportMarkdown}
         onExportGame={() => setShowExportModal(true)}
         onOpenCampaignSettings={() => setShowCampaignSettings(true)}
@@ -1886,6 +1914,7 @@ export default function StoryEditor() {
           defaultMode={scenes.length > 0 ? scenes[scenes.length - 1].mode : 'play'}
           defaultPhotoStory={scenes.length > 0 && scenes[scenes.length - 1].photoStory}
           defaultAdult={preferences.newSceneAdult}
+          offerRemote={preferences.remoteCharacters}
           defaultTitle={`Scéna ${scenes.length + 1}`}
           defaultCharacters={scenes.length > 0 ? scenes[scenes.length - 1].characters : sceneCharacterOptions.map(c => c.name)}
           defaultAiCharacters={scenes.length > 0 ? scenes[scenes.length - 1].aiCharacters.filter(n => !characters.some(c => c.name === n && c.player)) : []}

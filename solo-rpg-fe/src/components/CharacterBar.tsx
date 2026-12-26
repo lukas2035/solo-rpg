@@ -14,6 +14,8 @@ interface Character {
   link?: string | null
   /** Postavu v aktuální scéně hraje AI */
   ai?: boolean
+  /** Postava je ve scéně jen na dálku (telefon, zpráva…) */
+  remote?: boolean
   /** Postava je v seznamu postav scény (lze ji ze scény odebrat); dočasní mluvčí ne */
   inScene?: boolean
 }
@@ -32,6 +34,10 @@ interface CharacterBarProps {
   onCharacterImageDrop: (characterId: string, file: File) => void
   /** Ikona ✕ u postavy → odebrat jen z aktuální scény (postava ve hře zůstává) */
   onCharacterRemoveFromScene?: (characterId: string) => void
+  /** Ikona 📞 u postavy → přepnout, jestli je na místě scény, nebo jen na dálku */
+  onCharacterToggleRemote?: (characterId: string) => void
+  /** Předvolba kampaně `remoteCharacters`: vypnutá = 📞 jen u postav, které ho už mají (aby šel zrušit) */
+  offerRemote?: boolean
   onExportMarkdown?: () => string
   /** Otevře dialog exportu hry (celá hra nebo vybrané scény) do jednoho textového Markdown souboru */
   onExportGame?: () => void
@@ -81,6 +87,8 @@ export default function CharacterBar({
   onPortraitFloat,
   onCharacterImageDrop,
   onCharacterRemoveFromScene,
+  onCharacterToggleRemote,
+  offerRemote = true,
   onExportMarkdown,
   onExportGame,
   onOpenAiProviders,
@@ -186,7 +194,7 @@ export default function CharacterBar({
             <div
               key={character.id}
               className="group relative flex-shrink-0 flex flex-col items-center gap-2 cursor-pointer"
-              title={`${character.name}${character.ai ? ' (hraje AI)' : ''}${character.image ? ' – klikni pro zvětšení' : ' – klikni pro úpravu'}`}
+              title={`${character.name}${character.ai ? ' (hraje AI)' : ''}${character.remote ? ' (jen na dálku)' : ''}${character.image ? ' – klikni pro zvětšení' : ' – klikni pro úpravu'}`}
               onDragOver={handleDragOver}
               onDrop={(e) => handleDrop(e, character.id)}
               onClick={() => {
@@ -224,7 +232,15 @@ export default function CharacterBar({
                   🤖 AI
                 </span>
               )}
-              {/* Akce zobrazené při najetí myší: upravit / plovoucí portrét / odkaz na character sheet / odebrat ze scény */}
+              {character.remote && (
+                <span
+                  title="Postava je ve scéně jen na dálku (telefon, zpráva…)"
+                  className="absolute top-1 left-1 px-1 py-0.5 rounded-md bg-black/80 border border-[var(--accent)]/70 text-xs leading-none shadow pointer-events-none group-hover:opacity-0 transition-opacity"
+                >
+                  📞
+                </span>
+              )}
+              {/* Akce zobrazené při najetí myší: upravit / plovoucí portrét / odkaz na character sheet / na dálku / odebrat ze scény */}
               <div className="absolute top-1 left-1 right-1 ml-auto max-w-[5.75rem] flex flex-wrap justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none [&>*]:pointer-events-auto">
                 <button
                   type="button"
@@ -256,6 +272,17 @@ export default function CharacterBar({
                   >
                     🔗
                   </a>
+                )}
+                {character.inScene && onCharacterToggleRemote && (offerRemote || character.remote) && (
+                  <button
+                    type="button"
+                    title={character.remote ? 'Je ve scéně jen na dálku (telefon, zpráva…) – kliknutím bude na místě' : 'Je na místě scény – kliknutím bude jen na dálku (telefon, zpráva…)'}
+                    aria-pressed={character.remote ?? false}
+                    onClick={(e) => { e.stopPropagation(); onCharacterToggleRemote(character.id) }}
+                    className={`w-[calc((100%-0.5rem)/3)] aspect-square rounded-md border bg-black/80 text-sm flex items-center justify-center hover:bg-black hover:border-[var(--accent)] transition-colors ${character.remote ? 'border-[var(--accent)]' : 'border-[var(--accent)]/70 [&>span]:opacity-50 [&>span]:grayscale'}`}
+                  >
+                    <span>📞</span>
+                  </button>
                 )}
                 {character.inScene && onCharacterRemoveFromScene && (
                   <button

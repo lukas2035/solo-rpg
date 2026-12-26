@@ -204,6 +204,7 @@ export class VaultImporter {
       const chars = resolve('character', s.characters)
       await links(id, 'characters', chars)
       await links(id, 'aiCharacters', resolve('character', s.aiCharacters).filter(c => chars.includes(c)))
+      await links(id, 'remoteCharacters', resolve('character', s.remoteCharacters))
       await links(id, 'location', resolve('location', s.location ? [s.location] : []))
       await links(id, 'notes', resolve('note', s.notes))
     }

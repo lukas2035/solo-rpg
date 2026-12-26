@@ -13,6 +13,7 @@ Dostaneš jednu scénu a současný graf. Tvým úkolem je zapsat do grafu, **v 
 - **Kdo je kdo:** u replik je mluvčí uvedený celým jménem a id – ber ho doslova. Jméno nebo přezdívka v textu (oslovení, zmínka) označuje **postavu ze seznamu „Postavy scény“** (i když má jinou postavu v kampani stejné křestní jméno). Jinou postavu se stejným jménem použij jen tehdy, když z kontextu jasně plyne, že se mluví o někom, kdo ve scéně není.
 - Zakládej jen entity, které ve scéně opravdu vystupují nebo jsou pro děj důležité. Ne každý kolemjdoucí potřebuje vlastní entitu. Dějové linky nezakládej nikdy.
 - Nové entity a důležité existující entity, které ve scéně vystupují, připoj **vazbou k dějové lince scény** (je‑li nějaká) – větou, jakou roli v lince hrají. **Každou postavu ze seznamu „Postavy scény“**, která není postavou hráče, k lince připoj vždy (nemá‑li už vazbu, která sedí). Obecnou větu vazby „Vystupuje ve scéně …“ (doplněnou automaticky) **vždy nahraď** konkrétní větou o roli entity v lince. Vazbu k lince **nedělej u postav hráče**.
+- Postava označená **„jen na dálku“** se scény účastnila po telefonu, zprávou apod. a na jejím místě **nebyla**: do stavu jí nepiš, že tam je, a s místem scény ji nespojuj. Kde je, piš jen tehdy, když to ze scény plyne.
 - Neměň stav entit označených „stav novější – neměnit“: o nich už víš víc z pozdějších scén.
 - Nic nemaž, neměň jména existujících entit ani poznámky hráče. Věty vazeb, které napsal hráč, nepřepisuj.
 - Neopakuj, co v grafu už je. Když se graf se scénou shoduje, vrať prázdný seznam změn.

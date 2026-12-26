@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import type {
   Character,
@@ -97,6 +97,8 @@ class Snapshot {
     readonly links: LinkRow[],
     /** Počet záznamů per scéna (id scény → počet) */
     readonly entryCounts: ReadonlyMap<string, number> = new Map(),
+    /** Postavy s replikou per scéna (id scény → id postav v pořadí první repliky) */
+    readonly speakers: ReadonlyMap<string, readonly string[]> = new Map(),
   ) {
     for (const row of rows) {
       const kind = row.kind as EntityKind
@@ -309,6 +311,14 @@ export class PostgresProvider implements StorageProvider {
       .from(sceneEntries)
       .where(and(eq(sceneEntries.gameId, game.id), ne(sceneEntries.speakerKind, 'background')))
       .groupBy(sceneEntries.sceneId)
+    const speakerRows = await exec
+      .select({ sceneId: sceneEntries.sceneId, speakerId: sceneEntries.speakerId })
+      .from(sceneEntries)
+      .where(and(eq(sceneEntries.gameId, game.id), eq(sceneEntries.speakerKind, 'character'), isNotNull(sceneEntries.speakerId)))
+      .groupBy(sceneEntries.sceneId, sceneEntries.speakerId)
+      .orderBy(sql`min(${sceneEntries.position})`)
+    const speakers = new Map<string, string[]>()
+    for (const { sceneId, speakerId } of speakerRows) speakers.set(sceneId, [...(speakers.get(sceneId) ?? []), speakerId!])
     // Scény v režimu próza nemají záznamy – jako „má co shrnout“ se počítá dokument s textem
     const proseDocs = await exec
       .select({ sceneId: sceneDocuments.sceneId })
@@ -316,7 +326,7 @@ export class PostgresProvider implements StorageProvider {
       .where(and(eq(sceneDocuments.gameId, game.id), sql`${sceneDocuments.doc}::text like '%"text"%'`))
     const entryCounts = new Map(counts.map(c => [c.sceneId, c.count]))
     for (const { sceneId } of proseDocs) if (!entryCounts.has(sceneId)) entryCounts.set(sceneId, 1)
-    return new Snapshot(game, rows, linkRows, entryCounts)
+    return new Snapshot(game, rows, linkRows, entryCounts, speakers)
   }
 
   private async snapshot(exec: Executor, name: string): Promise<Snapshot> {
@@ -747,6 +757,8 @@ export class PostgresProvider implements StorageProvider {
       location: snap.oneName(e, 'location'),
       storylineId: snap.one(e, 'storyline')?.row.id ?? null,
       aiCharacters: snap.manyNames(e, 'aiCharacters'),
+      remoteCharacters: snap.manyNames(e, 'remoteCharacters'),
+      speakers: (snap.speakers.get(e.row.id) ?? []).flatMap(id => snap.byId.get(id)?.row.name ?? []),
       aiPrompt: e.fields.aiPrompt,
       darkBackground: e.fields.darkBackground,
       adult: e.fields.adult,
@@ -1091,6 +1103,8 @@ export class PostgresProvider implements StorageProvider {
       // Převzetí postav do nové scény se počítá jako jejich přidání
       await this.markAddedToScene(tx, snap, characterIds)
       await this.setLinks(tx, snap.game.id, id, 'aiCharacters', aiCharacterIds)
+      // „Na dálku“ platí pro konkrétní scénu – nedědí se
+      if (input.remoteCharacters) await this.setLinks(tx, snap.game.id, id, 'remoteCharacters', snap.resolveMany('character', input.remoteCharacters))
       await this.setLink(tx, snap.game.id, id, 'location', snap.resolveOne('location', input.location))
       // Připnuté poznámkové listy se dědí ze sousední scény
       const noteIds = input.notes ? snap.resolveMany('note', input.notes) : neighbor ? snap.many(neighbor, 'notes').map(n => n.row.id) : []
@@ -1156,6 +1170,7 @@ export class PostgresProvider implements StorageProvider {
       await this.setLinks(tx, snap.game.id, sceneId, 'characters', characterIds)
       await this.markAddedToScene(tx, snap, characterIds.filter(id => !previousIds.has(id)))
       await this.setLinks(tx, snap.game.id, sceneId, 'aiCharacters', aiCharacterIds)
+      if (input.remoteCharacters) await this.setLinks(tx, snap.game.id, sceneId, 'remoteCharacters', snap.resolveMany('character', input.remoteCharacters))
       // Změna místa a dějové linky scény je změna grafu – jde do historie jako úprava hráče
       const player: GraphOrigin = { by: 'player' }
       if (input.location !== undefined) {

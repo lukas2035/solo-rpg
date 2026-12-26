@@ -249,7 +249,8 @@ Scény bez shrnutí nebo se zastaralým shrnutím jdou do `warnings`.
 ### 5.3a Kdo se na místě vyskytuje
 U postav linky builder připíše, jak souvisejí s místem scény – spočítá to ze scén, nic se neukládá: „Julie – 3 scény
 na tomto místě, naposledy před 2 scénami“. Generátor tak ví, že v kancelářích na Pankráci bude spíš Julie nebo
-Martin než Adéla, a hráč nemusí zadávat žádné váhy.
+Martin než Adéla, a hráč nemusí zadávat žádné váhy. Počítají se všichni účastníci scény (`sceneParticipants`) kromě
+těch, kdo v ní byli jen na dálku (📞, `remoteCharacters`; 26. 12. 2026).
 
 ### 5.4 Pořadí při nedostatku místa
 Stav linky → entity z kroku 1 → postavy a místo scény → tajemství → shrnutí posledních scén → nadřazené linky → krok 2.
@@ -322,7 +323,8 @@ postavy, zvraty, tajemství. Zakládání linek pomocí AI je výhled (§9).
 AI **nemaže** entity ani vazby a **nesahá** na poznámky hráče, věty vazeb napsané hráčem, portréty ani pole postavy.
 **Hráčské postavy scény k lince nepřipojuje** (jejich stav a tajemství vést smí). **Ostatní postavy scény k lince
 scény připojí vždy** – když vazbu AI nenapíše, doplní ji kód obecnou větou „Vystupuje ve scéně ‚…‘“ (jen k vlastní
-lince scény, ne k nadřazeným). Změna, která odkazuje na
+lince scény, ne k nadřazeným). Postavou scény je tu i ta, která v hrané scéně mluvila a pak byla ze seznamu odebrána
+(`sceneParticipants`; rozhodl Lukáš 26. 12. 2026). Změna, která odkazuje na
 neexistující id nebo zakládá entitu se jménem shodným s existující, se neprovede a ohlásí se.
 
 ### 6.4 Zápis

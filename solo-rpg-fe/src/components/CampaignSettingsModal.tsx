@@ -261,7 +261,7 @@ export default function CampaignSettingsModal({ gameName, onRename, narratorImag
         </section>
 
         <section className={sectionClass}>
-          <h3 className={headingClass}>🎬 Nové scény</h3>
+          <h3 className={headingClass}>🎬 Scény</h3>
           <Toggle
             checked={preferences.newSceneAdult}
             onChange={v => setPreference('newSceneAdult', v)}
@@ -273,6 +273,12 @@ export default function CampaignSettingsModal({ gameName, onRename, narratorImag
             onChange={v => setPreference('trackSceneEnd', v)}
             label="🏁 Hlídat ukončení scén"
             hint="Scény bez shrnutí označí ⏳/⚠️, v pásu scény nabídne 🏁 a před novou scénou se zeptá na ukončení. Vypnuto = hraní bez jakýchkoli upozornění, shrnutí scén se nepíšou."
+          />
+          <Toggle
+            checked={preferences.remoteCharacters}
+            onChange={v => setPreference('remoteCharacters', v)}
+            label="📞 Postavy na dálku"
+            hint="U postav ve scéně nabídne přepínač 📞 – postava jen telefonuje, píše zprávy apod. a na místě scény není. Vypnuto = přepínač se schová; postavy, které už 📞 mají, o něj nepřijdou a dál ho ukazují."
           />
         </section>
 

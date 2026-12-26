@@ -99,6 +99,11 @@ Jádro žádného AI vypravěče nemá (vestavěný vypravěč 🤖 byl odstran�
   kampaně a pod ním jde vypravěč do AI, do Obsidianu i do všech exportů; tamtéž je i jeho portrét.
 - Kdo z postav scény hraje AI, se volí v dialogu scény (✏️) – 🤖 u vybrané postavy. Tamtéž je **zadání scény pro AI**
   (atmosféra a typ scény), které dostane každý generátor v té scéně. Texty od AI mají značku 🤖 AI.
+- **📞 Na dálku**: postava, která ve scéně jen telefonuje, píše zprávy apod. a na jejím místě není. Přepíná se u postavy
+  v horním pásu (po najetí myší) nebo v dialogu scény (✏️); AI pak ví, že na místě není. Do další scény se nepřenáší.
+  Přepínač jde pro celou kampaň schovat v ⚙️ Nastavení kampaně (výchozí je zapnutý).
+- Když postava ze scény odejde, jde ji v pásu odebrat (✕). Ve hrané scéně zůstává mezi účastníky, pokud v ní něco řekla
+  (shrnutí, graf, export). Próza repliky nemá, tam se počítá jen seznam postav.
 - **🚫 Mimo příběh**: zaškrtávátko v dialogu scény (✏️) pro test, odbočku nebo pokus, který na hru nemá vliv. Taková
   scéna se neukončuje (nehlásí ⚠️, hromadné ukončení ji přeskočí), aktualizace grafu ji nezpracuje a AI ji
   nebere do kontextu (poslední scény linky, předchozí scéna pro prompt obrázku). V seznamu scén má 🚫.

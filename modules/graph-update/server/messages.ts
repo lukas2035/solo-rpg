@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { graphNeighborhood, playerCharacterTest } from '@solo-rpg/module-sdk'
 import { storyEntries, transcriptCutoff, type ChatMessage, type GenerationMaterial } from '@solo-rpg/module-sdk/server'
-import { proseDocToMarkdown, type Character, type GraphEntity, type GraphSnapshot, type ProseDoc, type SceneMeta, type StoryEntry } from '@solo-rpg/shared'
+import { proseDocToMarkdown, remoteCharacterNote, sceneParticipants, type Character, type GraphEntity, type GraphSnapshot, type ProseDoc, type SceneMeta, type StoryEntry } from '@solo-rpg/shared'
 import { UpdateChangeSchema, type DroppedChange, type UpdateChange, type UpdateOutput } from '../shared/index.js'
 
 /** Rozpočet textu scény; delší text se ořízne zepředu (shrnutí scény jde vždy celé) */
@@ -88,8 +88,11 @@ export function sceneContentFromEntries(entries: StoryEntry[], characters?: read
 export interface SceneGraph {
   /** Linka scény a její nadřazené (od linky scény nahoru); prázdné = scéna nemá linku */
   storylines: GraphEntity[]
-  /** Postavy scény, které jsou v grafu; `player` = postava hráče (`playerCharacterTest`) */
-  cast: { entity: GraphEntity; player: boolean }[]
+  /**
+   * Účastníci scény, kteří jsou v grafu; `player` = postava hráče (`playerCharacterTest`), `left` = ve scéně mluvila,
+   * ale pak byla ze seznamu postav odebrána
+   */
+  cast: { entity: GraphEntity; player: boolean; left: boolean }[]
   /** Jména postav scény, které v grafu nejsou */
   castMissing: string[]
   location: GraphEntity | null
@@ -107,10 +110,13 @@ export function sceneGraph(graph: GraphSnapshot, scene: SceneMeta): SceneGraph {
   }
   const cast: SceneGraph['cast'] = []
   const castMissing: string[] = []
-  const isPlayer = playerCharacterTest(graph, scene.aiCharacters)
-  for (const name of scene.characters) {
+  const participants = sceneParticipants(scene)
+  const left = participants.filter(n => !scene.characters.includes(n))
+  // Odebraná postava ztratila i 🤖 – v kampani bez označené postavy hráče by jinak vyšla jako hráčova
+  const isPlayer = playerCharacterTest(graph, [...scene.aiCharacters, ...left])
+  for (const name of participants) {
     const entity = byKindName(graph, 'character', name)
-    if (entity) cast.push({ entity, player: isPlayer(entity) })
+    if (entity) cast.push({ entity, player: isPlayer(entity), left: left.includes(name) })
     else castMissing.push(name)
   }
   const location = scene.location ? (byKindName(graph, 'location', scene.location) ?? null) : null
@@ -228,8 +234,8 @@ export function buildUpdateMessages(material: GenerationMaterial, input: UpdateM
     return parts.length ? ` (${parts.join('; ')})` : ''
   }
   const cast = [
-    ...sg.cast.map(c => `- \`${c.entity.id}\` ${c.entity.name}${callNames(c.entity)}${c.player ? ' – postava hráče (k lince ji nepřipojuj)' : sg.storylines.length ? ' – patří k lince scény (vazba větou o její roli v lince)' : ''}`),
-    ...sg.castMissing.map(n => `- ${n} (v grafu není)`),
+    ...sg.cast.map(c => `- \`${c.entity.id}\` ${c.entity.name}${callNames(c.entity)}${c.player ? ' – postava hráče (k lince ji nepřipojuj)' : sg.storylines.length ? ' – patří k lince scény (vazba větou o její roli v lince)' : ''}${remoteCharacterNote(scene, c.entity.name)}${c.left ? ' – ze scény odešla před jejím koncem' : ''}`),
+    ...sg.castMissing.map(n => `- ${n} (v grafu není)${remoteCharacterNote(scene, n)}`),
   ]
   head.push(`Postavy scény:\n${cast.length ? cast.join('\n') : '- (žádné)'}`)
   sections.push(head.join('\n'))

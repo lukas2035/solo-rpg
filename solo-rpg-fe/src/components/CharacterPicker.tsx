@@ -22,6 +22,11 @@ interface CharacterPickerProps {
    */
   aiSelected?: string[]
   onAiChange?: (names: string[]) => void
+  /** Celá jména postav, které jsou ve scéně jen na dálku; s `onRemoteChange` má každá vybraná postava přepínač 📞 */
+  remoteSelected?: string[]
+  onRemoteChange?: (names: string[]) => void
+  /** Předvolba kampaně `remoteCharacters`: vypnutá = 📞 jen u postav, které ho už mají (aby šel zrušit) */
+  offerRemote?: boolean
   /** Kolik postav nabídnout: vybrané se zobrazí vždy všechny, zbytek do tohoto počtu doplní naposledy použité */
   suggestionLimit?: number
   /** Celá jména postav dějové linky scény (a nadřazených) – nabídnou se před ostatními */
@@ -32,9 +37,11 @@ interface CharacterPickerProps {
  * Stručný výběr postav: zobrazí všechny vybrané postavy a do `suggestionLimit` doplní tipy – postavy naposledy přidané
  * do scény. Ostatní postavy hry se vybírají v dialogu (hledání, řazení), nová postava vzniká tlačítkem vpravo.
  */
-export default function CharacterPicker({ game, label, allCharacters, selected, onChange, onCreateCharacter, aiSelected, onAiChange, suggestionLimit = 6, priorityNames = [] }: CharacterPickerProps) {
+export default function CharacterPicker({ game, label, allCharacters, selected, onChange, onCreateCharacter, aiSelected, onAiChange, remoteSelected = [], onRemoteChange, offerRemote = true, suggestionLimit = 6, priorityNames = [] }: CharacterPickerProps) {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [creating, setCreating] = useState(false)
+  // Přepínač 📞 nesmí zmizet pod rukou: postavě, která ho měla při otevření, zůstane i po zrušení
+  const [initialRemote] = useState(remoteSelected)
   // Jména už jednou zobrazená zůstávají na svém místě i po odškrtnutí (dlaždice neskáčou a nemizí pod rukou)
   const [seen, setSeen] = useState<string[]>([])
 
@@ -72,6 +79,8 @@ export default function CharacterPicker({ game, label, allCharacters, selected, 
     onAiChange(aiSelected.includes(name) ? aiSelected.filter(n => n !== name) : [...aiSelected, name])
   }
 
+  const toggleRemote = (name: string) => onRemoteChange?.(remoteSelected.includes(name) ? remoteSelected.filter(n => n !== name) : [...remoteSelected, name])
+
   const handleCreate = async (values: CharacterFormValues) => {
     if (!onCreateCharacter) return
     const created = await onCreateCharacter(values)
@@ -108,6 +117,7 @@ export default function CharacterPicker({ game, label, allCharacters, selected, 
             {shown.map(c => {
               const checked = selected.includes(c.name)
               const ai = checked && (aiSelected?.includes(c.name) ?? false)
+              const remote = checked && remoteSelected.includes(c.name)
               return (
                 <label
                   key={c.name}
@@ -125,6 +135,17 @@ export default function CharacterPicker({ game, label, allCharacters, selected, 
                     {c.name !== c.nickname && <span className="text-xs opacity-60 truncate">{c.name}</span>}
                   </span>
                   {priorityNames.includes(c.name) && <span className="text-xs flex-shrink-0" title="Patří k dějové lince scény">📖</span>}
+                  {checked && onRemoteChange && (offerRemote || remote || initialRemote.includes(c.name)) && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); toggleRemote(c.name) }}
+                      title={remote ? `${c.nickname} je ve scéně jen na dálku (telefon, zpráva…) – kliknutím bude na místě` : `${c.nickname} je na místě scény – kliknutím bude jen na dálku (telefon, zpráva…)`}
+                      aria-pressed={remote}
+                      className={`flex-shrink-0 px-1 rounded text-sm transition-opacity ${remote ? 'opacity-100 bg-[var(--accent)]/30' : 'opacity-30 grayscale hover:opacity-70'}`}
+                    >
+                      📞
+                    </button>
+                  )}
                   {checked && onAiChange && (
                     <button
                       type="button"

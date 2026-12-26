@@ -276,6 +276,11 @@ export const CampaignPreferencesSchema = z.object({
   trackSceneEnd: z.boolean().default(true),
   /** Výchozí hodnota příznaku 🔞 (`SceneMeta.adult`) pro nové scény */
   newSceneAdult: z.boolean().default(false),
+  /**
+   * Nabízet u postav scény přepínač 📞 „jen na dálku“ (`SceneMeta.remoteCharacters`). Vypnuto = ovládání se schová, už
+   * označené postavy označení neztratí a dál ho ukazují
+   */
+  remoteCharacters: z.boolean().default(true),
   /** Druh ruční korekce celé scény (🩹) – určuje prompt korektora */
   correctionMode: CorrectionModeSchema.default('language'),
   /**
@@ -603,6 +608,13 @@ export const SceneMetaSchema = z.object({
   storylineId: z.string().nullable(),
   /** Celá jména postav scény hraných AI (frontmatter `aiCharacters` jako wikilinky) – AI píše jejich repliky; repliky ostatních píše hráč. Postavu hráče určuje `Character.player`, ne tento seznam. Nově přidanou postavu, která není postavou hráče, server zařadí sem sám (lze vypnout). */
   aiCharacters: z.array(z.string()),
+  /**
+   * Celá jména postav, které jsou ve scéně jen na dálku (telefon, zpráva…) – na místě scény fyzicky nejsou (frontmatter
+   * `remoteCharacters`; nedědí se). Zůstává i postavě odebrané z `characters`, proto nemusí být jejich podmnožinou.
+   */
+  remoteCharacters: z.array(z.string()),
+  /** Celá jména postav, které mají ve scéně repliku (dopočítává server ze záznamů) – číst přes `sceneParticipants` */
+  speakers: z.array(z.string()),
   /** Volitelný doplňující/shrnující popis situace jen pro AI (frontmatter `aiPrompt`) – generátory modulů ho vkládají za popis scény */
   aiPrompt: z.string(),
   /** Ztmavený obrázek na pozadí při přehrávání scény (frontmatter `darkBackground`; dědí se do nové scény). Výchozí false = původní jas */
@@ -643,6 +655,20 @@ export const SceneMetaSchema = z.object({
 export type SceneMeta = z.infer<typeof SceneMetaSchema>
 
 /**
+ * Všichni, kdo se scény účastnili: postavy v seznamu scény a u hrané scény i ty, které v ní mluvily a pak byly odebrány.
+ * Pro zpětné pohledy (shrnutí, graf, export, scény postavy); kdo ve scéně je teď, říká `characters`. Próza repliky
+ * nemá – platí jen seznam.
+ */
+export function sceneParticipants(scene: Pick<SceneMeta, 'mode' | 'characters' | 'speakers'>): string[] {
+  return scene.mode === 'play' ? [...new Set([...scene.characters, ...scene.speakers])] : scene.characters
+}
+
+/** Poznámka k postavě v podkladech pro AI: je ve scéně jen na dálku; jinak prázdný řetězec */
+export function remoteCharacterNote(scene: Pick<SceneMeta, 'remoteCharacters'>, name: string): string {
+  return scene.remoteCharacters.includes(name) ? ' – jen na dálku (telefon, zpráva…), na místě scény fyzicky není' : ''
+}
+
+/**
  * Vstup pro vytvoření/úpravu scény; `characters` undefined při vytvoření = převzít z poslední scény.
  * `order` = požadovaná pozice (1 = první); při vytvoření undefined = na konec, při úpravě undefined = beze změny.
  * Ostatní scény se podle toho přečíslují (frontmatter `order` i prefix názvu souboru).
@@ -657,6 +683,8 @@ export const SceneInputSchema = z.object({
   /** Id dějové linky; při vytvoření undefined = aktuální linka kampaně (není‑li uzavřená), null = žádná */
   storylineId: z.string().min(1).nullable().optional(),
   aiCharacters: z.array(z.string().trim().min(1)).optional(),
+  /** Postavy jen na dálku; při vytvoření undefined = žádná (nedědí se) */
+  remoteCharacters: z.array(z.string().trim().min(1)).optional(),
   aiPrompt: z.string().max(5000).optional(),
   darkBackground: z.boolean().optional(),
   /** Scéna obsahuje obsah pro dospělé; při vytvoření undefined = false (nedědí se) */

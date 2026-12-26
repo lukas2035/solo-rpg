@@ -132,6 +132,7 @@ const material = (mode: 'play' | 'prose', withContext: boolean): GenerationMater
       description: 'Postavy hledají ztracený hrob.',
       characters: ['Klára Nová', 'Bran Stín', 'Hrobník Josef'],
       aiCharacters: ['Hrobník Josef'],
+      remoteCharacters: [],
     },
     context: { sections: [], sources: [], builderId: withContext ? 'ctx' : null },
     memory: [],

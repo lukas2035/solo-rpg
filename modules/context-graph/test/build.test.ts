@@ -32,6 +32,8 @@ const scene = (id: string, order: number, extra: Partial<SceneMeta> = {}): Scene
     location: null,
     storylineId: null,
     aiCharacters: [],
+    remoteCharacters: [],
+    speakers: [],
     aiPrompt: '',
     summary: '',
     summaryStale: false,
@@ -80,11 +82,11 @@ const SCENES = [
 ]
 
 const detail = { scenes: SCENES } as unknown as GameDetail
-const run = (current: SceneMeta, opts: { settings?: Partial<ContextGraphSettings>; budget?: number; graph?: GraphSnapshot } = {}) =>
+const run = (current: SceneMeta, opts: { settings?: Partial<ContextGraphSettings>; budget?: number; graph?: GraphSnapshot; scenes?: SceneMeta[] } = {}) =>
   buildGraphContext({
     graph: opts.graph ?? GRAPH,
     secrets: SECRETS,
-    detail,
+    detail: opts.scenes ? ({ scenes: opts.scenes } as unknown as GameDetail) : detail,
     scene: current,
     settings: { ...DEFAULT_SETTINGS, ...opts.settings },
     budgetTokens: opts.budget ?? 4000,
@@ -110,6 +112,15 @@ describe('buildGraphContext', () => {
     expect(ctx.sources).toContainEqual({ kind: 'scene-summary', entityId: 's2', label: 'scéna: Příjezd' })
     expect(ctx.warnings).toEqual(['1 scéna linky nemá shrnutí: Hala.'])
     expect(ctx).toMatchSnapshot()
+  })
+
+  it('výskyt na místě: počítá se i odebraná postava, která mluvila; kdo byl jen na dálku, ne', () => {
+    const [s1, s2, s3, s4] = SCENES
+    const left = { ...s2, characters: ['Marek Sýkora'], speakers: ['Julie'] }
+    expect(md(run(s4, { scenes: [s1, left, s3, s4] }))).toContain('- Julie – 2 scény na tomto místě')
+    expect(md(run(s4, { scenes: [s1, { ...left, remoteCharacters: ['Julie'] }, s3, s4] }))).toContain('- Julie – 1 scéna na tomto místě')
+    const calling = { ...s4, remoteCharacters: ['Adéla Novotná'] }
+    expect(md(run(calling, { scenes: [s1, s2, s3, calling] }))).toContain('- **Adéla Novotná** (postava – jen na dálku')
   })
 
   it('scéna bez linky: jen postavy a místo, varování', () => {

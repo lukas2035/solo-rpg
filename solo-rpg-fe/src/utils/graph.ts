@@ -1,3 +1,4 @@
+import { sceneParticipants } from '@solo-rpg/shared'
 import type { GraphChange, GraphEntity, GraphEntityKind, GraphLink, GraphSnapshot, SceneMeta } from '@solo-rpg/shared'
 
 /** Popisky druhů entit grafu v UI */
@@ -107,7 +108,7 @@ export function storylineCharacterNames(graph: GraphSnapshot, storylineId: strin
   return names
 }
 
-/** Scény entity: u linky její scény, u místa scény na něm, u postavy scény s ní */
+/** Scény entity: u linky její scény, u místa scény na něm, u postavy scény, kterých se účastnila (`sceneParticipants`) */
 export function scenesOf(entity: GraphEntity, scenes: SceneMeta[]): SceneMeta[] {
   switch (entity.kind) {
     case 'storyline':
@@ -115,7 +116,7 @@ export function scenesOf(entity: GraphEntity, scenes: SceneMeta[]): SceneMeta[] 
     case 'location':
       return scenes.filter(s => s.location === entity.name)
     case 'character':
-      return scenes.filter(s => s.characters.includes(entity.name))
+      return scenes.filter(s => sceneParticipants(s).includes(entity.name))
     default:
       return []
   }

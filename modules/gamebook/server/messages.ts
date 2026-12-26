@@ -5,7 +5,7 @@
  */
 import { playerCharacterTest } from '@solo-rpg/module-sdk'
 import { estimateTokens, transcriptCutoff, type ChatMessage, type GenerationMaterial } from '@solo-rpg/module-sdk/server'
-import { proseDocToMarkdown, type Character, type GraphSnapshot, type ProseDoc } from '@solo-rpg/shared'
+import { proseDocToMarkdown, remoteCharacterNote, type Character, type GraphSnapshot, type ProseDoc, type SceneMeta } from '@solo-rpg/shared'
 import { DIFFICULTY_LABEL, type Choice, type ChoiceCount, type Decision, type GamebookSettings, type Length, type Risk } from '../shared/index.js'
 
 /** Strop odpovědi; rezerva počítá s variantami a s modely, které před odpovědí uvažují */
@@ -54,10 +54,11 @@ export function sceneText(doc: ProseDoc | null, budgetTokens: number): SceneText
   return { text: `…${last.slice(-chars)}`, omitted: true }
 }
 
-function characterBlock(character: Character): string {
+function characterBlock(character: Character, scene: SceneMeta): string {
   const label = character.nickname === character.name ? character.name : `${character.nickname} (${character.name})`
+  const remote = remoteCharacterNote(scene, character.name)
   const notes = character.notes.trim()
-  return notes ? `- **${label}**\n${notes.split('\n').map(l => `  ${l}`).join('\n')}` : `- **${label}**`
+  return notes ? `- **${label}**${remote}\n${notes.split('\n').map(l => `  ${l}`).join('\n')}` : `- **${label}**${remote}`
 }
 
 function sceneSections(material: GenerationMaterial, graph: GraphSnapshot): string[] {
@@ -78,8 +79,8 @@ function sceneSections(material: GenerationMaterial, graph: GraphSnapshot): stri
     return entity ? isPlayer(entity) : c.player
   })
   const others = characters.filter(c => !players.includes(c))
-  if (players.length) sections.push(`## Postava hráče (o jejích činech rozhoduje hráč)\n${players.map(characterBlock).join('\n')}`)
-  if (others.length) sections.push(`## Další postavy ve scéně\n${others.map(characterBlock).join('\n')}`)
+  if (players.length) sections.push(`## Postava hráče (o jejích činech rozhoduje hráč)\n${players.map(c => characterBlock(c, scene)).join('\n')}`)
+  if (others.length) sections.push(`## Další postavy ve scéně\n${others.map(c => characterBlock(c, scene)).join('\n')}`)
   return sections
 }
 

@@ -22,6 +22,7 @@ const material = (withContext: boolean, withMemory: boolean): GenerationMaterial
       description: 'Postavy hledají ztracený hrob.',
       characters: ['Klára Nová', 'Hrobník Josef'],
       aiCharacters: ['Hrobník Josef'],
+      remoteCharacters: [],
     },
     context: { sections: [], sources: [], builderId: withContext ? 'ctx' : null },
     memory: [],
@@ -72,6 +73,14 @@ describe('sestavení zpráv', () => {
     expect(user).toContain('Je tu někdo?')
     expect(user).not.toContain('Mluv temně a úsporně.')
     expect(user).not.toContain('## Pokyn hráče')
+  })
+
+  it('postava jen na dálku má u jména poznámku', () => {
+    const m = material(false, false)
+    m.scene.remoteCharacters = ['Hrobník Josef']
+    const user = buildTurnMessages(m, input())[1].content
+    expect(user).toContain('- **Hrobník (Hrobník Josef)** – jen na dálku (telefon, zpráva…), na místě scény fyzicky není\n  Shrbený stařec.')
+    expect(user).toContain('- **Klára (Klára Nová)**\n')
   })
 
   it('bez kontextu a paměti tyto sekce vynechá', () => {

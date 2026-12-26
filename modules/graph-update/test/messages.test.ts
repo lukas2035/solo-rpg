@@ -29,6 +29,8 @@ const scene = (id: string, order: number, extra: Partial<SceneMeta> = {}): Scene
     location: null,
     storylineId: null,
     aiCharacters: [],
+    remoteCharacters: [],
+    speakers: [],
     aiPrompt: '',
     summary: '',
     summaryStale: false,
@@ -98,6 +100,16 @@ describe('buildUpdateMessages', () => {
     expect(user).toContain('`chr_marek` Marek Sýkora – postava hráče (k lince ji nepřipojuj)')
     expect(user).toContain('`chr_martin` Martin (další jména: zadavatel) – patří k lince scény (vazba větou o její roli v lince)')
     expect(user).toContain('Vystupuje ve scéně „Scéna 11“. _(obecná věta – nahraď konkrétní)_')
+  })
+
+  it('postava, která mluvila a odešla, zůstává mezi postavami scény; na dálku má poznámku', () => {
+    const current = scene('s12', 12, { storylineId: 'stl_sklad', characters: ['Marek Sýkora', 'Martin'], aiCharacters: ['Martin'], speakers: ['Adéla Novotná', 'Marek Sýkora'], remoteCharacters: ['Adéla Novotná'] })
+    // Bez označené postavy hráče: odebraná postava (ztratila 🤖) se za hráčovu nepovažuje
+    const user = buildUpdateMessages(material(current, [current]), input)[1].content
+    expect(user).toContain('- `chr_adela` Adéla Novotná – patří k lince scény (vazba větou o její roli v lince) – jen na dálku (telefon, zpráva…), na místě scény fyzicky není – ze scény odešla před jejím koncem')
+    expect(user).toContain('- `chr_marek` Marek Sýkora – postava hráče (k lince ji nepřipojuj)')
+    const prose = scene('s12', 12, { ...current, mode: 'prose' })
+    expect(buildUpdateMessages(material(prose, [prose]), input)[1].content.split('Postavy scény:')[1].split('## ')[0]).not.toContain('Adéla')
   })
 
   it('starší scéna: značka „stav novější – neměnit“ a upozornění', () => {

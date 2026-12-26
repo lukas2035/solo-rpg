@@ -8,7 +8,7 @@ Architektura: `docs/ARCHITECTURE_ENTITY_GRAPH.md` §6, zadání `docs/TASK_GRAPH
 
 Zapíná se per kampaň (okno Moduly).
 
-**Postavy scény a linka:** každá postava ze seznamu postav scény se připojí k lince scény – větou od AI, a když ji AI
+**Postavy scény a linka:** každá postava scény (ze seznamu, u hrané scény i ta, která v ní mluvila a pak byla odebrána) se připojí k lince scény – větou od AI, a když ji AI
 nenapíše, obecnou větou „Vystupuje ve scéně ‚…‘“ (AI ji při dalším běhu v lince vidí označenou a má ji nahradit
 konkrétní větou o roli postavy). Výjimkou je postava hráče (🎮 v dialogu postavy), ta by byla
 u všech linek. V kampani bez postavy 🎮 platí za postavu hráče každá postava scény bez 🤖.
@@ -64,7 +64,7 @@ proto zpracuj před uzavřením.
 `server/prompts/update.md` (aktualizace) a `server/prompts/close.md` (uzavření linky). Zpráva aktualizace: zadání
 kampaně a scény → linka scény se stavem a tajemstvím → nadřazené linky → okolí linky v grafu (entity a vazby, včetně
 sousedů nadřazených linek) → rejstřík ostatních entit (jména a další jména) → skrytá paměť scény → postavy scény
-(id, celé jméno, přezdívka, další jména) → shrnutí a text scény. V textu hrané scény je mluvčí repliky uveden celým
+(id, celé jméno, přezdívka, další jména, jen na dálku 📞, odešla před koncem) → shrnutí a text scény. V textu hrané scény je mluvčí repliky uveden celým
 jménem a id postavy, ne přezdívkou – dvě postavy se stejnou přezdívkou se tak nespletou. Zmínky v textu (oslovení,
 vyprávění) určuje AI z kontextu: přednost má postava ze seznamu postav scény. Odpověď je JSON se seznamem operací (`createEntity`, `updateState`, `updateSecret`, `addAlias`, `link`,
 `updateStoryline`, `setLocation`); neplatné položky se zahodí s důvodem, zbytek se provede.

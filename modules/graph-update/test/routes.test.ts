@@ -225,6 +225,16 @@ describe('běh aktualizace', () => {
     expect(byName(g, 'Marek Sýkora')?.player).toBe(true)
   })
 
+  it('postava, která ve scéně mluvila a pak byla odebrána, se k lince připojí také', async () => {
+    await storage.updateCharacter(G, marek, { firstName: 'Marek', lastName: 'Sýkora', nickname: 'Marek', player: true })
+    const own = await storage.createScene(G, { title: 'Odchod', characters: ['Marek Sýkora', 'Adéla Novotná'], storylineId: stl })
+    await storage.saveSceneEntries(G, own.id, [{ id: `${own.id}-1`, characterName: 'Adéla Novotná', text: 'Už musím jít.', timestamp: 1 }])
+    await storage.updateScene(G, own.id, { title: 'Odchod', characters: ['Marek Sýkora'] })
+    respond([])
+    await update(own)
+    expect(linkBetween(await graph(), stl, adela)).toMatchObject({ note: 'Vystupuje ve scéně „Odchod“.', by: 'ai' })
+  })
+
   it('scéna bez linky: entity a vazby mezi nimi vzniknou, k lince nic; po přiřazení linky ji druhý běh připojí', async () => {
     const free = await playScene('Mimo linku', null)
     respond([

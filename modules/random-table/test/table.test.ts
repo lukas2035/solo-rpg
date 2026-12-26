@@ -71,6 +71,7 @@ const material = (withContext: boolean, withMemory: boolean, mode: 'play' | 'pro
       description: 'Postavy hledají ztracený hrob.',
       characters: ['Klára Nová', 'Hrobník Josef'],
       aiCharacters: ['Hrobník Josef'],
+      remoteCharacters: [],
     },
     context: { sections: [], sources: [], builderId: withContext ? 'ctx' : null },
     memory: [],

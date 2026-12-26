@@ -282,6 +282,14 @@ Aby se formátování neopisovalo:
   sousední scény); dialog scény posílá seznam výslovně a 🤖 u nově vybrané postavy zaškrtne sám.
   Postava hráče 🤖 ze sousední scény nepřebírá (ani v dialogu nové scény) a označením za postavu hráče ho ztratí
   v aktuální scéně (14. 12. 2026). Ručně ji AI hrát může – v dialogu scény jde 🤖 zapnout.
+- **Účastníci scény a 📞 na dálku** (rozhodl Lukáš 26. 12. 2026). `SceneMeta.characters` = kdo ve scéně je teď; podle
+  něj se řídí generátory při hraní. Zpětné pohledy (shrnutí, aktualizace grafu, export, scény u postavy) berou
+  `sceneParticipants(scene)`: u hrané scény navíc postavy, které v ní mají repliku (`speakers`, dopočítává server),
+  i když byly ze seznamu odebrány; próza repliky nemá, platí v ní jen seznam. `remoteCharacters` = postava je ve scéně
+  jen na dálku (telefon, zpráva…): generátory k ní připisují poznámku z `remoteCharacterNote`, do výskytu na místě se
+  nepočítá. Příznak se do nové scény nedědí a odebrané postavě zůstává. Přepínač 📞
+  jde schovat předvolbou kampaně `remoteCharacters` (výchozí zapnuto); už označené postavy tím označení neztratí. Nový generátor, který vypisuje postavy
+  scény, má poznámku přidat také.
   Zda pravidla do promptu poslat, je přepínač generátoru (nastavení modulu), ne věc builderu: pravidla musí jít
   poslat i bez builderu a builder je vyměnitelný.
 - `proseDocToMarkdown` je v `@solo-rpg/shared` – próza se do promptu převádí jím.

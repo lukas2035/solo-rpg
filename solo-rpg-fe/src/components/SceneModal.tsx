@@ -3,7 +3,7 @@ import type { GraphEntity, Note, SceneMeta, SceneMode, StoryLocation } from '@so
 import type { ModuleForm } from '@solo-rpg/module-sdk/client'
 import ModuleSlot from '../moduleHost/ModuleSlot'
 import { MODULE_MANIFESTS } from '../moduleHost/registry'
-import { DEFAULT_PROSE_BACKGROUND, isDefaultSceneTitle, isPhotoStory } from '@solo-rpg/shared'
+import { DEFAULT_PROSE_BACKGROUND, isDefaultSceneTitle, isPhotoStory, sceneParticipants } from '@solo-rpg/shared'
 import ProseBackgroundModal, { type ProseBackgroundDraft } from './ProseBackgroundModal'
 import CharacterPicker from './CharacterPicker'
 import type { CharacterOption } from '../utils/characterOptions'
@@ -24,6 +24,8 @@ export interface SceneFormValues {
   characters: string[]
   /** Celá jména postav scény hraných AI (podmnožina `characters`) */
   aiCharacters: string[]
+  /** Celá jména postav, které jsou ve scéně jen na dálku (i těch, které v ní mluvily a už nejsou v `characters`) */
+  remoteCharacters: string[]
   /** Název místa, kde se scéna odehrává */
   location: string | null
   /** Dějová linka, do které scéna patří */
@@ -93,6 +95,8 @@ interface SceneModalProps {
   allNotes?: Note[]
   /** Předvybrané připnuté listy pro novou scénu (typicky listy poslední scény) */
   defaultNotes?: string[]
+  /** Předvolba kampaně `remoteCharacters`: vypnutá = 📞 jen u postav, které ho už mají (aby šel zrušit) */
+  offerRemote?: boolean
   /** Hra nemá žádnou scénu – dialog nelze zavřít bez vytvoření */
   required?: boolean
   /** Uloží scénu; při chybě (např. duplicitní název) vyhodí výjimku s hláškou pro uživatele */
@@ -114,7 +118,7 @@ interface SceneModalProps {
  * Dialog pro vytvoření a úpravu scény (název, pozice, obrázek = pozadí scény, markdown popis, shrnutí děje, přítomné
  * postavy). Ctrl+Enter ukládá odkudkoli, Enter v jednořádkových polích; zavření s neuloženými změnami se potvrzuje.
  */
-export default function SceneModal({ game, onLibraryChanged, scene, scenes, image, defaultMode = 'play', defaultPhotoStory = false, defaultAdult = false, defaultTitle = '', defaultCharacters = [], defaultAiCharacters = [], defaultLocation = null, allCharacters, allLocations = [], onCreateLocation, storylines = [], onCreateStoryline, defaultStorylineId = null, storylineCharacters, allNotes = [], defaultNotes = [], required = false, onSubmit, onCreateCharacter, onSummarize, onDelete, onClose, moduleForm }: SceneModalProps) {
+export default function SceneModal({ game, onLibraryChanged, scene, scenes, image, defaultMode = 'play', defaultPhotoStory = false, defaultAdult = false, defaultTitle = '', defaultCharacters = [], defaultAiCharacters = [], defaultLocation = null, allCharacters, allLocations = [], onCreateLocation, storylines = [], onCreateStoryline, defaultStorylineId = null, storylineCharacters, allNotes = [], defaultNotes = [], offerRemote = true, required = false, onSubmit, onCreateCharacter, onSummarize, onDelete, onClose, moduleForm }: SceneModalProps) {
   const isEdit = scene !== null
   const sorted = [...scenes].sort((a, b) => a.order - b.order)
   // Pozice podle indexu v seřazeném seznamu (soubory ve vaultu mohou mít mezery v číslování)
@@ -135,6 +139,13 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
   const [summarizing, setSummarizing] = useState(false)
   const [selected, setSelected] = useState<string[]>(scene?.characters ?? defaultCharacters)
   const [aiSelected, setAiSelected] = useState<string[]>(scene?.aiCharacters ?? defaultAiCharacters)
+  // „Na dálku“ platí pro konkrétní scénu – do nové se nedědí
+  const [remoteSelected, setRemoteSelected] = useState<string[]>(scene?.remoteCharacters ?? [])
+  /** Postavy, které ve scéně mluvily, ale v seznamu už nejsou – dál se počítají mezi její účastníky */
+  const departed = scene && sceneType === 'play' ? sceneParticipants({ ...scene, mode: 'play', characters: selected }).filter(n => !selected.includes(n)) : []
+  /** Řádek „také mluvili“ slouží hlavně k přepnutí 📞 – s vypnutou předvolbou jen postavy, které ho už mají */
+  const departedShown = offerRemote ? departed : departed.filter(n => remoteSelected.includes(n) || scene?.remoteCharacters.includes(n))
+  const toggleRemote = (name: string) => setRemoteSelected(prev => (prev.includes(name) ? prev.filter(n => n !== name) : [...prev, name]))
   const [location, setLocation] = useState<string | null>(scene ? scene.location : defaultLocation)
   /** Název nového místa (null = vybírá se z existujících) */
   const [newLocation, setNewLocation] = useState<string | null>(null)
@@ -160,7 +171,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
   const summarizeRef = useRef<HTMLButtonElement | null>(null)
 
   const dirty = useChangedSinceOpen([
-    title, sceneType, adult, offStory, order, description, aiPrompt, summary, [...selected].sort(), [...aiSelected].sort(),
+    title, sceneType, adult, offStory, order, description, aiPrompt, summary, [...selected].sort(), [...aiSelected].sort(), [...remoteSelected].sort(),
     location, newLocation?.trim() || null, storylineId, newStoryline?.trim() || null, [...notes].sort(), imageChanged,
   ])
   const guard = useUnsavedGuard({ dirty: dirty || summarizing, blocked: required || saving, onClose, onSave: () => void handleSubmit() })
@@ -247,6 +258,7 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
         image: imageChanged ? editImage : undefined,
         characters: selected.filter(n => allCharacters.some(c => c.name === n)),
         aiCharacters: aiSelected.filter(n => selected.includes(n) && allCharacters.some(c => c.name === n)),
+        remoteCharacters: remoteSelected.filter(n => allCharacters.some(c => c.name === n)),
         location: createdLocation ?? (location && allLocations.some(l => l.title === location) ? location : null),
         storylineId: createdStoryline ?? (storylineId && storylines.some(s => s.id === storylineId) ? storylineId : null),
         order,
@@ -497,15 +509,39 @@ export default function SceneModal({ game, onLibraryChanged, scene, scenes, imag
 
         <CharacterPicker
           game={game}
-          label={<>Postavy ve scéně <span className="opacity-60">– 🤖 u vybrané postavy = hraje ji AI</span></>}
+          label={<>Postavy ve scéně <span className="opacity-60">– 🤖 u vybrané postavy = hraje ji AI{offerRemote || remoteSelected.length > 0 ? ', 📞 = je tu jen na dálku' : ''}</span></>}
           allCharacters={allCharacters}
           selected={selected}
           onChange={setSelected}
           aiSelected={aiSelected}
           onAiChange={setAiSelected}
+          remoteSelected={remoteSelected}
+          onRemoteChange={setRemoteSelected}
+          offerRemote={offerRemote}
           onCreateCharacter={onCreateCharacter}
           priorityNames={storylineCharacters?.(storylineId) ?? []}
         />
+        {departedShown.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text)]">
+            <span className="opacity-60" title="Mají ve scéně repliky, proto se dál počítají do shrnutí, grafu i exportu">Ve scéně také mluvili:</span>
+            {departedShown.map(name => {
+              const remote = remoteSelected.includes(name)
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  onClick={() => toggleRemote(name)}
+                  aria-pressed={remote}
+                  title={remote ? `${name}: jen na dálku (telefon, zpráva…) – kliknutím přepneš na „byl(a) na místě“` : `${name}: na místě scény – kliknutím přepneš na „jen na dálku“ (telefon, zpráva…)`}
+                  className="flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--accent)]/30 hover:border-[var(--accent)] transition-colors"
+                >
+                  {name}
+                  <span className={remote ? 'rounded px-1 bg-[var(--accent)]/30' : 'px-1 opacity-30 grayscale'}>📞</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
 
         {allNotes.length > 0 && (
           <fieldset className="flex flex-col gap-2 text-left text-sm text-[var(--text)]">

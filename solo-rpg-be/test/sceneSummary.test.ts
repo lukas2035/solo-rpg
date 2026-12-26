@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { isDefaultSceneTitle, proseLeadingHeading } from '@solo-rpg/shared'
-import { parseSummaryReply, uniqueSceneTitle } from '../src/ai/sceneSummary.js'
+import { isDefaultSceneTitle, proseLeadingHeading, sceneParticipants, type Character } from '@solo-rpg/shared'
+import { parseSummaryReply, summaryCharacters, summaryCharactersMarkdown, uniqueSceneTitle } from '../src/ai/sceneSummary.js'
 
 describe('parseSummaryReply', () => {
   it('oddělí shrnutí a JSON blok s názvem scény (i bez značky json)', () => {
@@ -19,6 +19,23 @@ describe('parseSummaryReply', () => {
     expect(parseSummaryReply(reply('  „Přepadení u brodu“ '))).toEqual({ summary: 'Shrnutí.', title: 'Přepadení u brodu' })
     expect(parseSummaryReply(reply('Scéna 4')).title).toBeNull()
     expect(parseSummaryReply(reply('x'.repeat(150))).title).toHaveLength(100)
+  })
+})
+
+describe('účastníci scény', () => {
+  const character = (name: string, nickname: string) => ({ name, nickname }) as unknown as Character
+  const characters = [character('Marek Sýkora', 'Marek'), character('Julie Konečná', 'Julie'), character('Adéla Novotná', 'Adéla'), character('Karel', 'Karel')]
+  const scene = { characters: ['Marek Sýkora', 'Adéla Novotná'], speakers: ['Julie Konečná', 'Marek Sýkora'], remoteCharacters: ['Julie Konečná'] }
+
+  it('hraná scéna: seznam a k tomu ti, kdo mluvili a pak byli odebráni; próza jen seznam', () => {
+    expect(sceneParticipants({ ...scene, mode: 'play' })).toEqual(['Marek Sýkora', 'Adéla Novotná', 'Julie Konečná'])
+    expect(sceneParticipants({ ...scene, mode: 'prose' })).toEqual(['Marek Sýkora', 'Adéla Novotná'])
+  })
+
+  it('do shrnutí jde i odebraná postava, s poznámkou, že byla jen na dálku', () => {
+    expect(summaryCharactersMarkdown(summaryCharacters(characters, { ...scene, mode: 'play' }), scene)).toBe(
+      '## Postavy ve scéně\n- Marek (Marek Sýkora)\n- Julie (Julie Konečná) – jen na dálku (telefon, zpráva…), na místě scény fyzicky není\n- Adéla (Adéla Novotná)',
+    )
   })
 })
 

@@ -21,6 +21,7 @@ scéna začne a do kterého pak vstoupí jeho postavy.
 - Za postavy hráče **nemluv, nerozhoduj a nepopisuj jejich myšlenky ani činy** – jen to, co vidí a co se děje kolem nich.
 - Postavy, které nejsou hráčovy, smějí být přítomné a viditelně něco dělat, ale scénu nerozehrávej – žádný
   dlouhý dialog ani rozuzlení.
+- Postava označená „jen na dálku“ na místě scény **není** (je na telefonu, píše zprávy…) – mezi přítomné ji nezařazuj.
 - Skonči ve chvíli, kdy je scéna připravená a hráč může jednat – otevřeně, ideálně drobným podnětem, na který lze reagovat.
 - Nepiš nadpisy, odrážky, poznámky pro hráče, varianty ani komentáře mimo příběh.
 - Piš česky, pokud zadání kampaně neurčuje jinak.

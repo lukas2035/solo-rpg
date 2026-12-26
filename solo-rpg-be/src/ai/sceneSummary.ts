@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises'
-import { SCENE_TITLE_MAX, aiUsageForScene, campaignNarratorName, cleanSceneTitle, isDefaultSceneTitle, proseLeadingHeading, type AiUsage, type SceneMeta, type SceneSummaryResponse } from '@solo-rpg/shared'
+import { SCENE_TITLE_MAX, aiUsageForScene, campaignNarratorName, cleanSceneTitle, isDefaultSceneTitle, proseLeadingHeading, remoteCharacterNote, sceneParticipants, type AiUsage, type Character, type SceneMeta, type SceneSummaryResponse } from '@solo-rpg/shared'
 import { z } from 'zod'
 import type { FastifyBaseLogger as Logger } from 'fastify'
 import type { Config } from '../config.js'
@@ -44,7 +44,7 @@ export async function summarizeScene(storage: StorageProvider, config: Config, g
     throw new AiError(500, `Soubor s promptem pro shrnutí scény nenalezen: ${config.ai.summaryPromptPath}`)
   }
 
-  const characters =  detail.setup.characters.filter(c => scene.characters.includes(c.name))
+  const characters = summaryCharacters(detail.setup.characters, scene)
 
   const sections: string[] = []
   const sceneLines = [`## Scéna: ${scene.title}`]
@@ -52,7 +52,7 @@ export async function summarizeScene(storage: StorageProvider, config: Config, g
   if (scene.description.trim()) sceneLines.push(scene.description.trim())
   sections.push(sceneLines.join('\n'))
   if (characters.length) {
-    sections.push(`## Postavy ve scéně\n${characters.map(c => (c.nickname === c.name ? `- ${c.name}` : `- ${c.nickname} (${c.name})`)).join('\n')}`)
+    sections.push(summaryCharactersMarkdown(characters, scene))
   }
   if (scene.summary.trim()) sections.push(`## Dosavadní shrnutí (nahraď novým, aktualizovaným)\n${scene.summary.trim()}`)
   sections.push(isProse ? `## Text scény (próza)\n${proseText}` : `## Přepis scény\n${formatTranscript(entries, characters, campaignNarratorName(detail.setup.narratorName))}`)
@@ -85,6 +85,17 @@ export async function summarizeScene(storage: StorageProvider, config: Config, g
   const proposed = headingTitle ?? (askTitle ? aiTitle : null)
   const title = proposed ? uniqueSceneTitle(proposed, detail.scenes.filter(s => s.id !== scene.id).map(s => s.title)) : null
   return { summary, title, raw }
+}
+
+/** Postavy pro shrnutí: i ty, které ve scéně mluvily a pak byly ze seznamu odebrány */
+export function summaryCharacters(characters: readonly Character[], scene: Pick<SceneMeta, 'mode' | 'characters' | 'speakers'>): Character[] {
+  const participants = sceneParticipants(scene)
+  return characters.filter(c => participants.includes(c.name))
+}
+
+export function summaryCharactersMarkdown(characters: readonly Character[], scene: Pick<SceneMeta, 'remoteCharacters'>): string {
+  const lines = characters.map(c => `- ${c.nickname === c.name ? c.name : `${c.nickname} (${c.name})`}${remoteCharacterNote(scene, c.name)}`)
+  return ['## Postavy ve scéně', ...lines].join('\n')
 }
 
 /** Název, který nekoliduje s ostatními scénami (bez ohledu na velikost písmen): při shodě přidá „ (2)“, „ (3)“… */

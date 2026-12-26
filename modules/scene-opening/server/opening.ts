@@ -1,6 +1,6 @@
 /** Sestavení zpráv a převod odpovědí AI – čisté funkce (bez úložiště), aby šly testovat snapshotem */
 import { formatTranscript, storyEntries, transcriptCutoff, type ChatMessage, type GenerationMaterial } from '@solo-rpg/module-sdk/server'
-import { proseDocToMarkdown, type Character, type ProseDoc, type StoryEntry } from '@solo-rpg/shared'
+import { proseDocToMarkdown, remoteCharacterNote, type Character, type ProseDoc, type SceneMeta, type StoryEntry } from '@solo-rpg/shared'
 import { secretHintList, type OpeningLength, type OpeningOutput, type SecretMode } from '../shared/index.js'
 
 export interface OpeningPrompts {
@@ -41,10 +41,11 @@ const SECRET_SEPARATOR = /^[ \t]*[=*#_\- \t]*TAJN[ÉE][ \t]+POZAD[ÍI][=*#_:\- \
  */
 const NO_SECRET = /^[*_ \t]*[ŽZ][ÁA]DN[ÉE](?![\p{L}\p{N}])[*_ \t]*(?:[-–—:.][ \t]*)?([\s\S]*)$/u
 
-function characterBlock(character: Character): string {
+function characterBlock(character: Character, scene: SceneMeta): string {
   const label = character.nickname === character.name ? character.name : `${character.nickname} (${character.name})`
+  const remote = remoteCharacterNote(scene, character.name)
   const notes = character.notes.trim()
-  return notes ? `- **${label}**\n${notes.split('\n').map(l => `  ${l}`).join('\n')}` : `- **${label}**`
+  return notes ? `- **${label}**${remote}\n${notes.split('\n').map(l => `  ${l}`).join('\n')}` : `- **${label}**${remote}`
 }
 
 /** Název, místo (se stavem), popis a postavy scény */
@@ -65,10 +66,10 @@ export function sceneMarkdown(material: GenerationMaterial): string {
   if (scene.mode === 'play') {
     const ai = characters.filter(c => scene.aiCharacters.includes(c.name))
     const player = characters.filter(c => !scene.aiCharacters.includes(c.name))
-    sections.push(`## Postavy hráče (za ty nemluv ani nejednej)\n${player.length ? player.map(characterBlock).join('\n') : '- (žádné)'}`)
-    if (ai.length) sections.push(`## Další postavy ve scéně\n${ai.map(characterBlock).join('\n')}`)
+    sections.push(`## Postavy hráče (za ty nemluv ani nejednej)\n${player.length ? player.map(c => characterBlock(c, scene)).join('\n') : '- (žádné)'}`)
+    if (ai.length) sections.push(`## Další postavy ve scéně\n${ai.map(c => characterBlock(c, scene)).join('\n')}`)
   } else {
-    sections.push(`## Postavy ve scéně\n${characters.length ? characters.map(characterBlock).join('\n') : '- (žádné)'}`)
+    sections.push(`## Postavy ve scéně\n${characters.length ? characters.map(c => characterBlock(c, scene)).join('\n') : '- (žádné)'}`)
   }
   return sections.join('\n\n')
 }

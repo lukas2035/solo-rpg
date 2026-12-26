@@ -1,6 +1,6 @@
 /** Sestavení zpráv a převod odpovědí AI – čisté funkce (bez úložiště), aby šly testovat snapshotem */
 import { formatTranscript, storyEntries, transcriptCutoff, type ChatMessage, type GenerationMaterial } from '@solo-rpg/module-sdk/server'
-import { proseDocToMarkdown, type Character, type ProseDoc, type StoryEntry } from '@solo-rpg/shared'
+import { proseDocToMarkdown, remoteCharacterNote, type Character, type ProseDoc, type SceneMeta, type StoryEntry } from '@solo-rpg/shared'
 import { z } from 'zod'
 import type { TableSize } from '../shared/index.js'
 
@@ -22,11 +22,12 @@ export const PROSE_TAIL_CHARS = 5000
 export const TABLE_MAX_TOKENS: Record<TableSize, number> = { 6: 800, 10: 1200, 20: 2200 }
 export const INTERPRET_MAX_TOKENS = 1000
 
-function characterBlock(character: Character, markPlayer = false): string {
+function characterBlock(character: Character, scene: SceneMeta, markPlayer = false): string {
   const name = character.nickname === character.name ? character.name : `${character.nickname} (${character.name})`
   const label = markPlayer && character.player ? `${name} – postava hráče` : name
+  const remote = remoteCharacterNote(scene, character.name)
   const notes = character.notes.trim()
-  return notes ? `- **${label}**\n${notes.split('\n').map(l => `  ${l}`).join('\n')}` : `- **${label}**`
+  return notes ? `- **${label}**${remote}\n${notes.split('\n').map(l => `  ${l}`).join('\n')}` : `- **${label}**${remote}`
 }
 
 /** Název, místo (se stavem), popis a postavy scény */
@@ -47,11 +48,11 @@ export function sceneMarkdown(material: GenerationMaterial): string {
   if (scene.mode === 'play') {
     const ai = characters.filter(c => scene.aiCharacters.includes(c.name))
     const player = characters.filter(c => !scene.aiCharacters.includes(c.name))
-    sections.push(`## Postavy hráče (za ty nemluv ani nejednej)\n${player.length ? player.map(c => characterBlock(c)).join('\n') : '- (žádné)'}`)
-    if (ai.length) sections.push(`## Další postavy ve scéně\n${ai.map(c => characterBlock(c)).join('\n')}`)
+    sections.push(`## Postavy hráče (za ty nemluv ani nejednej)\n${player.length ? player.map(c => characterBlock(c, scene)).join('\n') : '- (žádné)'}`)
+    if (ai.length) sections.push(`## Další postavy ve scéně\n${ai.map(c => characterBlock(c, scene)).join('\n')}`)
   } else {
     // Próza repliky nerozděluje – postavu hráče určuje jen `Character.player`
-    sections.push(`## Postavy ve scéně\n${characters.length ? characters.map(c => characterBlock(c, true)).join('\n') : '- (žádné)'}`)
+    sections.push(`## Postavy ve scéně\n${characters.length ? characters.map(c => characterBlock(c, scene, true)).join('\n') : '- (žádné)'}`)
   }
   return sections.join('\n\n')
 }

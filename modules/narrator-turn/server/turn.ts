@@ -7,7 +7,7 @@
  * Vypravěč scény je jen mluvčí – jeho `aiPrompt` se nečte (§9.3).
  * Struktura vychází z někdejšího vestavěného vypravěče jádra (odstraněn, docs/TASK_GRAPH_1_CLEANUP.md).
  */
-import { campaignNarratorName, type Character, type Narrator, type StoryEntry } from '@solo-rpg/shared'
+import { campaignNarratorName, remoteCharacterNote, type Character, type Narrator, type SceneMeta, type StoryEntry } from '@solo-rpg/shared'
 import { formatTranscript, parseSpeakerLines, storyEntries, transcriptCutoff, type ChatMessage, type GenerationMaterial } from '@solo-rpg/module-sdk/server'
 import type { TurnEntry, TurnLength, TurnSettings } from '../shared/index.js'
 
@@ -54,10 +54,11 @@ export function sceneCharacters(material: Pick<GenerationMaterial, 'detail' | 's
   return { player: all.filter(c => !ai.has(c.name)), ai: all.filter(c => ai.has(c.name)) }
 }
 
-function characterBlock(character: Character): string {
+function characterBlock(character: Character, scene: SceneMeta): string {
   const label = character.nickname === character.name ? character.name : `${character.nickname} (${character.name})`
+  const remote = remoteCharacterNote(scene, character.name)
   const notes = character.notes.trim()
-  return notes ? `- **${label}**\n${notes.split('\n').map(l => `  ${l}`).join('\n')}` : `- **${label}**`
+  return notes ? `- **${label}**${remote}\n${notes.split('\n').map(l => `  ${l}`).join('\n')}` : `- **${label}**${remote}`
 }
 
 /** Sekce o kostkách a pravidlech – obecná část z `rules.md` + pravidla kampaně */
@@ -79,8 +80,8 @@ export function buildTurnMessages(material: GenerationMaterial, input: TurnPromp
   if (material.sceneBriefMarkdown) sections.push(material.sceneBriefMarkdown)
 
   sections.push(`## Vypravěč\nŘádky vypravěče uvozuj přesně jménem: \`${narratorName}:\``)
-  sections.push(`## Postavy hráče (za ty NIKDY nemluv)\n${player.length ? player.map(characterBlock).join('\n') : '- (žádné)'}`)
-  sections.push(`## Postavy hrané AI (za ty mluvíš a jednáš ty)\n${ai.length ? ai.map(characterBlock).join('\n') : '- (žádné – hraješ jen vypravěče)'}`)
+  sections.push(`## Postavy hráče (za ty NIKDY nemluv)\n${player.length ? player.map(c => characterBlock(c, scene)).join('\n') : '- (žádné)'}`)
+  sections.push(`## Postavy hrané AI (za ty mluvíš a jednáš ty)\n${ai.length ? ai.map(c => characterBlock(c, scene)).join('\n') : '- (žádné – hraješ jen vypravěče)'}`)
 
   const sceneLines = [`## Scéna: ${scene.title}`]
   if (scene.location) {

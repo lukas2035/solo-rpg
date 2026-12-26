@@ -276,6 +276,8 @@ export const LINK_SPECS: Record<EntityKind, Record<string, LinkSpec>> = {
   scene: {
     characters: { target: 'character', cardinality: 'many' },
     aiCharacters: { target: 'character', cardinality: 'many' },
+    /** Postavy jen na dálku (telefon…); nemusí být v `characters` – zůstává i odebrané postavě */
+    remoteCharacters: { target: 'character', cardinality: 'many' },
     location: { target: 'location', cardinality: 'one' },
     /** Poznámkové listy připnuté ke scéně */
     notes: { target: 'note', cardinality: 'many' },

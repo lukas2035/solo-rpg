@@ -92,7 +92,7 @@ export const links = pgTable(
     toId: text('to_id')
       .notNull()
       .references(() => entities.id, { onDelete: 'cascade' }),
-    /** Význam hrany z pohledu zdrojové entity (`characters`, `aiCharacters`, `location`, `parent`, …) */
+    /** Význam hrany z pohledu zdrojové entity (`characters`, `aiCharacters`, `remoteCharacters`, `location`, `parent`, …) */
     kind: text('kind').notNull(),
     /** Pořadí v rámci (from, kind) – seznamy postav scény apod. */
     position: integer('position').notNull().default(0),

@@ -1,5 +1,5 @@
 import type { Character, GameSettings, Narrator, Note, ProseDoc, SceneMeta, StoryEntry, StoryLocation } from '@solo-rpg/shared'
-import { campaignNarratorName, locationPath, proseDocToMarkdown } from '@solo-rpg/shared'
+import { campaignNarratorName, locationPath, proseDocToMarkdown, sceneParticipants } from '@solo-rpg/shared'
 
 /**
  * Export celé hry do jednoho čistě textového Markdown souboru – kontext pro externí AI chat (ChatGPT, Gemini…)
@@ -123,8 +123,9 @@ export function sceneBodyMarkdown(
         const lines = entries.map(e => entryLine(e, characters, narratorName)).filter(Boolean)
         return lines.length ? `**Přepis**\n\n${lines.join('\n\n')}` : '_Scéna zatím nemá žádné záznamy._'
       })()
+  const participants = sceneParticipants(scene).map(n => (scene.remoteCharacters.includes(n) ? `${n} (na dálku)` : n))
   return section([
-    fields(field('Místo', scene.location), field('Postavy ve scéně', list(scene.characters))),
+    fields(field('Místo', scene.location), field('Postavy ve scéně', list(participants))),
     block(null, scene.description),
     block('Shrnutí scény', scene.summary),
     body,
