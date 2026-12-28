@@ -86,7 +86,8 @@ Jeden panel **📚 Tabulky** v okně modulů (nový slot není potřeba), dvě �
 
 1. **Házení:** hledání a seznam kombinací a tabulek podle štítků kampaně. Klik hodí a výsledek přidá do **výběru**. Každý výsledek jde přehodit, zadat číslem z vlastní kostky, upravit nebo odebrat.
    Aktuální výběr jde uložit jako kombinaci.
-2. **Správa:** import, úprava názvu, štítků a řádků, smazání s potvrzením, export.
+2. **Správa:** import, úprava názvu, štítků a řádků, smazání s potvrzením, export; založení a úprava
+   kombinací včetně pořadí tabulek.
 
 Co s výběrem:
 - **Do zadání pro AI** (s tlačítkem Vrátit) – připíše výsledky na konec zadání scény (`SceneMeta.aiPrompt`). Odtud je dostane

@@ -9,6 +9,7 @@ export const TAG_MAX = 40
 export const ROWS_MAX = 1000
 export const ROW_TEXT_MAX = 1000
 export const SPAN_MAX = 1000
+export const COMBO_TABLES_MAX = 30
 /** Maximální délka zadání scény – stejná jako `SceneInputSchema.aiPrompt` v jádru */
 export const BRIEF_MAX_LENGTH = 5000
 
@@ -34,7 +35,7 @@ export type LibraryTable = z.infer<typeof LibraryTableSchema>
 export const ComboSchema = z.object({
   name: z.string().trim().min(1).max(NAME_MAX),
   tags: TagsSchema.default([]),
-  tableIds: z.array(z.string().min(1)).min(1).max(30),
+  tableIds: z.array(z.string().min(1)).min(1).max(COMBO_TABLES_MAX),
 })
 export type Combo = z.infer<typeof ComboSchema>
 

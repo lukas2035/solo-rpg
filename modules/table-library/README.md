@@ -15,6 +15,7 @@ Zapíná se per kampaň (🧩 Moduly) a ovládá v panelu **📚 Tabulky** v okn
   - **Kopírovat** a **Uložit jako kombinaci** (převezme štítky tabulek; je‑li mezi nimi univerzální, je univerzální i ona).
 - **Štítky kampaně** určují, co se v kampani nabízí. Nic nevybráno = vše; tabulka bez štítku se nabízí vždy.
 - **📚 Správa:** import, nová tabulka, úprava, smazání, kopie tabulky jako Markdown, export celé knihovny do JSON.
+  Kombinace tu jde založit a upravit (název, štítky, tabulky a jejich pořadí; táž tabulka v ní může být víckrát).
   Správa ukazuje všechny tabulky bez ohledu na štítky.
 
 ## Import

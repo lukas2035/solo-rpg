@@ -51,7 +51,7 @@ export function TagsField({ value, known, onChange }: { value: string[]; known: 
   }
   return (
     <div className="flex flex-col gap-1.5">
-      <Field label="Štítky" hint="Oddělené čárkou. Bez štítku je tabulka univerzální a nabízí se v každé kampani.">
+      <Field label="Štítky" hint="Oddělené čárkou. Bez štítku se nabízí v každé kampani.">
         <input
           value={draft ?? value.join(', ')}
           onChange={e => { setDraft(e.target.value); onChange(parseTags(e.target.value)) }}

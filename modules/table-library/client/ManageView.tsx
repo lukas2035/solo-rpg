@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { useModule } from '@solo-rpg/module-sdk/client'
 import { allTags, dieSize, libraryFile, sameText, tableMarkdown, type Combo, type LibrarySettings, type LibraryTable, type WithId } from '../shared/index.js'
+import { ComboEditor } from './ComboEditor.js'
 import { ImportDialog } from './ImportDialog.js'
 import { useLibrary } from './libraryContext.js'
 import { TableEditor } from './TableEditor.js'
 import { buttonClass, dangerButtonClass, message, plural, primaryButtonClass, smallInputClass } from './format.js'
 import { ErrorBox } from './ui.js'
 
-type Open = { kind: 'import' } | { kind: 'edit'; table: WithId<LibraryTable> | null } | null
+type Open = { kind: 'import' } | { kind: 'edit'; table: WithId<LibraryTable> | null } | { kind: 'combo'; combo: WithId<Combo> | null } | null
 
 function download(fileName: string, content: string) {
   const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }))
@@ -60,6 +61,7 @@ export function ManageView() {
       <div className="flex flex-wrap gap-1.5">
         <button type="button" onClick={() => setOpen({ kind: 'import' })} className={primaryButtonClass}>📥 Import</button>
         <button type="button" onClick={() => setOpen({ kind: 'edit', table: null })} className={buttonClass}>+ Nová tabulka</button>
+        <button type="button" onClick={() => setOpen({ kind: 'combo', combo: null })} disabled={!library.tables.length} className={buttonClass} title="Několik tabulek, na které se hodí najednou v daném pořadí">+ Nová kombinace</button>
         <button
           type="button"
           disabled={!library.tables.length}
@@ -93,12 +95,12 @@ export function ManageView() {
           <ul className="flex flex-col gap-1">
             {library.combos.map(combo => (
               <li key={combo.id} className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-[var(--accent)]/25 bg-black/30">
-                <span className="flex-1 min-w-0">
+                <button type="button" onClick={() => setOpen({ kind: 'combo', combo })} className="flex-1 min-w-0 text-left cursor-pointer hover:text-[var(--accent)]" title="Upravit kombinaci">
                   <span className="block truncate">{combo.name}</span>
                   <span className="block truncate text-xs opacity-60">
                     {combo.tableIds.map(id => library.tables.find(t => t.id === id)?.name ?? '⚠️ smazaná tabulka').join(' + ')}
                   </span>
-                </span>
+                </button>
                 <button type="button" onClick={() => removeCombo(combo)} className={dangerButtonClass} aria-label={`Smazat: ${combo.name}`} title="Smazat">🗑️</button>
               </li>
             ))}
@@ -107,6 +109,7 @@ export function ManageView() {
       )}
 
       {open?.kind === 'edit' && <TableEditor table={open.table} onClose={() => setOpen(null)} />}
+      {open?.kind === 'combo' && <ComboEditor combo={open.combo} onClose={() => setOpen(null)} />}
       {open?.kind === 'import' && (
         <ImportDialog
           // Štítky kampaně jako výchozí, ale jen ty, které už knihovna zná
