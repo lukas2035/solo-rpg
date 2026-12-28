@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  allTags, appendBrief, dieSize, libraryFile, matchesTags, parseLibraryFile, parseTableText, parseTags, resultsMarkdown, rollDie, rowAt, rowRanges,
+  allTags, appendBrief, dieSize, libraryFile, matchesTags, parseLibraryFile, parseTableText, parseTags, removeBrief, resultsMarkdown, rollDie, rowAt, rowRanges,
   tableMarkdown, type LibraryTable,
 } from '../shared/index.js'
 
@@ -103,6 +103,14 @@ describe('kostka a výsledky', () => {
     expect(text).toBe('- **Místo:** Klášter')
     expect(appendBrief('', text)).toBe(text)
     expect(appendBrief('Noc.\n', text)).toBe(`Noc.\n\n${text}`)
+  })
+
+  it('odebrání ze zadání: poslední výskyt, text hráče před i za zůstane; chybějící text = null', () => {
+    const text = '- **Místo:** Klášter'
+    expect(removeBrief(text, text)).toBe('')
+    expect(removeBrief(appendBrief('Noc.', text), text)).toBe('Noc.')
+    expect(removeBrief(`${text}\n\n${text}\n\nPrší.`, text)).toBe(`${text}\n\nPrší.`)
+    expect(removeBrief('Noc.', text)).toBeNull()
   })
 })
 

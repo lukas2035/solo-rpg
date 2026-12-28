@@ -72,5 +72,10 @@ describe('knihovna tabulek', () => {
     expect((await post(scene.id, 'x'.repeat(BRIEF_MAX_LENGTH))).statusCode).toBe(400)
     expect((await read()).aiPrompt).toContain('Hrad')
     expect((await post('scn_neni', 'x')).statusCode).toBe(404)
+
+    const undo = () => app.inject({ method: 'POST', url: url(games[0], `/scenes/${scene.id}/brief/undo`), payload: { text: '- **Místo:** Hrad' } })
+    expect((await undo()).statusCode).toBe(204)
+    expect((await read()).aiPrompt).toBe('Klidný začátek.')
+    expect((await undo()).statusCode).toBe(400)
   })
 })

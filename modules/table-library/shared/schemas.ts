@@ -46,5 +46,5 @@ export const LibrarySettingsSchema = z.object({ tags: TagsSchema.default([]) })
 export type LibrarySettings = z.infer<typeof LibrarySettingsSchema>
 export const DEFAULT_SETTINGS: LibrarySettings = { tags: [] }
 
-/** POST /scenes/:scene/brief – připíše text na konec zadání scény */
-export const AppendBriefSchema = z.object({ text: z.string().trim().min(1).max(BRIEF_MAX_LENGTH) })
+/** POST /scenes/:scene/brief připíše text na konec zadání scény, …/brief/undo ho zase odebere */
+export const BriefTextSchema = z.object({ text: z.string().trim().min(1).max(BRIEF_MAX_LENGTH) })

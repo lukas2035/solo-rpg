@@ -89,7 +89,7 @@ Jeden panel **📚 Tabulky** v okně modulů (nový slot není potřeba), dvě �
 2. **Správa:** import, úprava názvu, štítků a řádků, smazání s potvrzením, export.
 
 Co s výběrem:
-- **Přidat do zadání scény** – připíše výsledky na konec zadání scény (`SceneMeta.aiPrompt`). Odtud je dostane
+- **Do zadání pro AI** (s tlačítkem Vrátit) – připíše výsledky na konec zadání scény (`SceneMeta.aiPrompt`). Odtud je dostane
   ✨ „Začátek scény“ i „Tah vypravěče“, takže AI scénu rozepíše **bez nového promptu v tomto modulu**.
 - **Vložit do scény** – vloží výsledky jako text; hráč ho předtím může upravit.
 - **Kopírovat.**

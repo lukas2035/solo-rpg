@@ -16,6 +16,12 @@ interface Result {
   text: string
 }
 
+interface Info {
+  text: string
+  /** Text připsaný do zadání scény – nabídne se Vrátit */
+  appended?: { sceneId: string; text: string }
+}
+
 const rollOn = (table: WithId<LibraryTable>): Omit<Result, 'key'> => {
   const roll = rollDie(dieSize(table.rows))
   return { tableId: table.id, label: table.name, roll, text: rowAt(table.rows, roll)?.text ?? '' }
@@ -35,7 +41,7 @@ export function RollView({ onManage }: { onManage(): void }) {
   const [comboName, setComboName] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [info, setInfo] = useState<string | null>(null)
+  const [info, setInfo] = useState<Info | null>(null)
 
   const tags = allTags([...library.tables, ...library.combos, { tags: chosen }])
   const visible = (item: { name: string; tags: string[] }) =>
@@ -44,7 +50,7 @@ export function RollView({ onManage }: { onManage(): void }) {
   const combos = library.combos.filter(visible)
   const markdown = resultsMarkdown(results)
 
-  const run = async (action: () => Promise<string>, fallback: string) => {
+  const run = async (action: () => Promise<Info | null>, fallback: string) => {
     if (busy) return
     setBusy(true)
     setError(null)
@@ -73,24 +79,31 @@ export function RollView({ onManage }: { onManage(): void }) {
 
   const toggleTag = (tag: string) => {
     const next = chosen.some(t => sameText(t, tag)) ? chosen.filter(t => !sameText(t, tag)) : [...chosen, tag]
-    void run(async () => { await module.saveSettings({ tags: next }); return '' }, 'Výběr štítků se nepodařilo uložit.')
+    void run(async () => { await module.saveSettings({ tags: next }); return null }, 'Výběr štítků se nepodařilo uložit.')
   }
 
   const toBrief = () =>
     run(async () => {
-      await module.api.request('POST', `/scenes/${encodeURIComponent(currentScene!.id)}/brief`, { text: markdown })
+      const appended = { sceneId: currentScene!.id, text: markdown }
+      await module.api.request('POST', `/scenes/${encodeURIComponent(appended.sceneId)}/brief`, { text: appended.text })
       await actions.reload()
-      return 'Výsledky jsou v zadání scény. Dál může pokračovat ✨ Začátek scény.'
+      return { text: 'Připsáno do zadání scény pro AI. Najdeš ho v ✏️ úpravě scény.', appended }
     }, 'Zadání scény se nepodařilo uložit.')
+  const undoBrief = ({ sceneId, text }: NonNullable<Info['appended']>) =>
+    run(async () => {
+      await module.api.request('POST', `/scenes/${encodeURIComponent(sceneId)}/brief/undo`, { text })
+      await actions.reload()
+      return { text: 'Ze zadání scény je to zase pryč.' }
+    }, 'Zadání scény se nepodařilo vrátit.')
   const toScene = () =>
     run(async () => {
       await actions.insertIntoScene({ markdown })
-      return 'Výsledky jsou vložené do scény.'
+      return { text: 'Výsledky jsou vložené do scény.' }
     }, 'Výsledky se nepodařilo vložit do scény.')
   const copy = () =>
     run(async () => {
       await navigator.clipboard.writeText(markdown)
-      return 'Zkopírováno.'
+      return { text: 'Zkopírováno.' }
     }, 'Nepodařilo se kopírovat do schránky.')
   const saveCombo = () =>
     run(async () => {
@@ -99,7 +112,7 @@ export function RollView({ onManage }: { onManage(): void }) {
       const used = library.tables.filter(t => results.some(r => r.tableId === t.id))
       await library.saveCombo(null, { name, tags: used.some(t => !t.tags.length) ? [] : allTags(used), tableIds: results.map(r => r.tableId) })
       setComboName(null)
-      return `Kombinace „${name}“ je uložená.`
+      return { text: `Kombinace „${name}“ je uložená.` }
     }, 'Kombinaci se nepodařilo uložit.')
 
   if (!library.tables.length) {
@@ -127,11 +140,12 @@ export function RollView({ onManage }: { onManage(): void }) {
             />
           ))}
           <div className="flex flex-wrap gap-1.5">
-            <button type="button" onClick={() => void toBrief()} disabled={busy || !currentScene || !markdown} className={primaryButtonClass} title={noScene ?? 'Připíše výsledky na konec zadání scény, odkud je dostane AI (✨ Začátek scény)'}>
-              Do zadání scény
-            </button>
-            <button type="button" onClick={() => void toScene()} disabled={busy || !currentScene || !markdown} className={buttonClass} title={noScene ?? 'Vloží výsledky jako text přímo do scény'}>
+            <button type="button" onClick={() => void toScene()} disabled={busy || !currentScene || !markdown} className={primaryButtonClass} title={noScene ?? 'Vloží výsledky jako text přímo do scény'}>
               Vložit do scény
+            </button>
+            <button type="button" onClick={() => void toBrief()} disabled={busy || !currentScene || !markdown} className={buttonClass}
+              title={noScene ?? 'Připíše výsledky do pole „Zadání scény pro AI“. Ve scéně vidět nejsou; dostane je AI, až v ní necháš něco vygenerovat. Bez zapnutého AI modulu se nic nestane.'}>
+              Do zadání pro AI
             </button>
             <button type="button" onClick={() => void copy()} disabled={busy || !markdown} className={buttonClass}>Kopírovat</button>
             <button type="button" onClick={() => setComboName(comboName === null ? '' : null)} disabled={busy} className={buttonClass} title="Uloží tyto tabulky jako kombinaci, na kterou jde příště hodit najednou">
@@ -148,7 +162,12 @@ export function RollView({ onManage }: { onManage(): void }) {
         </section>
       )}
       {error && <ErrorBox>{error}</ErrorBox>}
-      {info && <p role="status" className="text-xs text-emerald-300">{info}</p>}
+      {info && (
+        <div className="flex items-center gap-2">
+          <p role="status" className="text-xs text-emerald-300">{info.text}</p>
+          {info.appended && <button type="button" onClick={() => void undoBrief(info.appended!)} disabled={busy} className={buttonClass} title="Odebere připsané výsledky ze zadání scény">Vrátit</button>}
+        </div>
+      )}
 
       {tags.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">

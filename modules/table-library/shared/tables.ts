@@ -66,3 +66,12 @@ export const resultsMarkdown = (results: readonly { label: string; text: string 
 
 /** Připíše text na konec zadání scény za prázdný řádek */
 export const appendBrief = (brief: string, text: string): string => (brief.trim() ? `${brief.trimEnd()}\n\n${text.trim()}` : text.trim())
+
+/** Odebere připsaný text ze zadání scény (poslední výskyt, okolní úpravy hráče zůstanou); null = už v něm není */
+export function removeBrief(brief: string, text: string): string | null {
+  const at = brief.lastIndexOf(text.trim())
+  if (at < 0) return null
+  const before = brief.slice(0, at).trimEnd()
+  const after = brief.slice(at + text.trim().length).trimStart()
+  return before && after ? `${before}\n\n${after}` : before || after
+}
