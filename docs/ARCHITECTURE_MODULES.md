@@ -8,7 +8,7 @@ v `docs/TASK_MODULES_PHASE1.md`.
 
 Stav (24. 12. 2026): **implementováno.** Framework je v kódu (`packages/module-sdk`, `solo-rpg-be/src/moduleHost/`,
 `module_data`, `games.modules`, sloty v UI, kontrola hranic v `npm run lint`) a běží na něm moduly `dnd-5-5`,
-`scene-opening`, `random-table`, `narrator-turn`, `entry-voice`, `graph-update`, `context-graph` a `gamebook`. Co ještě v kódu není, je v textu označené
+`scene-opening`, `random-table`, `table-library`, `narrator-turn`, `entry-voice`, `graph-update`, `context-graph` a `gamebook`. Co ještě v kódu není, je v textu označené
 (např. slot `sidePanel.tab` „zatím nevloženo“, §11).
 
 ---
