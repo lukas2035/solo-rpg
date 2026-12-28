@@ -199,7 +199,8 @@ export interface ModuleManifest<Settings = unknown> {
 
 export interface ModuleDataSpec<T = unknown> {
   /** `campaign` = jedna hodnota (nebo kolekce) pro kampaň; `entity` = hodnota přilepená k entitě */
-  scope: 'campaign' | 'entity'
+  /** `app` = data společná pro celou aplikaci, mimo kampaně (§5.2) */
+  scope: 'campaign' | 'entity' | 'app'
   /** U `entity`: ke kterým druhům entit smí být (`character`, `scene`, …) */
   entityKinds?: EntityKind[]
   /** Kolekce položek pod klíči `<klíč>/<idPoložky>` (místnosti dungeonu, encountery…) místo jedné hodnoty */
@@ -280,6 +281,10 @@ index  (game_id, module_id, key)
 - **Data kampaně:** `entity_id = null` (stav dungeonu, tabulky Mythicu, seznam chaos faktoru…).
 - **Rozšíření entity:** `entity_id` = postava / scéna / cokoli (D&D: `key = 'sheet'` u postavy → `{ level, xp }`;
   Tah vypravěče: `key = 'turn'` u scény → repliky napsané tahem).
+- **Data aplikace:** `scope: 'app'` – společná všem kampaním. Leží ve vlastní tabulce
+  `module_app_data` (`tenant_id`, `module_id`, `key`, `data`, `schema_version`, časy; unikátní `tenant_id + module_id +
+  key`), takže přežijí smazání kampaně i „Smazat data modulu“ a `hasData` je nepočítá. Kolekce, verze, migrace a Zod
+  fungují stejně; k entitě nepatří (`entityId` je chyba). (28. 12. 2026)
 - **Kolekce:** `key = '<kolekce>/<id>'`, výpis podle prefixu. Vlastní druhy entit v tabulce `entities` moduly
   v první verzi nemají (viz §11).
 - Čtení **vždy** přes specifikaci z manifestu: migrace `schema_version → version`, pak Zod. Data, která neprojdou,
@@ -317,12 +322,16 @@ Klient: hook `useModuleData(key, entityId?)` → `{ value, loading, error, save(
 API (znovu načte i po `campaign.reloaded` a po zápisu téže cesty jinde v modulu – `save`/`remove` jiné instance nebo
 `api.request` s jinou metodou než GET; zápisy na BE vlastními routami modulu si modul obnoví sám přes `reload()`).
 
+U dat se `scope: 'app'` platí stejné metody, REST API i `useModuleData`; kampaň v adrese jen určuje, že je v ní modul
+zapnutý, a na výsledek vliv nemá.
+
 ### 5.4 Ostatní úložiště
 - **Log událostí:** modul zapisuje do existující tabulky `events` přes `ctx.events.append/list`; host mu vynutí prefix
   druhu `module.<id>.` (např. `module.mythic.chaos.changed`).
 - **Statická data modulu** (např. tabulky Mythicu): soubory ve složce modulu (`server/tables/*.json`).
 - **Uživatelská data mimo kampaň** (JSON s nestvůrami z Monster Manualu – Lukášův soubor, ne součást repa):
-  `DATA_DIR/modules/<id>/`; cestu modul dostane jako `ctx.dataDir`. Leží vedle `data/assets`, takže ji pokryje stejná záloha.
+  `DATA_DIR/modules/<id>/`; cestu modul dostane jako `ctx.dataDir`. `npm run backup` ji **nezálohuje**
+  (ukládá jen databázi a `data/assets`); data, která jde upravovat v aplikaci, patří do DB (`scope: 'app'`).
 - **Obrázky:** přes stávající assety jádra (`AssetStore`), modul si drží jen `ImageRef`.
 - **Vlastní soubory v kampani** (namluvené repliky…): `ctx.files.save/delete` – asset kampaně druhu `module:<id>`,
   takže není v knihovně obrázků ani zvuků. Modul si drží odkaz `assets/<id><ext>` (na FE `useAssetUrl`) a soubory
@@ -764,7 +773,7 @@ Modul (Director, puls, výběr kontextových scén, hooky vypravěče) byl odstr
 - **Serverové hooky mimo životní cyklus** (shrnutí scény, próza, korekce, export hry do Markdownu) – přidají se obecně
   podle §8.6, až je modul bude potřebovat.
 - **Export modulových dat do Obsidianu** a import zpět.
-- **Globální data per uživatel v DB** (mimo kampaň) – zatím jen soubory v `DATA_DIR/modules/<id>/`.
+- ~~**Globální data per uživatel v DB** (mimo kampaň)~~ – hotovo: `scope: 'app'` (§5.2).
 - **Sandbox, oprávnění, cizí moduly.** Moduly jsou vlastní kód. Kdyby někdy přišel SaaS s moduly třetích stran, je to
   jiná architektura.
 

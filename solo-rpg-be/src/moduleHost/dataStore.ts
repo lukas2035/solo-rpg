@@ -43,6 +43,7 @@ export class ModuleData implements ModuleDataStore {
   private checkScope(name: string, spec: ModuleDataSpec, entityId: string | undefined): string | null {
     if (spec.scope === 'entity' && !entityId) throw new ValidationError(`Data „${name}“ patří k entitě – chybí id entity.`)
     if (spec.scope === 'campaign' && entityId) throw new ValidationError(`Data „${name}“ patří ke kampani, ne k entitě.`)
+    if (spec.scope === 'app' && entityId) throw new ValidationError(`Data „${name}“ jsou společná pro celou aplikaci, nepatří k entitě.`)
     return entityId ?? null
   }
 
@@ -70,8 +71,9 @@ export class ModuleData implements ModuleDataStore {
   async get<T>(game: string, key: string, entityId?: string): Promise<T | null> {
     const { name, spec } = this.resolve(key)
     const entity = this.checkScope(name, spec, entityId)
-    const gameId = await this.repo.gameId(game)
-    const row = await this.repo.getData(gameId, this.manifest.id, key, entity)
+    const row = spec.scope === 'app'
+      ? await this.repo.getAppData(this.manifest.id, key)
+      : await this.repo.getData(await this.repo.gameId(game), this.manifest.id, key, entity)
     return row ? this.read<T>(spec, row) : null
   }
 
@@ -83,6 +85,10 @@ export class ModuleData implements ModuleDataStore {
     if (!parsed.success) {
       const issues = parsed.error.issues.map(i => `${i.path.join('.') || '(kořen)'}: ${i.message}`).join('; ')
       throw new ValidationError(`Data „${name}“ modulu „${this.manifest.name}“ neodpovídají schématu: ${issues}`)
+    }
+    if (spec.scope === 'app') {
+      await this.repo.setAppData(this.manifest.id, key, parsed.data, spec.version)
+      return parsed.data as T
     }
     const gameId = await this.repo.gameId(game)
     if (entity) {
@@ -101,14 +107,17 @@ export class ModuleData implements ModuleDataStore {
   async delete(game: string, key: string, entityId?: string): Promise<void> {
     const { name, spec } = this.resolve(key)
     const entity = this.checkScope(name, spec, entityId)
-    await this.repo.deleteData(await this.repo.gameId(game), this.manifest.id, key, entity)
+    if (spec.scope === 'app') await this.repo.deleteAppData(this.manifest.id, key)
+    else await this.repo.deleteData(await this.repo.gameId(game), this.manifest.id, key, entity)
   }
 
   async list<T>(game: string, collection: string, entityId?: string): Promise<{ id: string; data: T }[]> {
     const spec = this.collectionSpec(collection)
     const entity = this.checkScope(collection, spec, entityId)
     const prefix = `${collection}/`
-    const rows = await this.repo.listData(await this.repo.gameId(game), this.manifest.id, prefix, entity)
+    const rows = spec.scope === 'app'
+      ? await this.repo.listAppData(this.manifest.id, prefix)
+      : await this.repo.listData(await this.repo.gameId(game), this.manifest.id, prefix, entity)
     const result: { id: string; data: T }[] = []
     for (const row of rows) {
       const data = this.read<T>(spec, row)

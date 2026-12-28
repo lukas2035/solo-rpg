@@ -20,7 +20,7 @@ import { openDatabase, type Database } from '../src/storage/db.js'
 import { ModuleRepository } from '../src/storage/ModuleRepository.js'
 import { GenerationRepository } from '../src/storage/GenerationRepository.js'
 import { PostgresProvider } from '../src/storage/PostgresProvider.js'
-import { games, moduleData } from '../src/storage/schema.js'
+import { games, moduleAppData, moduleData } from '../src/storage/schema.js'
 import { ConflictError, NotFoundError, ValidationError } from '../src/vault/StorageProvider.js'
 
 /** Host modulů nad skutečným Postgresem (`npm run db:up`) s testovacími moduly definovanými tady */
@@ -67,6 +67,14 @@ const alphaManifest = defineManifest<{ level: number }>({
     },
     sheet: { scope: 'entity', entityKinds: ['character'], schema: z.object({ hp: z.number() }), version: 1 },
     rooms: { scope: 'campaign', collection: true, schema: z.object({ name: z.string() }), version: 1, clientWritable: true },
+    library: {
+      scope: 'app',
+      collection: true,
+      schema: z.object({ name: z.string() }),
+      version: 2,
+      migrations: { 1: old => ({ name: (old as { title: string }).title }) },
+      clientWritable: true,
+    },
   },
   aiUsages: [{ key: 'rooms', label: 'Místnosti', hint: 'Generování místností', fallback: 'narrator' }],
 })
@@ -127,6 +135,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app?.close()
+  await database.db.delete(moduleAppData).where(eq(moduleAppData.moduleId, 'alpha'))
   for (const g of await storage.listGames()) if (g.name.startsWith('Test moduly ')) await storage.deleteGame(g.name)
   await database.close()
   await fs.rm(tmp, { recursive: true, force: true })
@@ -300,6 +309,34 @@ describe('data modulu', () => {
     expect(rows).toEqual([])
   })
 
+  it('data aplikace (scope app): společná všem kampaním, projdou validací i migrací, k entitě nepatří', async () => {
+    const other = `Test moduly ${Date.now()} c`
+    await storage.createGame(other)
+    const { data } = host.require('alpha')
+    await data.set(other, 'library/b', { name: 'Místa' })
+    await data.set(G, 'library/a', { name: 'Nálady' })
+    await data.set(G, 'library/a', { name: 'Atmosféra' })
+    await repo.setAppData('alpha', 'library/c', { title: 'Stará' }, 1)
+    const all = [
+      { id: 'a', data: { name: 'Atmosféra' } },
+      { id: 'b', data: { name: 'Místa' } },
+      { id: 'c', data: { name: 'Stará' } },
+    ]
+    expect(await data.list(G, 'library')).toEqual(all)
+    expect(await data.list(other, 'library')).toEqual(all)
+    await expect(data.set(G, 'library/a', { name: 5 })).rejects.toBeInstanceOf(ValidationError)
+    await expect(data.get(G, 'library/a', characterId)).rejects.toBeInstanceOf(ValidationError)
+
+    // Nepočítají se k datům kampaně a přežijí „Smazat data modulu“ i smazání kampaně
+    expect(await host.hasData(other, 'alpha')).toBe(false)
+    await host.deleteData(other, 'alpha')
+    await storage.deleteGame(other)
+    expect(await data.get(G, 'library/b')).toEqual({ name: 'Místa' })
+
+    await data.delete(G, 'library/b')
+    expect((await data.list(G, 'library')).map(item => item.id)).toEqual(['a', 'c'])
+  })
+
   it('události modulu mají prefix module.<id>.; list ho zase odstraní', async () => {
     await alphaCtx.events.append(G, { kind: 'rolled', payload: { n: 4 } })
     const raw = await storage.listEvents(G, { kinds: ['module.alpha.rolled'] })
@@ -380,6 +417,19 @@ describe('routy modulů', () => {
     expect((await app.inject({ method: 'PUT', url: `${base()}/alpha/data/note`, payload: { text: 1 } })).statusCode).toBe(400)
     expect((await app.inject({ method: 'GET', url: `${base()}/alpha/data/neni` })).statusCode).toBe(404)
     expect((await app.inject({ method: 'DELETE', url: `${base()}/alpha/data/note` })).statusCode).toBe(204)
+  })
+
+  it('data aplikace jdou stejným API, ale jen přes kampaň se zapnutým modulem', async () => {
+    const other = `Test moduly ${Date.now()} d`
+    await storage.createGame(other)
+    const item = (game: string) => `/api/games/${encodeURIComponent(game)}/modules/alpha/data/library/items/x`
+    await host.update(G, 'alpha', { enabled: true })
+    expect((await app.inject({ method: 'PUT', url: item(G), payload: { name: 'Společná' } })).statusCode).toBe(200)
+    expect((await app.inject({ method: 'GET', url: item(other) })).statusCode).toBe(409)
+    await host.update(other, 'alpha', { enabled: true })
+    expect((await app.inject({ method: 'GET', url: item(other) })).json()).toEqual({ name: 'Společná' })
+    expect((await app.inject({ method: 'DELETE', url: item(other) })).statusCode).toBe(204)
+    expect((await app.inject({ method: 'GET', url: item(G) })).json()).toBeNull()
   })
 
   it('smazání dat zapnutého modulu je 409; neznámý modul 404', async () => {

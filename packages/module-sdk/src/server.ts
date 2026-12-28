@@ -79,7 +79,8 @@ export interface ModuleServerContext {
 
 /**
  * Vlastní data modulu (§5.3). `key` musí být deklarovaný v `manifest.data`; čtení projde migracemi a Zod schématem
- * ze specifikace – data, která neprojdou, se berou jako neexistující (a zalogují se).
+ * ze specifikace – data, která neprojdou, se berou jako neexistující (a zalogují se). U dat se `scope: 'app'` na
+ * `game` nezáleží, jsou společná pro celou aplikaci.
  */
 export interface ModuleDataStore {
   get<T>(game: string, key: string, entityId?: string): Promise<T | null>

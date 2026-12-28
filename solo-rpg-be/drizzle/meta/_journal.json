@@ -169,6 +169,13 @@
       "when": 1798248819692,
       "tag": "0023_entry_no_ai",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798494396384,
+      "tag": "0024_module_app_data",
+      "breakpoints": true
     }
   ]
 }

@@ -63,8 +63,11 @@ export interface GeneratorSpec {
 }
 
 export interface ModuleDataSpec<T = unknown> {
-  /** `campaign` = jedna hodnota (nebo kolekce) pro kampaň; `entity` = hodnota přilepená k entitě */
-  scope: 'campaign' | 'entity'
+  /**
+   * `campaign` = jedna hodnota (nebo kolekce) pro kampaň; `entity` = hodnota přilepená k entitě; `app` = společná pro
+   * celou aplikaci – vidí ji všechny kampaně se zapnutým modulem a nesmaže ji smazání kampaně ani „Smazat data modulu“
+   */
+  scope: 'campaign' | 'entity' | 'app'
   /** U `entity`: ke kterým druhům entit smí být (`character`, `scene`, …); chybí = ke všem */
   entityKinds?: EntityKind[]
   /** Kolekce položek pod klíči `<klíč>/<idPoložky>` (místnosti dungeonu, encountery…) místo jedné hodnoty */

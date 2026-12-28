@@ -2,7 +2,7 @@ import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import { gameModulesStateFrom, type EntityKind, type GameModulesState, type ModuleState } from '@solo-rpg/shared'
 import { NotFoundError } from '../vault/StorageProvider.js'
 import type { Db } from './db.js'
-import { entities, events, games, generationRuns, moduleData, type GameRow } from './schema.js'
+import { DEFAULT_TENANT, entities, events, games, generationRuns, moduleAppData, moduleData, type GameRow } from './schema.js'
 
 /** Surový řádek `module_data` (bez validace – tu dělá host podle manifestu modulu) */
 export interface ModuleDataRow {
@@ -21,6 +21,7 @@ export class ModuleRepository {
     private readonly db: Db,
     /** Řádek hry podle názvu (case-insensitive, v rámci tenanta) – `PostgresProvider.getGameRow` */
     private readonly findGame: (name: string) => Promise<GameRow | null>,
+    private readonly tenantId: string = DEFAULT_TENANT,
   ) {}
 
   async gameId(name: string): Promise<string> {
@@ -98,6 +99,38 @@ export class ModuleRepository {
       .select({ entityId: moduleData.entityId, key: moduleData.key, data: moduleData.data, schemaVersion: moduleData.schemaVersion })
       .from(moduleData)
       .where(and(eq(moduleData.gameId, gameId), eq(moduleData.moduleId, moduleId), eq(moduleData.key, key), isNotNull(moduleData.entityId)))
+  }
+
+  // ---------- data společná pro celou aplikaci (`scope: 'app'`) ----------
+
+  private readonly appColumns = { entityId: sql<null>`null`, key: moduleAppData.key, data: moduleAppData.data, schemaVersion: moduleAppData.schemaVersion }
+
+  private appTarget(moduleId: string, key: string) {
+    return and(eq(moduleAppData.tenantId, this.tenantId), eq(moduleAppData.moduleId, moduleId), eq(moduleAppData.key, key))
+  }
+
+  async getAppData(moduleId: string, key: string): Promise<ModuleDataRow | null> {
+    const [row] = await this.db.select(this.appColumns).from(moduleAppData).where(this.appTarget(moduleId, key)).limit(1)
+    return row ?? null
+  }
+
+  async setAppData(moduleId: string, key: string, data: unknown, schemaVersion: number): Promise<void> {
+    await this.db
+      .insert(moduleAppData)
+      .values({ tenantId: this.tenantId, moduleId, key, data, schemaVersion })
+      .onConflictDoUpdate({ target: [moduleAppData.tenantId, moduleAppData.moduleId, moduleAppData.key], set: { data, schemaVersion, updatedAt: sql`now()` } })
+  }
+
+  async deleteAppData(moduleId: string, key: string): Promise<void> {
+    await this.db.delete(moduleAppData).where(this.appTarget(moduleId, key))
+  }
+
+  async listAppData(moduleId: string, prefix: string): Promise<ModuleDataRow[]> {
+    return this.db
+      .select(this.appColumns)
+      .from(moduleAppData)
+      .where(and(eq(moduleAppData.tenantId, this.tenantId), eq(moduleAppData.moduleId, moduleId), sql`starts_with(${moduleAppData.key}, ${prefix})`))
+      .orderBy(moduleAppData.key)
   }
 
   /** Smaže všechna data modulu v kampani včetně jeho událostí (`module.<id>.*`) a záznamů běhů generátorů; skrytou paměť scén nechá */

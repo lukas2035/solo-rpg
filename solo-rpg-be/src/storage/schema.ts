@@ -215,6 +215,20 @@ export const moduleData = pgTable(
   ],
 )
 
+/** Data modulů společná pro celou aplikaci (`scope: 'app'`) – mimo kampaně, takže přežijí smazání kterékoli z nich */
+export const moduleAppData = pgTable(
+  'module_app_data',
+  {
+    tenantId: text('tenant_id').notNull().default(DEFAULT_TENANT),
+    moduleId: text('module_id').notNull(),
+    key: text('key').notNull(),
+    data: jsonb('data').notNull(),
+    schemaVersion: integer('schema_version').notNull().default(1),
+    ...timestamps,
+  },
+  table => [uniqueIndex('module_app_data_tenant_module_key_idx').on(table.tenantId, table.moduleId, table.key)],
+)
+
 /**
  * Historie všech požadavků na AI (úspěšných i neúspěšných) – jen metadata; text odpovědi se ukládá pouze u neúspěšných
  * požadavků (`response_text`), texty promptů nikdy.
